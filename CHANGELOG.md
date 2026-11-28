@@ -77,8 +77,9 @@
 ```
 
 ### Database
-- New installs: Flyway creates `navauth_users` and `navauth_credentials`. `navauth_users_sessions`
-  is no longer created.
+- New installs: Flyway creates exactly the tables 0.3.0 created (`navauth_users`,
+  `navauth_credentials` and the unused `navauth_users_sessions`), so new and upgraded databases are
+  identical.
 - Existing installs: on the first start the current schema is recorded as version 1 in
   `navauth_flyway_schema_history`. No existing table or row is changed.
 - `navauth_users_sessions` **stays in your database with all its data**, but NavAuth no longer reads
@@ -86,6 +87,8 @@
   do not need them, back the table up and remove it yourself:
   `DROP TABLE navauth_users_sessions;`
 - Rollback: possible. 0.3.0 runs on the same database (it ignores the Flyway history table).
+- MySQL and MariaDB: `driverType` can still be switched between `MYSQL` and `MARIADB`; both use
+  the same migrations.
 
 ### Upgrade notes
 - Replace the jar and restart; nothing else is required.

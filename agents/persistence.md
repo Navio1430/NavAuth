@@ -12,7 +12,7 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 | `common/infra/database/SchemaMigrations.kt` | Flyway setup and baseline rules, `schemaVersion`, `tableExists`; used by the plugin and the tests |
 | `common/infra/database/DatabaseDriverType.kt` | driver class, JDBC URL format, migration directory per driver |
 | `common/infra/database/DatabaseConfig.kt` | `databaseConfig` section of `general.yml` (driver, pool, credentials, SSL) |
-| `navauth-common/src/main/resources/migration/<h2\|mysql\|mariadb\|postgresql\|sqlite>/` | Flyway scripts, `V001_initial.sql` (the schema OrmLite used to create) |
+| `navauth-common/src/main/resources/migration/<h2\|mysql\|mariadb\|postgresql\|sqlite>/` | Flyway scripts, `V001_initial.sql` (the statements 0.3.0/OrmLite ran, verbatim) |
 | `common/infra/persistence/exposed/UsersTable.kt`, `CredentialsTable.kt` | table objects |
 | `common/infra/persistence/exposed/UuidVarchar.kt`, `DialectSupport.kt` | UUIDs as `VARCHAR(48)` text; `isMysqlFamily()` for upserts |
 | `common/infra/persistence/impl/user/UserRepositoryImpl.kt`, `impl/credentials/UserCredentialsRepositoryImpl.kt` | repositories |
@@ -26,12 +26,16 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 | --- | --- |
 | `navauth_users` | `uuid` PK, `mojang_uuid` (null = cracked), `username`, `username_lowercase`, `credentials_required` |
 | `navauth_credentials` | `uuid` PK (the user's), `passwordHash`, `algo` (`HashingAlgorithm` name), `twoFactorSecret` |
+| `navauth_users_sessions` | 0.3.0's player session log (`uuid`, `joined_at`, `left_at`, `ip`; no PK); unused |
 | `navauth_flyway_schema_history` | Flyway's history |
 
-There are no `UNIQUE` constraints on `username_lowercase` or `mojang_uuid` and no foreign key from
-credentials to users (inherited from OrmLite). Installs from before 0.4.0 also have
-`navauth_users_sessions` (an old session log with IP addresses): NavAuth never reads, writes,
-recreates or drops it; removing it is the admin's decision.
+V001 is, per dialect, **exactly the statements 0.3.0 (OrmLite 6.1) ran** on an empty database, so
+fresh and upgraded installs have the same schema, down to key and index names. There are no
+`UNIQUE` constraints on `username_lowercase` or `mojang_uuid` and no foreign key from credentials
+to users (inherited from OrmLite). `navauth_users_sessions` exists on every install (V001 creates
+it as 0.3.0 did; on installs from 0.3.0 it holds IP addresses): NavAuth never reads or writes it;
+removing it is the admin's decision or a later migration's (`DROP TABLE IF EXISTS`: admins may have
+dropped it).
 
 ## How it works
 
@@ -68,8 +72,14 @@ recreates or drops it; removing it is the admin's decision.
   tests).
 - A schema change adds the same version to **all five** dialect directories
   (`V002_<description>.sql`, separator `_`).
+- **`mysql/` and `mariadb/` hold identical scripts**, comments included: an install may switch
+  between the `MYSQL` and `MARIADB` driver types (both talk to the same server), and Flyway refuses
+  to start when an applied script's checksum differs. SQL that must differ between the two goes into
+  a Java migration that checks the server. `MigrationScriptsTests` enforces it.
 - **A released migration is never edited, renamed or deleted** (checksums are validated at startup;
   a mismatch stops every server that ran it).
+- **V001 stays exactly 0.3.0's DDL** (upgraded installs skip it, so any difference splits fresh and
+  upgraded installs). Every schema change, even one that only "fixes" V001, is a new version.
 - **Expand, then contract:** add in one release, drop or rename only in a later one, once no
   released code reads it. Never drop or rewrite data (`DROP`, destructive `UPDATE`, new
   `UNIQUE`/`NOT NULL` on existing columns) without the owner's decision and an upgrade note.
@@ -93,9 +103,17 @@ recreates or drops it; removing it is the admin's decision.
 
 ## Traps
 
-- **H2 identifier case:** OrmLite created H2 tables and columns upper case (`NAVAUTH_USERS`),
-  V001 and Exposed quote lower case. The H2 URLs add `CASE_INSENSITIVE_IDENTIFIERS=TRUE`; without it
-  every query on an upgraded H2 database fails. Test D19.
+- **H2 identifier case:** OrmLite created every H2 name upper case (`NAVAUTH_USERS.PASSWORDHASH`,
+  `NAVAUTH_USERS_USERNAME_IDX`, primary keys named by H2): H2 reads its backticks like unquoted
+  names. Exposed quotes lower case, so the H2 URLs add `CASE_INSENSITIVE_IDENTIFIERS=TRUE` (the
+  tests use the same URL); without it every query fails. **Never use double quotes in an H2
+  script:** a quoted lower-case V001 made 0.3.0 create a second, empty set of upper-case tables
+  after a rollback, and H2 then refused to open the file with case-insensitive identifiers. Tests
+  D19, D22.
+- **Names a later migration may meet** (all from 0.3.0, identical on fresh and upgraded installs):
+  PostgreSQL primary keys `navauth_users_pkey` / `navauth_credentials_pkey`; MySQL/MariaDB
+  `PRIMARY`; H2 `CONSTRAINT_<n>` (generated, differs per database: never name it); indexes
+  `navauth_users_<column>_idx`. On SQLite `uuid` is nullable (text primary key without `NOT NULL`).
 - **H2 `batchUpsert`:** Exposed's `MERGE ... USING (VALUES ...)` types each column from the batch's
   first row; a NULL there nulls that column for every later row. Upsert row by row on H2.
 - **MySQL/MariaDB collation** is case-insensitive: `username = ?` also matches other letter cases.

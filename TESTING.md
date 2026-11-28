@@ -123,7 +123,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 
 | # | Case | Expected | Test |
 | --- | --- | --- | --- |
-| D01 | Fresh empty database | V001 creates the tables | ✅ SchemaMigrationTests |
+| D01 | Fresh empty database | V001 creates exactly the tables 0.3.0 created (session log included), so fresh and upgraded installs have one schema | ✅ SchemaMigrationTests; schema compared with real 0.3.0 databases: V09 |
 | D02 | Database shared with other plugins' tables | V001 still runs (baseline 0) | ✅ SchemaMigrationTests |
 | D03 | OrmLite install with users, credentials and session log | baselined at 1; every row readable; session log untouched | ✅ SchemaMigrationTests |
 | D04 | Migrating an up-to-date schema again | no change | ✅ SchemaMigrationTests |
@@ -138,11 +138,13 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | D13 | UUIDs typed in upper case by hand in old rows | not found on PostgreSQL/H2/SQLite | ❌ untested, rare |
 | D14 | MySQL accent-insensitive collation with a non-ASCII `usernamePattern` | names like `zolw`/`żółw` collide | ❌ note for admins; ASCII by default |
 | D15 | `UNIQUE`, foreign key, `CHECK` constraints | | ❌ not implemented |
-| D16 | Database type migration (`NAVAUTH` origin, e.g. H2 → MySQL), in chunks | every user and credentials row copied with all its values, also when a chunk starts with a NULL (H2 targets upsert row by row: an H2 batch `MERGE` turns later values of that column into NULL); a second run adds or changes nothing | ✅ NavAuthDatabaseMigratorTests (SQLite → H2) |
+| D16 | Database type migration (`NAVAUTH` origin, e.g. H2 → MySQL), in chunks | every user and credentials row copied with all its values, also when a chunk starts with a NULL (H2 targets upsert row by row: an H2 batch `MERGE` turns later values of that column into NULL); a second run adds or changes nothing | ✅ NavAuthDatabaseMigratorTests (SQLite → H2), NavAuthDatabaseMigratorBackendTests (into and out of every database) |
 | D17 | A transaction fails (e.g. the connection is lost) | the error surfaces once; the block never runs twice (Exposed `defaultMaxAttempts = 1`) | ✅ ExposedConfigTests |
 | D18 | Migrations started on a thread whose context class loader cannot see NavAuth (Velocity's) | Flyway still finds its plugins and the scripts (it is given NavAuth's class loader) | ✅ SchemaMigrationTests |
 | D19 | H2 file created by OrmLite: upper-case table and column names (`NAVAUTH_USERS.PASSWORDHASH`) | baselined at 1; every row readable (the H2 URL sets `CASE_INSENSITIVE_IDENTIFIERS=TRUE`) | ✅ H2OrmLiteUpgradeTests (H2 only) |
 | D20 | `poolSize` of 1 | migrations and startup work (Flyway runs on its own short-lived pool of 2 connections) | ✅ DatabaseManagerPoolTests |
+| D21 | A fresh MySQL or MariaDB install switches `driverType` between `MYSQL` and `MARIADB` | still starts: both read identical scripts, so Flyway's checksums match | ✅ SchemaMigrationTests (MySQL, MariaDB), MigrationScriptsTests |
+| D22 | A fresh H2 database is used by 0.3.0 after a rollback, then by 0.4.0 again | V001 created OrmLite's upper-case tables, so 0.3.0 creates no second set and reads the accounts made on 0.4.0; 0.4.0 opens the file again | ✅ H2OrmLiteUpgradeTests (H2 only) |
 
 ### C — Configs
 
@@ -191,3 +193,5 @@ any offline-mode client; premium checks need real Mojang accounts (L27 needs two
 | V06 | L27: a premium account that is not the stored owner is kicked with `premiumUsernameOwnedByAnotherAccountError` |
 | V07 | Premium auto-login and cracked login work over IPv6 like over IPv4 |
 | V08 | With `login` renamed in `commands.yml`, a player who is not logged in logs in with the new name and alias; a plugin allowing every `LoginEvent` does not let a denied connection in |
+| V09 | Upgrade from the released 0.3.0 jar on H2, SQLite, MySQL, MariaDB and PostgreSQL: accounts 0.3.0 created (BCRYPT, ARGON2, 2FA, premium) log in on 0.4.0; configs and the session log are kept; restart, rollback to 0.3.0 and upgrade again work; a fresh 0.4.0 database has exactly the schema 0.3.0 created |
+| V10 | Database type migration on a proxy (`/migration start`, `NAVAUTH`): accounts 0.3.0 created on H2, upgraded, copied to PostgreSQL, then from PostgreSQL to MySQL: every account (password, ARGON2, 2FA, premium, one made on the middle database) logs in on the target; a second run adds no duplicates |

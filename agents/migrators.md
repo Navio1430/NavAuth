@@ -25,7 +25,7 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | `common/config/MigrationConfig.kt` | `migration.yml` |
 | `velocity/command/root/MigrationRootCommand.kt` | `/migration start` |
 | `navauth-docs-gen/…/generator/common/MigratedPluginTypesGenerator.kt` | `docs/docs/generated/migrated-plugin-types.md`: every origin except `NAVAUTH` |
-| `navauth-common/src/test/kotlin/integration/migrate/*`, `unit/migrate/*` | tests (SQLite source → H2 target; pure conversion) |
+| `navauth-common/src/test/kotlin/integration/migrate/*`, `unit/migrate/*` | tests: LibreLogin (SQLite source → H2), database type copy into and out of every database (`NavAuthDatabaseMigratorBackendTests`, real `DatabaseManager` on both sides), pure conversion |
 
 ## Configuration and command
 
@@ -119,7 +119,9 @@ Mojang-verified login (`UserService.removeLeftoverPremiumPassword`, [accounts.md
   `UserCredentialsRepositoryImpl`, because Exposed's H2 batch `MERGE ... USING (VALUES ...)` types
   each column from the batch's first row, and a NULL there (a cracked user's Mojang UUID, a
   2FA-only credentials row) nulls that column for every later row. A second run into an unchanged
-  target adds or changes nothing (TESTING.md D16).
+  target adds or changes nothing (TESTING.md D16). A second run into a target that players used
+  since copies the source over it again: changes made in the target are reverted, accounts that
+  exist only in the target stay (the user docs warn: run it once, into an empty database).
 - Rows pass through the domain mappers: a cracked row is written with `credentials_required =
   true`; a credentials row with a password but no `algo`, or a 2FA secret shorter than 16
   characters, throws and stops the run (chunks already copied stay).

@@ -21,11 +21,13 @@ package integration.database
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.UUID
 import org.testcontainers.containers.JdbcDatabaseContainer
 import org.testcontainers.mariadb.MariaDBContainer
 import org.testcontainers.mysql.MySQLContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
+import pl.spcode.navauth.common.infra.database.DatabaseConfig
 import pl.spcode.navauth.common.infra.database.DatabaseDriverType
 
 enum class TestBackend(
@@ -38,7 +40,11 @@ enum class TestBackend(
   H2_MEM(
     DatabaseDriverType.H2_MEM,
     null,
-    { "jdbc:h2:mem:navauth_it_${UUID.randomUUID()};DB_CLOSE_DELAY=-1" },
+    // the plugin's URL: H2's V001 creates upper-case names, as OrmLite did
+    {
+      DatabaseDriverType.H2_MEM.jdbcUrlFormat.format("navauth_it_${UUID.randomUUID()}") +
+        ";DB_CLOSE_DELAY=-1"
+    },
     localUser = "sa",
   ),
   SQLITE(
@@ -111,8 +117,59 @@ class TestDatabase(val backend: TestBackend) : AutoCloseable {
       }
     )
 
+  /**
+   * Settings that point NavAuth's own
+   * [DatabaseManager][pl.spcode.navauth.common.infra.database.DatabaseManager] at this backend: the
+   * container's database, or a new H2 or SQLite file in [directory].
+   */
+  fun navAuthConfig(directory: Path): DatabaseConfig {
+    val container =
+      container
+        ?: return TestDatabaseConfig(
+          driverType =
+            if (backend == TestBackend.SQLITE) DatabaseDriverType.SQLITE
+            else DatabaseDriverType.H2_FILE,
+          database = directory.resolve("navauth-${UUID.randomUUID()}").toString(),
+          username = backend.localUser,
+          password = backend.localPassword,
+        )
+    return TestDatabaseConfig(
+      driverType = backend.driverType,
+      database = container.databaseName,
+      hostname = container.host,
+      port = container.firstMappedPort,
+      username = container.username,
+      password = container.password,
+      // MySQL 8.4 refuses its default authentication without TLS ("Public Key Retrieval")
+      ssl = backend == TestBackend.MYSQL,
+    )
+  }
+
   override fun close() {
     dataSource.close()
     container?.stop()
+  }
+}
+
+/** `databaseConfig` settings for NavAuth's own `DatabaseManager` in tests. */
+class TestDatabaseConfig(
+  driverType: DatabaseDriverType,
+  database: String,
+  hostname: String = "localhost",
+  port: Int = 0,
+  username: String = "",
+  password: String = "",
+  ssl: Boolean = false,
+) : DatabaseConfig() {
+  init {
+    this.driverType = driverType
+    this.database = database
+    this.hostname = hostname
+    this.port = port
+    this.username = username
+    this.password = password
+    this.ssl = ssl
+    poolSize = 2
+    connectionTimeout = 10_000
   }
 }

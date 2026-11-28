@@ -27,6 +27,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -35,6 +36,7 @@ import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.domain.user.Username
+import pl.spcode.navauth.common.infra.database.DatabaseDriverType
 import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.infra.database.SchemaMigrations
 import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
@@ -114,7 +116,7 @@ abstract class SchemaMigrationTests {
     }
   }
 
-  /** The schema OrmLite created (V001 is a capture of it), plus the old session log table. */
+  /** The schema NavAuth 0.3.0 (OrmLite) created: V001 holds exactly its statements. */
   private fun createOrmLiteSchema() {
     val ddl =
       requireNotNull(
@@ -133,10 +135,6 @@ abstract class SchemaMigrationTests {
       .forEach { statement ->
         connection { conn -> conn.createStatement().use { it.execute(statement) } }
       }
-    execute(
-      "CREATE TABLE \"navauth_users_sessions\" (\"uuid\" VARCHAR(48) NOT NULL, " +
-        "\"joined_at\" BIGINT NOT NULL, \"left_at\" BIGINT NOT NULL, \"ip\" BIGINT)"
-    )
   }
 
   private fun insertLegacyUser(
@@ -161,7 +159,8 @@ abstract class SchemaMigrationTests {
 
     assertTrue(tableExists("navauth_users"))
     assertTrue(tableExists("navauth_credentials"))
-    assertFalse(tableExists("navauth_users_sessions"))
+    // the same tables 0.3.0 created, its unused session log included
+    assertTrue(tableExists("navauth_users_sessions"))
     assertEquals(1, schemaVersion())
   }
 
@@ -242,6 +241,20 @@ abstract class SchemaMigrationTests {
   @Test
   fun `migrating an up-to-date schema again changes nothing`() {
     migrate()
+    migrate()
+
+    assertEquals(1, schemaVersion())
+  }
+
+  @Test
+  fun `a MySQL or MariaDB install keeps starting after switching between MYSQL and MARIADB`() {
+    val mysqlFamily = listOf(DatabaseDriverType.MYSQL, DatabaseDriverType.MARIADB)
+    assumeTrue(backend.driverType in mysqlFamily, "only MySQL and MariaDB share a schema history")
+    migrate()
+
+    mysqlFamily
+      .filterNot { it == backend.driverType }
+      .forEach { other -> SchemaMigrations.migrate(dataSource, other) }
     migrate()
 
     assertEquals(1, schemaVersion())
