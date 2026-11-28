@@ -14,7 +14,6 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 | `/migration start` (`MigrationRootCommand`) | not `@Async`: the whole migration blocks the console thread; its permission `navauth.root` is a literal, not in `Permissions.kt` |
 | `/migrateuser` → `UserService.migrateData` | posts no `UserUsernameMigrationEvent` (`migrateUsername` does); `adminCmdCantMigrateToExistingPremiumAccount` gets the old name in `%USERNAME%` |
 | `/changepassword`, `/forcesetpassword`, `/forcecracked` | do not run `PasswordValidator` |
-| `ForceCrackedAdminCommand` (`/forcecracked`) | `thenAccept` without `exceptionally`: a failure after hashing is neither reported nor logged |
 
 ## API and events
 
@@ -32,7 +31,7 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 | `TextComponent.applyPlaceholders` | uses `String.format`: a literal `%` in a message with placeholders throws, an unfilled `%KEY%` shows `null` |
 | `configVersion` (`general.yml`, `messages.yml`) | nothing reads it and no config migration exists yet; `@Variable("CONFIG_VERSION")` lets one environment variable override it in both files |
 | `migration.yml` | read only at startup; a change needs a proxy restart |
-| `passwordsConfig.hashingAlgorithm` | values other than `BCRYPT`/`ARGON2` fail only at the first hash, with a message listing every algorithm as supported |
+| `passwordsConfig.hashingAlgorithm` | values other than `BCRYPT`/`ARGON2` are accepted at startup; every new password then fails (`unexpectedErrorOccurred`, a console error names the setting) |
 
 ## Threads and hashing
 
@@ -41,12 +40,6 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 | encryption queue | `encryptionQueueMaxThreads` has no effect: the queue is unbounded, so the pool never grows past `encryptionQueueMinThreads` |
 | `db` executor | 2 threads and no queue: a third simultaneous `updatePassword` is rejected |
 | BCrypt | probably rejects passwords over 71 bytes; `PasswordValidator` has no maximum length (unverified) |
-
-## Mojang profile API
-
-| Where | Issue |
-| --- | --- |
-| `ProfileCache` | no size limit; nothing invalidates entries |
 
 ## Migrators
 
