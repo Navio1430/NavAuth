@@ -184,6 +184,8 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | M10 | … with 2FA | only the 2FA secret kept; asked for the code, never a password | ✅ LoginScenarioTests |
 | M11 | … a connection Mojang did not verify (cracked client, offline, another account) | nothing changes | ✅ LoginScenarioTests |
 | M12 | Cracked account with a password | password kept | ✅ LoginScenarioTests |
+| M13 | LibreLogin `LOGIT-SHA-256` password (one SHA-256 of password + salt) | password verifies after import | ❌ fails today: converted to PBKDF2 ([agents/known-issues.md](agents/known-issues.md)) |
+| M14 | LibreLogin `SHA-*` or `LOGIT-*` row with a NULL salt | password verifies after import | ❌ password skipped today |
 
 ### Velocity runtime checks
 
