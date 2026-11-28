@@ -165,8 +165,6 @@ knows nothing of `commands.yml`: it documents code names and code aliases only. 
 - `/verify2fa` and `/generate2faqr` do not check the inverted `navauth.user.twofactorsetup` node.
 - The generated table follows `KClass.functions` reflection order, so regenerating can reorder
   rows.
-- `navauth-docs-gen/build.gradle.kts` declares `dev.rollczi:litecommands-velocity:3.10.6` by hand
-  instead of the catalog entry (`litecommands = 3.11.0`).
 
 ## Related
 

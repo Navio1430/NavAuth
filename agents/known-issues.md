@@ -62,8 +62,6 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 
 | Where | Issue |
 | --- | --- |
-| `navauth-docs-gen/build.gradle.kts` | pins `litecommands-velocity` 3.10.6 by hand; the catalog says 3.11.0 |
-| `buildSrc` | pins Shadow 9.2.0; the catalog says 9.6.1 |
 | `VelocityServerSelectionService.getInitialServer` | KDoc says it throws `ServerNotFoundException`; it never does |
 | MySQL 8.4 with `ssl: false` | first connection fails with "Public Key Retrieval is not allowed" (owner decides: `allowPublicKeyRetrieval=true` or a docs note) |
 | `docs/docs/public/lookup/profile.webp` | still shows the removed "Last IP" line (a note above it on `user-lookup.md` says so); replace the screenshot |

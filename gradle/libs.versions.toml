@@ -64,6 +64,8 @@ kotest-runner-junit5 = { module = "io.kotest:kotest-runner-junit5", version.ref 
 kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version.ref = "kotest" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 ajqueue-api = { module = "us.ajg0702.queue.api:api", version.ref = "ajqueue-api" }
+# buildSrc applies Shadow as a library, so its version is the one of the shadow plugin
+shadow-gradle-plugin = { module = "com.gradleup.shadow:shadow-gradle-plugin", version.ref = "shadow" }
 
 [plugins]
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }

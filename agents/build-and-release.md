@@ -59,7 +59,10 @@ bundled library that is not relocated can clash with another plugin's copy.
 - Versions are pinned exactly in `gradle/libs.versions.toml`; take the newest stable release that is
   at least two weeks old. An older one kept for a reason has the reason in a comment.
 - A new dependency is the owner's decision.
-- `buildSrc` pins Shadow separately from the catalog; keep them the same.
+- `buildSrc` reads the root version catalog (`buildSrc/settings.gradle.kts`) and applies Shadow
+  through the library `shadow-gradle-plugin`, which shares `shadow` with the `[plugins]` entry.
+  A Shadow update changes the shaded jar: compare its file list and service files with the
+  previous jar and start it on a real Velocity.
 
 ## Versioning and changelog
 
