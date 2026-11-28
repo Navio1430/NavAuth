@@ -28,7 +28,6 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 | Where | Issue |
 | --- | --- |
 | `registerPasswordInvalidError` default | says an uppercase letter is required; by default a lowercase letter and a digit are |
-| `TextComponent.applyPlaceholders` | uses `String.format`: a literal `%` in a message with placeholders throws, an unfilled `%KEY%` shows `null` |
 | `migration.yml` | read only at startup; a change needs a proxy restart |
 | `passwordsConfig.hashingAlgorithm` | values other than `BCRYPT`/`ARGON2` are accepted at startup; every new password then fails (`unexpectedErrorOccurred`, a console error names the setting) |
 

@@ -168,9 +168,10 @@ without a restart:
 
 ## Traps
 
-- A literal `%` in a `TextComponent` that is used with placeholders (`100%`) makes `String.format`
-  throw; a `%KEY%` the code does not fill renders as `null`. `TextComponent.toComponent()` without
-  placeholders is not affected.
+- `applyPlaceholders` (`TextComponent` placeholders, `adminCopyPasswordText`) replaces only the
+  `%KEY%` names it is given; a literal `%` and any other `%NAME%` stay as written. Keys are passed
+  without the `%` signs (`placeholder("USERNAME", …)`), unlike multification notices, whose
+  `.placeholder("%USERNAME%", …)` takes them with the signs.
 - Placeholder values are inserted before MiniMessage parsing, in `TextComponent` and in notices: a
   value containing tags is parsed as MiniMessage. Pass only values that cannot hold tags (validated
   usernames, UUIDs) or escape them.

@@ -156,6 +156,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | C02 | `messages.yml` without a key added later | default added; admin texts kept | ✅ ConfigUpgradeTests |
 | C03 | Invalid `usernamePattern` | falls back to the Minecraft pattern | ✅ ValidatorTests |
 | C04 | `general.yml` or `messages.yml` from 0.3.0 with `configVersion` | loads; the leftover line stays and is ignored | ✅ ConfigUpgradeTests |
+| C05 | Message with placeholders and a literal `%`, or a `%NAME%` the code does not fill | renders; both stay as written; values are inserted literally | ✅ PlaceholdersTests |
 
 ### A — API and events
 

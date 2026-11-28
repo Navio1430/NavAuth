@@ -49,6 +49,8 @@
   whole migration; an imported row could overwrite the NavAuth account with the same uuid
 - A startup failure caused by an error rather than an exception (for example a missing class) left
   the proxy running without NavAuth's login checks; every startup failure now stops the proxy
+- A kick message with a placeholder and a literal `%` (for example `100%`) failed to show; a
+  placeholder a message does not support showed `null`. Both are shown as written now
 - MySQL 8 with `ssl: false`: the first connection after a MySQL restart failed with "Public Key
   Retrieval is not allowed" (MySQL's default login needs the server's public key without TLS).
   `ssl: false` now allows the driver to fetch it; `ssl: true` is unchanged
