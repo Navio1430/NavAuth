@@ -58,9 +58,12 @@ constructor(
   }
 
   /**
-   * @return if server was found, then RegisteredServer, otherwise null
-   * @throws ServerNotFoundException if the initial server was set in configuration and not found as
-   *   a registered one
+   * The server an authenticated player goes to: of the configured `initialServers` that are
+   * registered on the proxy, the one with the fewest players, as changed by
+   * [AuthenticatedInitialServerEvent] listeners. Configured names that are not registered are
+   * skipped.
+   *
+   * @return null when none of them is registered or a listener cleared the server
    */
   fun getInitialServer(player: Player): RegisteredServer? {
     val servers = generalConfig.initialServers.mapNotNull { proxyServer.getServer(it).getOrNull() }
