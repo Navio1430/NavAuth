@@ -45,7 +45,6 @@ constructor(
 ) {
 
   @Async
-  @Permission(Permissions.ADMIN_PLAYER_LOOKUP_PROFILE)
   @Execute(name = "profile")
   @Description("Displays information about specified user.")
   fun lookupProfile(

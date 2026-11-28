@@ -68,7 +68,7 @@ handlers above.
 | `admin/ForceCrackedAdminCommand` | `/forcecracked <username\|uuid> [newPassword]` | class `navauth.admin.forcecracked` | any |
 | `admin/ForcePremiumAdminCommand` | `/forcepremium <username\|uuid>` | class `navauth.admin.forcepremium` | any |
 | `admin/MigrateUserDataAdminCommand` | `/migrateuser <username\|uuid> <newAccountUsername>` | class `navauth.admin.migrateuserdata` | player only |
-| `admin/PlayerLookupAdminCommand` | `/lookup profile <username\|uuid>` | class `navauth.admin.playerlookup` + method `navauth.admin.playerlookup.profile` | player only |
+| `admin/PlayerLookupAdminCommand` | `/lookup profile <username\|uuid>` | class `navauth.admin.playerlookup` | player only |
 | `admin/ReloadConfigAdminCommand` | `/navauth reload` | method `navauth.admin.reload` | any |
 | `root/MigrationRootCommand` | `/migration start` | class `navauth.root` (a literal, not in `Permissions.kt`) | console or RCON only |
 
@@ -84,8 +84,9 @@ handlers above.
 
 ## Permissions
 
-- **LiteCommands checks the class-level and the method-level `@Permission`; a sender needs both**
-  (`/lookup profile` needs `navauth.admin.playerlookup` and `navauth.admin.playerlookup.profile`).
+- **LiteCommands checks the class-level and the method-level `@Permission`; a sender needs both.**
+  No command has both today: `/lookup profile` needs only its class node
+  `navauth.admin.playerlookup` (0.3.0 also required `navauth.admin.playerlookup.profile`).
 - Commands every player needs have no `@Permission`, so they work without any grant. Their methods
   check `sender.getPermissionValue(node) == Tristate.FALSE` and throw `MissingPermissionException`:
   an admin blocks such a command for a group by setting its node to false; an undefined node allows

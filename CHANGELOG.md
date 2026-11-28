@@ -72,6 +72,7 @@
 ### Permissions
 ```diff
 - navauth.admin.playerlookup.sessions
+- navauth.admin.playerlookup.profile (`/lookup profile` needs only navauth.admin.playerlookup)
 ```
 
 ### API
@@ -107,6 +108,9 @@
   account (`mojangAccountAlreadyLinkedError`, `adminCmdMojangAccountAlreadyLinkedError`).
 - Remove `sessionsConfig` from `general.yml` and the `navauth.admin.playerlookup.sessions`
   permission from your permission plugin when convenient; leftovers do no harm.
+- `/lookup profile` no longer checks `navauth.admin.playerlookup.profile`: everyone with
+  `navauth.admin.playerlookup` can use it. If you gave that permission only for the removed
+  `/lookup sessions`, check who has it.
 
 ### New contributors
 **Thanks!**
