@@ -29,3 +29,14 @@ NavAuth creates and upgrades its tables itself on startup with
   `driverType` between the two;
 - if a migration fails, NavAuth stops the proxy instead of running on a half-migrated schema. Fix
   the cause shown in the log (or restore your backup) and start again.
+
+## SSL
+
+`ssl` in `databaseConfig` applies to MySQL, MariaDB and PostgreSQL. With `ssl: true` the connection
+must use TLS.
+
+With `ssl: false`, MySQL and MariaDB connections allow the driver to fetch the server's public key
+(`allowPublicKeyRetrieval=true`). MySQL 8's default login method needs that key to send the
+password without TLS; without it the first connection after a MySQL restart fails with "Public Key
+Retrieval is not allowed". Use `ssl: true` when the connection to the database crosses a network you
+do not trust.

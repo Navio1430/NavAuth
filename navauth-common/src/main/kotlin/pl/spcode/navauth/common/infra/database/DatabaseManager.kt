@@ -59,51 +59,53 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
 
     dataSource.driverClassName = config.driverType.driverClassName
 
+    dataSource.jdbcUrl = jdbcUrl()
+  }
+
+  /** The JDBC URL of [config]; H2 and SQLite files are resolved in the plugin directory. */
+  internal fun jdbcUrl(): String {
     val driverType = config.driverType
     val driverJdbcFormat = config.driverType.jdbcUrlFormat
-    val jdbcUrl: String =
-      when (driverType) {
-        DatabaseDriverType.H2_MEM,
-        DatabaseDriverType.H2_FILE,
-        DatabaseDriverType.SQLITE -> {
-          val dbFilename = pluginDirectory.path.resolve(config.database).toAbsolutePath().toString()
+    return when (driverType) {
+      DatabaseDriverType.H2_MEM,
+      DatabaseDriverType.H2_FILE,
+      DatabaseDriverType.SQLITE -> {
+        val dbFilename = pluginDirectory.path.resolve(config.database).toAbsolutePath().toString()
 
-          val supportedExtensions =
-            listOf(".sqlite", ".sqlite3", ".db", ".db3", ".s3db", ".sl3", ".h2.db", ".mv.db")
+        val supportedExtensions =
+          listOf(".sqlite", ".sqlite3", ".db", ".db3", ".s3db", ".sl3", ".h2.db", ".mv.db")
 
-          val finalFilename =
-            if (supportedExtensions.any { dbFilename.endsWith(it, ignoreCase = true) }) {
+        val finalFilename =
+          if (supportedExtensions.any { dbFilename.endsWith(it, ignoreCase = true) }) {
+            dbFilename
+          } else {
+            if (driverType == DatabaseDriverType.H2_FILE) {
               dbFilename
             } else {
-              if (driverType == DatabaseDriverType.H2_FILE) {
-                dbFilename
-              } else {
-                "$dbFilename.db"
-              }
+              "$dbFilename.db"
             }
+          }
 
-          driverJdbcFormat.format(finalFilename)
-        }
-        DatabaseDriverType.MYSQL,
-        DatabaseDriverType.MARIADB -> {
-          config.driverType.jdbcUrlFormat.format(
-            config.hostname,
-            config.port,
-            config.database,
-            DatabaseDriverType.sslParamForMySQL(config.ssl),
-          )
-        }
-        DatabaseDriverType.POSTGRESQL -> {
-          config.driverType.jdbcUrlFormat.format(
-            config.hostname,
-            config.port,
-            config.database,
-            DatabaseDriverType.sslParamForPostgreSQL(config.ssl),
-          )
-        }
+        driverJdbcFormat.format(finalFilename)
       }
-
-    dataSource.jdbcUrl = jdbcUrl
+      DatabaseDriverType.MYSQL,
+      DatabaseDriverType.MARIADB -> {
+        config.driverType.jdbcUrlFormat.format(
+          config.hostname,
+          config.port,
+          config.database,
+          DatabaseDriverType.mysqlUrlParams(config.ssl),
+        )
+      }
+      DatabaseDriverType.POSTGRESQL -> {
+        config.driverType.jdbcUrlFormat.format(
+          config.hostname,
+          config.port,
+          config.database,
+          DatabaseDriverType.sslParamForPostgreSQL(config.ssl),
+        )
+      }
+    }
   }
 
   /**

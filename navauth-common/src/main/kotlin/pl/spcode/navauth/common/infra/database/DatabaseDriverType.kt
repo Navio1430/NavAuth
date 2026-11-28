@@ -34,14 +34,20 @@ enum class DatabaseDriverType(
   H2_FILE("org.h2.Driver", "jdbc:h2:%s;CASE_INSENSITIVE_IDENTIFIERS=TRUE", "h2"),
 
   /** works for both mysql and mariadb */
-  MYSQL("com.mysql.cj.jdbc.Driver", "jdbc:mysql://%s:%s/%s?sslMode=%s", "mysql"),
+  MYSQL("com.mysql.cj.jdbc.Driver", "jdbc:mysql://%s:%s/%s?%s", "mysql"),
   MARIADB(MYSQL.driverClassName, MYSQL.jdbcUrlFormat, "mariadb"),
   SQLITE("org.sqlite.JDBC", "jdbc:sqlite:%s", "sqlite"),
   POSTGRESQL("org.postgresql.Driver", "jdbc:postgresql://%s:%s/%s?sslmode=%s", "postgresql");
 
   companion object {
-    fun sslParamForMySQL(enabled: Boolean): String {
-      return if (enabled) "REQUIRED" else "DISABLED"
+    /**
+     * URL parameters of the MySQL driver (MYSQL and MARIADB). Without TLS, MySQL 8's default
+     * authentication (`caching_sha2_password`) sends the password encrypted with the server's RSA
+     * public key, which the driver may only fetch with `allowPublicKeyRetrieval`; otherwise the
+     * first connection after a server start fails with "Public Key Retrieval is not allowed".
+     */
+    fun mysqlUrlParams(ssl: Boolean): String {
+      return if (ssl) "sslMode=REQUIRED" else "sslMode=DISABLED&allowPublicKeyRetrieval=true"
     }
 
     fun sslParamForPostgreSQL(enabled: Boolean): String {

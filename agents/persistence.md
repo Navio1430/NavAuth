@@ -120,8 +120,10 @@ dropped it).
 - **MySQL/MariaDB DDL auto-commits:** a failed script leaves half its changes; keep each statement
   safe to re-run or one change per script. **SQLite** has limited `ALTER TABLE`: create-copy-swap.
 - **MySQL/MariaDB updates** cannot subquery the table being updated; subquery the other table.
-- **MySQL 8.4 with `ssl: false`** fails the first connection with "Public Key Retrieval is not
-  allowed" ([known-issues.md](known-issues.md)).
+- **MySQL 8 without TLS** needs the server's public key on a user's first login after a server
+  start (`caching_sha2_password`); `ssl: false` therefore adds `allowPublicKeyRetrieval=true`
+  (`DatabaseDriverType.mysqlUrlParams`). Tests only see the failure after `FLUSH PRIVILEGES`: the
+  container's startup check caches the login (`MySqlWithoutTlsTests`).
 - UUIDs are text; a UUID typed in upper case by hand is not found on PostgreSQL, H2 or SQLite.
 
 ## Testing

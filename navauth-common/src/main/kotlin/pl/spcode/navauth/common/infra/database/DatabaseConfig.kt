@@ -68,7 +68,15 @@ open class DatabaseConfig : OkaeriConfig() {
   var port: Int = 0
     protected set
 
-  @Comment("Should SSL be enabled? Applicable types:", " - MYSQL", " - MARIADB", " - POSTGRESQL")
+  @Comment(
+    "Should SSL be enabled? Applicable types:",
+    " - MYSQL",
+    " - MARIADB",
+    " - POSTGRESQL",
+    "MYSQL and MARIADB with ssl: false allow the driver to fetch the server's public key",
+    "(allowPublicKeyRetrieval=true), which MySQL 8 needs to log in without TLS. Use ssl: true",
+    "when the connection to the database crosses an untrusted network.",
+  )
   var ssl: Boolean = false
 
   @Comment(

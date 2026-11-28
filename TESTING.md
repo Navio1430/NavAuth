@@ -146,6 +146,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | D20 | `poolSize` of 1 | migrations and startup work (Flyway runs on its own short-lived pool of 2 connections) | ✅ DatabaseManagerPoolTests |
 | D21 | A fresh MySQL or MariaDB install switches `driverType` between `MYSQL` and `MARIADB` | still starts: both read identical scripts, so Flyway's checksums match | ✅ SchemaMigrationTests (MySQL, MariaDB), MigrationScriptsTests |
 | D22 | A fresh H2 database is used by 0.3.0 after a rollback, then by 0.4.0 again | V001 created OrmLite's upper-case tables, so 0.3.0 creates no second set and reads the accounts made on 0.4.0; 0.4.0 opens the file again | ✅ H2OrmLiteUpgradeTests (H2 only) |
+| D23 | MySQL 8.4 with `ssl: false`, first login of the user after a server start (no cached login) | connects: the URL allows public key retrieval without TLS; with TLS it requires TLS | ✅ JdbcUrlTests, MySqlWithoutTlsTests |
 
 ### C — Configs
 

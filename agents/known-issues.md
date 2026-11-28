@@ -55,7 +55,6 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 
 | Where | Issue |
 | --- | --- |
-| MySQL 8.4 with `ssl: false` | first connection fails with "Public Key Retrieval is not allowed" (owner decides: `allowPublicKeyRetrieval=true` or a docs note) |
 | `docs/docs/public/lookup/profile.webp` | still shows the removed "Last IP" line (a note above it on `user-lookup.md` says so); replace the screenshot |
 
 ## Related

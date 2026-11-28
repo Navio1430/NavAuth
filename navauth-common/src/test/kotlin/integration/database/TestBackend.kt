@@ -140,9 +140,15 @@ class TestDatabase(val backend: TestBackend) : AutoCloseable {
       port = container.firstMappedPort,
       username = container.username,
       password = container.password,
-      // MySQL 8.4 refuses its default authentication without TLS ("Public Key Retrieval")
-      ssl = backend == TestBackend.MYSQL,
     )
+  }
+
+  /** Runs [sql] as the root user with the `mysql` client inside the MySQL or MariaDB container. */
+  fun runAsRoot(sql: String) {
+    val container = requireNotNull(container) { "${backend.name} has no container" }
+    val client = if (backend == TestBackend.MARIADB) "mariadb" else "mysql"
+    val result = container.execInContainer(client, "-uroot", "-p${container.password}", "-e", sql)
+    check(result.exitCode == 0) { "$sql failed: ${result.stderr}" }
   }
 
   override fun close() {
