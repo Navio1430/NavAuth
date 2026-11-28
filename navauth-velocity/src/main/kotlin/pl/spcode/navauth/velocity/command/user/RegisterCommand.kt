@@ -94,26 +94,29 @@ constructor(
       return
     }
 
-    try {
-      userCredentialsService
-        .enqueueHashPassword(password, sender.uniqueId)
-        .thenAccept { hashedPassword ->
-          userService.createAndStoreUserWithNewCredentials(
-            User.nonPremium(UserUuid(sender.uniqueId), Username(sender.username)),
-            hashedPassword,
-          )
-          // register session will send success message
-          session.authenticate()
-        }
-        .exceptionally { ex ->
-          // the account was not created: the session stays unauthenticated
-          logger.error("Could not create the account of {}", sender.username, ex)
-          multification.send(sender) { it.multification.unexpectedErrorOccurred }
-          null
-        }
-      multification.send(sender) { it.multification.registeringInfo }
-    } catch (_: EncryptionTaskAlreadyQueuedException) {
-      multification.send(sender) { it.multification.processAlreadyInProgressError }
-    }
+    val hashing =
+      try {
+        userCredentialsService.enqueueHashPassword(password, sender.uniqueId)
+      } catch (_: EncryptionTaskAlreadyQueuedException) {
+        multification.send(sender) { it.multification.processAlreadyInProgressError }
+        return
+      }
+    // sent before the result is handled, so the success or error message always comes after it
+    multification.send(sender) { it.multification.registeringInfo }
+    hashing
+      .thenAccept { hashedPassword ->
+        userService.createAndStoreUserWithNewCredentials(
+          User.nonPremium(UserUuid(sender.uniqueId), Username(sender.username)),
+          hashedPassword,
+        )
+        // register session will send success message
+        session.authenticate()
+      }
+      .exceptionally { ex ->
+        // the account was not created: the session stays unauthenticated
+        logger.error("Could not create the account of {}", sender.username, ex)
+        multification.send(sender) { it.multification.unexpectedErrorOccurred }
+        null
+      }
   }
 }

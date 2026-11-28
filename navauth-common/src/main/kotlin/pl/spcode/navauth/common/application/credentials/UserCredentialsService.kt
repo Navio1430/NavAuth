@@ -155,10 +155,18 @@ constructor(
   /**
    * @param password the raw (not hashed) password
    * @param playerId the id of the player for queue tracking
+   * @return the hash; a failed future (and nothing queued) when the configured hashing algorithm
+   *   cannot hash new passwords
    * @throws EncryptionTaskAlreadyQueuedException if task is already queued
    */
   fun enqueueHashPassword(password: String, playerId: UUID): CompletableFuture<HashedPassword> {
-    val hasher = credentialsHasherFactory.createDefaultHasher()
+    val hasher =
+      try {
+        credentialsHasherFactory.createDefaultHasher()
+      } catch (ex: IllegalArgumentException) {
+        logger.error("Cannot hash a new password: {}", ex.message)
+        return CompletableFuture.failedFuture(ex)
+      }
     val future = CompletableFuture<HashedPassword>()
     encryptionQueueService.submitTask(
       playerId = playerId,

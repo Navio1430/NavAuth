@@ -118,6 +118,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | P05 | Encryption queue: one task per player, removed on disconnect | | ✅ EncryptionQueueServiceTests |
 | P06 | Hash moved to the configured algorithm on login | | ❌ not implemented |
 | P07 | Too many login attempts, login/register timeout | kick with the configured message | 🖐 |
+| P08 | `hashingAlgorithm` set to `SHA256`, `SHA512` or a LibreLogin SHA algorithm (they only check imported hashes) | `/register`, `/changepassword`, `/forcesetpassword`, `/forcecracked` answer `unexpectedErrorOccurred` (after `registeringInfo` for `/register`); the console logs an error naming the setting; no account or password changes | ✅ UserCredentialsServiceTests, PasswordHashingCommandsTests |
 
 ### D — Database and upgrades (each test runs on H2, SQLite, MySQL, MariaDB and PostgreSQL)
 

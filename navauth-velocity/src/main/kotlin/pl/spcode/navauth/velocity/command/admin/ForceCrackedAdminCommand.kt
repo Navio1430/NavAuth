@@ -27,6 +27,8 @@ import dev.rollczi.litecommands.annotations.context.Context
 import dev.rollczi.litecommands.annotations.execute.Execute
 import dev.rollczi.litecommands.annotations.permission.Permission
 import java.util.Optional
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.annotation.Description
 import pl.spcode.navauth.common.application.credentials.UserCredentialsService
 import pl.spcode.navauth.common.application.credentials.queue.EncryptionTaskAlreadyQueuedException
@@ -49,6 +51,10 @@ constructor(
   val userCredentialsService: UserCredentialsService,
   val multification: VelocityMultification,
 ) {
+
+  companion object {
+    private val logger: Logger = LoggerFactory.getLogger(ForceCrackedAdminCommand::class.java)
+  }
 
   @Async
   @Execute
@@ -74,24 +80,30 @@ constructor(
     val newPassword = newPasswordOpt.orElseGet { generateRandomString(8) }
 
     try {
-      userCredentialsService.enqueueHashPassword(newPassword, user.uuid.value).thenAccept {
-        hashedPassword ->
-        userService.migrateToNonPremium(user, hashedPassword)
+      userCredentialsService
+        .enqueueHashPassword(newPassword, user.uuid.value)
+        .thenAccept { hashedPassword ->
+          userService.migrateToNonPremium(user, hashedPassword)
 
-        val passwordText =
-          if (CommandSourceUtils.isConsoleOrRcon(sender)) {
-            "$newPassword"
-          } else {
-            val placeholders = mapOf(Pair("PASSWORD", newPassword))
-            multification.config.adminCopyPasswordText.applyPlaceholders(placeholders)
-          }
+          val passwordText =
+            if (CommandSourceUtils.isConsoleOrRcon(sender)) {
+              "$newPassword"
+            } else {
+              val placeholders = mapOf(Pair("PASSWORD", newPassword))
+              multification.config.adminCopyPasswordText.applyPlaceholders(placeholders)
+            }
 
-        multification
-          .create(sender) { it.multification.adminCmdAccountMigratedToNonPremiumSuccess }
-          .placeholder("%USERNAME%", user.username.value)
-          .placeholder("%PASSWORD_TEXT%", passwordText)
-          .send()
-      }
+          multification
+            .create(sender) { it.multification.adminCmdAccountMigratedToNonPremiumSuccess }
+            .placeholder("%USERNAME%", user.username.value)
+            .placeholder("%PASSWORD_TEXT%", passwordText)
+            .send()
+        }
+        .exceptionally { ex ->
+          logger.error("Could not switch '{}' to non-premium", user.username.value, ex)
+          multification.send(sender) { it.multification.unexpectedErrorOccurred }
+          null
+        }
     } catch (_: EncryptionTaskAlreadyQueuedException) {
       multification.create(sender) { it.multification.processAlreadyInProgressError }.send()
     }

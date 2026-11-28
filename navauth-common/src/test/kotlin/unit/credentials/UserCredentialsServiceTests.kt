@@ -18,13 +18,22 @@
 
 package unit.credentials
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.mockk
+import io.mockk.verify
 import java.util.UUID
+import java.util.concurrent.ExecutionException
+import pl.spcode.navauth.common.application.credentials.CredentialsHasherFactory
 import pl.spcode.navauth.common.application.credentials.UserCredentialsService
+import pl.spcode.navauth.common.application.credentials.queue.EncryptionQueueService
+import pl.spcode.navauth.common.config.PasswordsConfig
+import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
 import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.infra.crypto.TOTP2FA
@@ -89,6 +98,31 @@ class UserCredentialsServiceTests :
 
       service.verifyCode(first, code) shouldBe true
       service.verifyCode(second, code) shouldBe true
+    }
+
+    test("an algorithm that only checks imported hashes gives a failed hash and queues nothing") {
+      HashingAlgorithm.entries
+        .filterNot { it == HashingAlgorithm.BCRYPT || it == HashingAlgorithm.ARGON2 }
+        .forEach { algorithm ->
+          val queue = mockk<EncryptionQueueService>()
+          val service =
+            UserCredentialsService(
+              mockk(relaxed = true),
+              mockk(relaxed = true),
+              CredentialsHasherFactory(PasswordsConfig().apply { hashingAlgorithm = algorithm }),
+              queue,
+              mockk(relaxed = true),
+            )
+
+          val future = service.enqueueHashPassword("password1", UUID.randomUUID())
+
+          future.isCompletedExceptionally shouldBe true
+          val cause = shouldThrow<ExecutionException> { future.get() }.cause
+          cause.shouldBeInstanceOf<IllegalArgumentException>()
+          cause.message shouldContain "$algorithm"
+          cause.message shouldContain "BCRYPT or ARGON2"
+          verify(exactly = 0) { queue.submitTask(any(), any(), any()) }
+        }
     }
 
     test("a wrong TOTP code is refused") {

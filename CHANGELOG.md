@@ -49,6 +49,9 @@
   whole migration; an imported row could overwrite the NavAuth account with the same uuid
 - A startup failure caused by an error rather than an exception (for example a missing class) left
   the proxy running without NavAuth's login checks; every startup failure now stops the proxy
+- With `hashingAlgorithm: SHA256` or `SHA512`, which can only check passwords imported from another
+  plugin, `/register`, `/forcesetpassword` and `/forcecracked` gave no answer; they answer with the
+  unexpected-error message now, and the console logs an error asking for `BCRYPT` or `ARGON2`
 
 ### Config
 **Messages** config:

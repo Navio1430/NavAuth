@@ -120,6 +120,10 @@ looked up as the account `uuid`, never as the Mojang UUID. Permissions: [command
 
 - `createHasher(algo)` picks the verifier from the stored algorithm. `createDefaultHasher()` uses
   `passwordsConfig.hashingAlgorithm` (default `BCRYPT`) and accepts only `BCRYPT` and `ARGON2`.
+  With any other value `enqueueHashPassword` logs an error naming the setting and returns a failed
+  future without queueing anything; every command that hashes a new password (`/register`,
+  `/changepassword`, `/forcesetpassword`, `/forcecracked`) then answers `unexpectedErrorOccurred`
+  and changes nothing.
 - Argon2 settings (`passwordsConfig.argon2`): `hashLength` 16, `memoryKb` 65536 (64 MiB per running
   hash), `iterations` 3, `parallelism` 4. They apply to new hashes only; verification reads the
   parameters from the stored string, so changing them never breaks stored hashes.
@@ -212,10 +216,14 @@ verification goes through `UserCredentialsService.enqueue*` into `EncryptionQueu
 - The `db` executor has no queue and the default abort policy: a third concurrent `updatePassword`
   is rejected after hashing, and the change fails with `unexpectedErrorOccurred`.
 - Continuations without an executor run on the queue thread: `/forcecracked` switches the account
-  there. An exception in that continuation is not reported. `/register` reports one
+  there. `/register` and `/forcecracked` report an exception in that continuation
   (`unexpectedErrorOccurred`).
+- A continuation attached to an already failed future runs at once on the calling thread.
+  `/register` therefore sends `registeringInfo` before it attaches its handlers, so the success or
+  error message always comes second.
 - `createDefaultHasher()` throws for any configured algorithm other than `BCRYPT`/`ARGON2`, at hash
-  time (registration, password changes); nothing checks the value at startup.
+  time (registration, password changes); nothing checks the value at startup. Code that hashes a
+  new password goes through `enqueueHashPassword`, which turns that into a failed future.
 
 ## Related
 
