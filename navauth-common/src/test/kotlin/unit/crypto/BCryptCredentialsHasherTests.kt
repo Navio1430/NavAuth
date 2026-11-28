@@ -47,4 +47,14 @@ class BCryptCredentialsHasherTests {
 
     assertFalse(result)
   }
+
+  @Test
+  fun `a password of 72 bytes is hashed and verifies, a longer one is refused without an exception`() {
+    val password = "a".repeat(BCryptCredentialsHasher.MAX_PASSWORD_BYTES)
+    val hashedPassword = hasher.hash(password)
+
+    assertTrue(hasher.verify(password, hashedPassword.passwordHash))
+    assertFalse(hasher.verify(password + "a", hashedPassword.passwordHash))
+    assertFalse(hasher.verify("a".repeat(200), hashedPassword.passwordHash))
+  }
 }

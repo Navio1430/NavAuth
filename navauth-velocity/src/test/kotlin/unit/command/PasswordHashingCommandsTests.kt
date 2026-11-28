@@ -131,6 +131,7 @@ class PasswordHashingCommandsTests :
           userService,
           userArgumentResolver,
           credentialsService(),
+          PasswordValidator(PasswordsConfig()),
           multification(sent),
         )
         .forceCrackedMode(player(), UsernameOrUuidRaw("Player"), Optional.of("password1"))

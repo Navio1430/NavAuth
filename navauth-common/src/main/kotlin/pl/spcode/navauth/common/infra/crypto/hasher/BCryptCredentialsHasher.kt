@@ -27,6 +27,9 @@ import pl.spcode.navauth.common.infra.crypto.PasswordHash
 class BCryptCredentialsHasher : CredentialsHasher {
 
   companion object {
+    /** BCrypt reads at most this many bytes of a UTF-8 password; longer ones cannot be hashed. */
+    const val MAX_PASSWORD_BYTES = 72
+
     private val hasher: BCrypt.Hasher = BCrypt.withDefaults()
     private val verifier: BCrypt.Verifyer = BCrypt.verifyer()
   }
@@ -37,6 +40,9 @@ class BCryptCredentialsHasher : CredentialsHasher {
   }
 
   override fun verify(password: String, passwordHash: PasswordHash): Boolean {
-    return verifier.verify(password.toByteArray(), passwordHash.value.toByteArray()).verified
+    val passwordBytes = password.toByteArray(Charsets.UTF_8)
+    // the library throws for longer input; no stored hash was made from such a password
+    if (passwordBytes.size > MAX_PASSWORD_BYTES) return false
+    return verifier.verify(passwordBytes, passwordHash.value.toByteArray()).verified
   }
 }

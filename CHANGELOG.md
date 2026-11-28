@@ -18,6 +18,8 @@
   ends with a summary of imported and skipped rows
 - Player session log (join/leave times and IP addresses), the /lookup sessions command and the
   "Last IP" line of /lookup profile
++ /changepassword, /forcesetpassword and /forcecracked with a chosen password apply the password
+  rules of passwordsConfig like /register and answer registerPasswordInvalidError
 + Every bundled library is relocated under pl.spcode.navauth.lib, so other plugins' copies of
   Flyway, Jackson or kotlinx-coroutines cannot clash with NavAuth's. The SQLite driver keeps its
   package: its native code looks its classes up by their original names
@@ -49,6 +51,9 @@
   whole migration; an imported row could overwrite the NavAuth account with the same uuid
 - A startup failure caused by an error rather than an exception (for example a missing class) left
   the proxy running without NavAuth's login checks; every startup failure now stops the proxy
+- With `BCRYPT`, a password longer than 72 bytes (BCrypt's limit) made `/register` fail with an
+  unexpected error and a login with one fail the same way; the password rules refuse it now, and
+  such a login is a wrong password
 - A kick or command usage message with a placeholder and a literal `%` (for example `100%`) failed to show; a
   placeholder a message does not support showed `null`. Both are shown as written now
 - MySQL 8 with `ssl: false`: the first connection after a MySQL restart failed with "Public Key

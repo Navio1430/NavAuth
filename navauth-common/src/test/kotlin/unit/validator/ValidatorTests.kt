@@ -26,6 +26,7 @@ import pl.spcode.navauth.common.application.validator.UsernameValidator
 import pl.spcode.navauth.common.application.validator.ValidationException
 import pl.spcode.navauth.common.config.PasswordsConfig
 import pl.spcode.navauth.common.config.UsernamesConfig
+import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 
 class UsernameValidatorTests :
   FunSpec({
@@ -85,5 +86,21 @@ class PasswordValidatorTests :
       validator.isValid("abcd1") shouldBe false
       validator.isValid("Abcd1") shouldBe false
       validator.isValid("Abcd1!") shouldBe true
+    }
+
+    test("with BCRYPT a password may have at most 72 bytes in UTF-8") {
+      val validator = PasswordValidator(PasswordsConfig())
+
+      validator.isValid("a1" + "a".repeat(70)) shouldBe true // 72 bytes
+      validator.isValid("a1" + "a".repeat(71)) shouldBe false // 73 bytes
+      validator.isValid("a1" + "ą".repeat(35)) shouldBe true // 72 bytes, 37 characters
+      validator.isValid("a1" + "ą".repeat(35) + "a") shouldBe false // 73 bytes
+    }
+
+    test("with ARGON2 a long password is valid") {
+      val validator =
+        PasswordValidator(PasswordsConfig().apply { hashingAlgorithm = HashingAlgorithm.ARGON2 })
+
+      validator.isValid("a1" + "a".repeat(200)) shouldBe true
     }
   })

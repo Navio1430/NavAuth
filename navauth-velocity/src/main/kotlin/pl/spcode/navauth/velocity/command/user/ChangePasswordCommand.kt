@@ -33,6 +33,7 @@ import pl.spcode.navauth.common.annotation.Description
 import pl.spcode.navauth.common.application.credentials.UserCredentialsService
 import pl.spcode.navauth.common.application.credentials.queue.EncryptionTaskAlreadyQueuedException
 import pl.spcode.navauth.common.application.user.UserService
+import pl.spcode.navauth.common.application.validator.PasswordValidator
 import pl.spcode.navauth.velocity.command.Permissions
 import pl.spcode.navauth.velocity.multification.VelocityMultification
 
@@ -43,6 +44,7 @@ class ChangePasswordCommand
 constructor(
   val userService: UserService,
   val userCredentialsService: UserCredentialsService,
+  val passwordValidator: PasswordValidator,
   val multification: VelocityMultification,
 ) {
 
@@ -69,6 +71,11 @@ constructor(
 
     if (!credentials.isPasswordRequired) {
       multification.send(sender) { it.multification.commandPasswordNotSetForAccountError }
+      return
+    }
+
+    if (!passwordValidator.isValid(newPassword)) {
+      multification.send(sender) { it.multification.registerPasswordInvalidError }
       return
     }
 

@@ -13,7 +13,6 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 | `/lookup profile`, `/migrateuser` | take `@Context sender: Player`, so the console cannot run them |
 | `/migration start` (`MigrationRootCommand`) | not `@Async`: the whole migration blocks the console thread; its permission `navauth.root` is a literal, not in `Permissions.kt` |
 | `/migrateuser` → `UserService.migrateData` | posts no `UserUsernameMigrationEvent` (`migrateUsername` does); `adminCmdCantMigrateToExistingPremiumAccount` gets the old name in `%USERNAME%` |
-| `/changepassword`, `/forcesetpassword`, `/forcecracked` | do not run `PasswordValidator` |
 
 ## API and events
 
@@ -36,7 +35,6 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 | --- | --- |
 | encryption queue | `encryptionQueueMaxThreads` has no effect: the queue is unbounded, so the pool never grows past `encryptionQueueMinThreads` |
 | `db` executor | 2 threads and no queue: a third simultaneous `updatePassword` is rejected |
-| BCrypt | probably rejects passwords over 71 bytes; `PasswordValidator` has no maximum length (unverified) |
 
 ## Migrators
 

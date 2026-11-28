@@ -32,6 +32,7 @@ import pl.spcode.navauth.common.annotation.Description
 import pl.spcode.navauth.common.application.credentials.UserCredentialsService
 import pl.spcode.navauth.common.application.credentials.queue.EncryptionTaskAlreadyQueuedException
 import pl.spcode.navauth.common.application.user.UserService
+import pl.spcode.navauth.common.application.validator.PasswordValidator
 import pl.spcode.navauth.common.command.user.UserArgumentResolver
 import pl.spcode.navauth.common.command.user.UsernameOrUuidRaw
 import pl.spcode.navauth.velocity.command.Permissions
@@ -45,6 +46,7 @@ constructor(
   val userService: UserService,
   val userCredentialsService: UserCredentialsService,
   val userArgumentResolver: UserArgumentResolver,
+  val passwordValidator: PasswordValidator,
   val multification: VelocityMultification,
 ) {
 
@@ -67,6 +69,11 @@ constructor(
         .create(sender) { it.multification.adminCmdAccountIsPremiumError }
         .placeholder("%USERNAME%", user.username.value)
         .send()
+      return
+    }
+
+    if (!passwordValidator.isValid(password)) {
+      multification.send(sender) { it.multification.registerPasswordInvalidError }
       return
     }
 

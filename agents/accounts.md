@@ -95,15 +95,15 @@ looked up as the account `uuid`, never as the Mojang UUID. Permissions: [command
 | --- | --- | --- |
 | `/register <password> <repeat>` | REGISTER session | `PasswordValidator`, repeat check → `enqueueHashPassword` → `createAndStoreUserWithNewCredentials` → `session.authenticate()`; a failed creation sends `unexpectedErrorOccurred` and the session stays unauthenticated |
 | `/login <password> [code]`, `/2fa <code>` | LOGIN session | `LoginAuthSession.enqueueAuthTask`: 2FA code checked first, then the password on the queue; the code is used up only when the whole login succeeds ([login-flow.md](login-flow.md)) |
-| `/changepassword <current> <new>` | cracked, has a password | `enqueueVerifyPassword` → `updatePassword` |
+| `/changepassword <current> <new>` | cracked, has a password | `PasswordValidator` on the new password (`registerPasswordInvalidError`) → `enqueueVerifyPassword` → `updatePassword` |
 | `/premium` | cracked | `fetchProfileInfo(own name)` (`ProfileApiFetchException` → `unexpectedErrorOccurred`) → refused with `mojangAccountAlreadyLinkedError` when another account has that Mojang UUID → `migrateToPremium` |
 | `/setup2fa [password]` (`enable2fa`) | 2FA not enabled | with a password on the account: verify it on the queue first; without one: starts directly, only on a connection Mojang authenticated (`isOnlineMode`), else `cantUseThisCommandNowError`. Then a new secret in a setup session, shown in chat |
 | `/generate2faqr` | open setup session | QR of the `otpauth://` URL |
 | `/verify2fa <code>` (`complete2fa`) | open setup session | `verifyTOTP(session secret)` → `enableTwoFactorAuth`, session closed |
 | `/disable2fa <code>` | 2FA enabled; a non-premium account without a password is refused (`twoFactorDisablePasswordRequiredError`) | `verifyCode` (check and use up) → `disableTwoFactorAuth` |
 | `/forcepremium <name\|uuid>` | cracked target | `fetchProfileInfo(stored name)` (`ProfileApiFetchException` → `unexpectedErrorOccurred`) → refused with `adminCmdMojangAccountAlreadyLinkedError` when another account has that Mojang UUID → `migrateToPremium` |
-| `/forcecracked <name\|uuid> [password]` | premium target | 8 random characters (`StringUtils.generateRandomString`, `SecureRandom`) when no password is given → `enqueueHashPassword` (queue key: target uuid) → `migrateToNonPremium`; the console sees the password, a player gets `adminCopyPasswordText` |
-| `/forcesetpassword <name\|uuid> <password>` | cracked target | `updatePassword` (2FA kept; creates the credentials row when the account has none) |
+| `/forcecracked <name\|uuid> [password]` | premium target | a given password must pass `PasswordValidator` (`registerPasswordInvalidError`); 8 random characters (`StringUtils.generateRandomString`, `SecureRandom`, not checked against the rules) when none is given → `enqueueHashPassword` (queue key: target uuid) → `migrateToNonPremium`; the console sees the password, a player gets `adminCopyPasswordText` |
+| `/forcesetpassword <name\|uuid> <password>` | cracked target | `PasswordValidator` (`registerPasswordInvalidError`) → `updatePassword` (2FA kept; creates the credentials row when the account has none) |
 | `/migrateuser <name\|uuid> <newName>` | run by a player (not the console), cracked target | `UsernameValidator`, profile lookup must find nothing (`ProfileApiFetchException` → `unexpectedErrorOccurred`) → `migrateData` → kicks the online player |
 | `/lookup profile <name\|uuid>` | — | read only |
 
@@ -124,6 +124,9 @@ looked up as the account `uuid`, never as the Mojang UUID. Permissions: [command
   future without queueing anything; every command that hashes a new password (`/register`,
   `/changepassword`, `/forcesetpassword`, `/forcecracked`) then answers `unexpectedErrorOccurred`
   and changes nothing.
+- BCrypt reads at most 72 bytes of the UTF-8 password and the library throws for longer ones:
+  with `BCRYPT` configured, `PasswordValidator` refuses them, and `verify` returns false for them
+  (no stored BCrypt hash came from such a password).
 - Argon2 settings (`passwordsConfig.argon2`): `hashLength` 16, `memoryKb` 65536 (64 MiB per running
   hash), `iterations` 3, `parallelism` 4. They apply to new hashes only; verification reads the
   parameters from the stored string, so changing them never breaks stored hashes.

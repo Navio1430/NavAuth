@@ -20,6 +20,8 @@ package pl.spcode.navauth.common.application.validator
 
 import com.google.inject.Inject
 import pl.spcode.navauth.common.config.PasswordsConfig
+import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
+import pl.spcode.navauth.common.infra.crypto.hasher.BCryptCredentialsHasher
 
 class PasswordValidator @Inject constructor(val config: PasswordsConfig) {
 
@@ -51,6 +53,14 @@ class PasswordValidator @Inject constructor(val config: PasswordsConfig) {
 
     // whitespace check (always enforced)
     if (password.any { it.isWhitespace() }) {
+      return false
+    }
+
+    // BCrypt cannot hash longer passwords
+    if (
+      config.hashingAlgorithm == HashingAlgorithm.BCRYPT &&
+        password.toByteArray(Charsets.UTF_8).size > BCryptCredentialsHasher.MAX_PASSWORD_BYTES
+    ) {
       return false
     }
 

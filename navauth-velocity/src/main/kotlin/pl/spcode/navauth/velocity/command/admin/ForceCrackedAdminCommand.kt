@@ -33,6 +33,7 @@ import pl.spcode.navauth.common.annotation.Description
 import pl.spcode.navauth.common.application.credentials.UserCredentialsService
 import pl.spcode.navauth.common.application.credentials.queue.EncryptionTaskAlreadyQueuedException
 import pl.spcode.navauth.common.application.user.UserService
+import pl.spcode.navauth.common.application.validator.PasswordValidator
 import pl.spcode.navauth.common.command.user.UserArgumentResolver
 import pl.spcode.navauth.common.command.user.UsernameOrUuidRaw
 import pl.spcode.navauth.common.extension.StringExtensions.Companion.applyPlaceholders
@@ -49,6 +50,7 @@ constructor(
   val userService: UserService,
   val userArgumentResolver: UserArgumentResolver,
   val userCredentialsService: UserCredentialsService,
+  val passwordValidator: PasswordValidator,
   val multification: VelocityMultification,
 ) {
 
@@ -74,6 +76,12 @@ constructor(
         .create(sender) { it.multification.adminCmdAccountIsAlreadyNonPremiumError }
         .placeholder("%USERNAME%", user.username.value)
         .send()
+      return
+    }
+
+    // a password the admin chose follows the password rules; a generated one is not checked
+    if (newPasswordOpt.isPresent && !passwordValidator.isValid(newPasswordOpt.get())) {
+      multification.send(sender) { it.multification.registerPasswordInvalidError }
       return
     }
 
