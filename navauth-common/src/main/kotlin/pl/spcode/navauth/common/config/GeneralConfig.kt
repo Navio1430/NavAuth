@@ -20,7 +20,6 @@ package pl.spcode.navauth.common.config
 
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
-import eu.okaeri.configs.annotation.Variable
 import java.time.Duration
 import pl.spcode.navauth.common.infra.database.DatabaseConfig
 
@@ -93,9 +92,4 @@ open class GeneralConfig : OkaeriConfig() {
 
   @Comment("Mojang API and profile resolution config")
   var mojangAPIConfig: MojangAPIConfig = MojangAPIConfig()
-
-  @Variable("CONFIG_VERSION")
-  @Comment("Config version. DO NOT CHANGE this property!")
-  var configVersion: Int = 0
-    protected set
 }

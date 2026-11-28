@@ -22,7 +22,6 @@ import com.eternalcode.multification.notice.Notice
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
 import eu.okaeri.configs.annotation.Header
-import eu.okaeri.configs.annotation.Variable
 import pl.spcode.navauth.common.component.TextComponent
 
 @Header(
@@ -266,9 +265,4 @@ open class MessagesConfig : OkaeriConfig() {
     var adminCmdConfigReloadError: Notice =
       Notice.chat("<red>Failed to reload %NAME% configuration! Error: %CAUSE%")
   }
-
-  @Variable("CONFIG_VERSION")
-  @Comment("Config version. DO NOT CHANGE this property!")
-  var configVersion: Int = 0
-    protected set
 }

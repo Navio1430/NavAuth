@@ -62,6 +62,19 @@ class ConfigUpgradeTests :
       file.readText() shouldContain "descriptiveInvalidSessionCacheTimeMs: 12345"
     }
 
+    test("general.yml and messages.yml from 0.3.0 with the removed configVersion still load") {
+      listOf(GeneralConfig::class, MessagesConfig::class).forEach { type ->
+        val file = tempFile()
+        load(type, file)
+        file.readText() shouldNotContain "configVersion"
+        file.appendText(System.lineSeparator() + "configVersion: 0" + System.lineSeparator())
+
+        load(type, file)
+
+        file.readText() shouldContain "configVersion: 0"
+      }
+    }
+
     test("messages.yml without a key added in 0.4.0 gets its default and keeps the rest") {
       val file = tempFile()
       load(MessagesConfig::class, file)

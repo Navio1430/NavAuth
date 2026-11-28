@@ -65,11 +65,13 @@
 + mojangAccountAlreadyLinkedError
 + adminCmdMojangAccountAlreadyLinkedError
 + twoFactorDisablePasswordRequiredError
+- configVersion (never read; the leftover line does nothing, you can delete it)
 ```
 
 **General** config:
 ```diff
 - sessionsConfig (no longer read; you can delete the section)
+- configVersion (never read; the leftover line does nothing, you can delete it)
 ```
 
 ### Permissions

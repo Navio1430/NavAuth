@@ -61,12 +61,14 @@ ConfigManager.create(configClass.java) {
   (`DatabaseConfig`, `UsernamesConfig`, `PasswordsConfig`, `Argon2Config`, …), so a service injects
   only the section it needs. The other three files bind only their root class.
 
-### configVersion
+### Config versions
 
-`GeneralConfig` and `MessagesConfig` declare `configVersion` (`@Variable("CONFIG_VERSION")`,
-default `0`, `protected set`). No code reads it and no migration step exists yet: the first change
-that needs a config migration adds the step (in `YamlConfigModule`, before `load(true)` saves the
-file) and raises the default. `commands.yml` and `migration.yml` have no version field.
+No config file has a version field. 0.3.0 wrote `configVersion: 0` into `general.yml` and
+`messages.yml`; nothing ever read it, 0.4.0 removed the field, and the line stays in old files as an
+orphan that okaeri keeps and ignores (`ConfigUpgradeTests`). The first change that needs a config
+migration adds the step (in `YamlConfigModule`, before `load(true)` saves the file) and recognises
+old files by their keys; a new version field must not be named `configVersion`, which old files
+already hold as `0`.
 
 ## Messages
 
@@ -149,8 +151,8 @@ without a restart:
 
 - **A new key gets a default that keeps the previous behaviour on existing installs**: `load(true)`
   writes that default into every admin's file on the next start.
-- **Renaming, moving or removing a key, or changing its type, needs a config migration (bump
-  `configVersion`) or must keep reading the old key.** Never silently reset an admin's value: after
+- **Renaming, moving or removing a key, or changing its type, needs a config migration or must
+  keep reading the old key.** Never silently reset an admin's value: after
   a plain rename, `load(true)` writes the new key with its default and leaves the admin's value
   under the old key, which nothing reads.
 - **Changing a default changes only new installs**; existing files keep their value. Say so in the
@@ -176,8 +178,6 @@ without a restart:
   in `GeneralConfig` make Guice fail at startup. `MigrationConfig.sourceDatabaseConfig` works only
   because `migration.yml` is not auto-bound. Fields inherited from a superclass are not bound
   (`declaredFields` only).
-- `@Variable("CONFIG_VERSION")` lets an environment variable or system property of that name
-  override `configVersion` in both files.
 - `/navauth reload` sends `adminCmdConfigReloadError` when `load()` throws and then still sends
   `adminCmdConfigReloadSuccess` (the `catch` does not return).
 - `VelocityMultification` is bound without a scope (a new instance per injection); this is harmless
