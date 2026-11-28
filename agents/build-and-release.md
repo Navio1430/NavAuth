@@ -14,7 +14,6 @@ Modrinth.
 | `navauth-velocity/build.gradle.kts` | `shadowJar` → `target/navauth-velocity-<version>.jar`, copy into `navauth-velocity/run/velocity/plugins` when that folder exists; Blossom template `src/main/kotlin-templates/.../BuildParameters.kt.peb` (version); kapt for `velocity-plugin.json` |
 | `navauth-api/build.gradle.kts` | `maven-publish` to GitHub Packages |
 | `navauth-velocity/docker-compose.yaml`, `navauth-velocity/run/` | local test network (Velocity, Paper, limbo, PostgreSQL); `run/` is git-ignored |
-| `minecraft-mcp.json`, `.run/mcp/velocity/` | playtest proxy for the minecraft MCP: target `proxy` (Velocity, `127.0.0.1:25590`) with a PicoLimbo limbo plugin on `127.0.0.1:25591` (modern forwarding), H2 database; `.run/` is git-ignored. Copy the shaded jar into its `plugins/` only while it is stopped. Offline bots (`stress_run`) cover cracked logins, a real client premium ones. Leave at least 50 ms between commands a bot sends (Velocity's `command-rate-limit`) |
 | `.github/workflows/` | CI and release workflows (below) |
 | `CHANGELOG.md` | changelog, newest version first |
 

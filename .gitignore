@@ -1,5 +1,3 @@
-.mcp.json
-
 **/run/
 !**/run/log4j2-debug.xml
 target/
@@ -53,5 +51,11 @@ bin/
 ### Local planning (PRDs), never committed ###
 roadmap/
 
-### Local test servers (minecraft-mcp) ###
+### Local test servers ###
 .run/
+
+### Local scratch notes (session handoffs), never committed ###
+.scratch/
+
+### Personal agent notes (per developer), never committed ###
+AGENTS.local.md

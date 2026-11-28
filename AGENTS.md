@@ -20,6 +20,10 @@ change.** This file keeps only what every session needs.
 | `docs/` | VitePress user docs |
 | `agents/` | agent wiki · [`TESTING.md`](TESTING.md): edge case catalogue |
 
+A developer may keep personal notes for agents in `AGENTS.local.md` (git-ignored; local tools and
+test servers of that machine). Read it when it exists; never commit it or copy its contents into
+committed files.
+
 ## Always
 
 - **Upgrade safety:** an admin replaces the jar and restarts; without reading anything they keep
