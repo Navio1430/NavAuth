@@ -24,15 +24,16 @@ import eu.okaeri.configs.annotation.Comment
 class EncryptionQueueConfig : OkaeriConfig() {
 
   @Comment(
-    "Minimum (core) number of threads kept alive in the encryption thread pool even when idle.",
-    "These threads handle password hashing and verification.",
+    "Number of threads the encryption pool starts first; they hash and verify passwords.",
+    "Idle threads stop after 60 seconds.",
     "(Bcrypt and Argon2 are very memory-intensive. 2-4 is a safe range.)",
   )
   var encryptionQueueMinThreads: Int = 2
 
   @Comment(
-    "Maximum number of threads the encryption pool can grow to under load.",
-    "Extra threads are created only when the work queue is full.",
+    "Maximum number of passwords hashed or verified at the same time.",
+    "When every thread is busy, the pool grows up to this number; further tasks wait in the queue.",
+    "With ARGON2 each running hash uses passwordsConfig.argon2.memoryKb of memory.",
     "Set higher if you have a powerful server with many concurrent registrations/logins.",
   )
   var encryptionQueueMaxThreads: Int = 4

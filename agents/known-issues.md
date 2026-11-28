@@ -29,13 +29,6 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 | `migration.yml` | read only at startup; a change needs a proxy restart |
 | `passwordsConfig.hashingAlgorithm` | values other than `BCRYPT`/`ARGON2` are accepted at startup; every new password then fails (`unexpectedErrorOccurred`, a console error names the setting) |
 
-## Threads and hashing
-
-| Where | Issue |
-| --- | --- |
-| encryption queue | `encryptionQueueMaxThreads` has no effect: the queue is unbounded, so the pool never grows past `encryptionQueueMinThreads` |
-| `db` executor | 2 threads and no queue: a third simultaneous `updatePassword` is rejected |
-
 ## Migrators
 
 | Where | Issue |

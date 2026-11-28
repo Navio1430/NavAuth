@@ -259,4 +259,40 @@ class EncryptionQueueServiceTests :
       Thread.sleep(200)
       service.dequeueTask(playerId) shouldBe false
     }
+
+    test("under load up to encryptionQueueMaxThreads tasks run at once; more wait in the queue") {
+      val service =
+        EncryptionQueueServiceImpl(
+          EncryptionQueueConfig().apply {
+            encryptionQueueMinThreads = 1
+            encryptionQueueMaxThreads = 3
+          }
+        )
+      val running = AtomicInteger()
+      val mostAtOnce = AtomicInteger()
+      val threeStarted = CountDownLatch(3)
+      val release = CountDownLatch(1)
+      val allDone = CountDownLatch(4)
+
+      repeat(4) {
+        service.submitTask(
+          playerId = UUID.randomUUID(),
+          operation = {
+            mostAtOnce.accumulateAndGet(running.incrementAndGet(), ::maxOf)
+            threeStarted.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            running.decrementAndGet()
+            allDone.countDown()
+          },
+          onCancelled = {},
+        )
+      }
+
+      threeStarted.await(5, TimeUnit.SECONDS) shouldBe true
+      Thread.sleep(200)
+      running.get() shouldBe 3 // the fourth task waits for a free thread
+      release.countDown()
+      allDone.await(5, TimeUnit.SECONDS) shouldBe true
+      mostAtOnce.get() shouldBe 3
+    }
   })

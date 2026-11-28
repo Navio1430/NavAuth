@@ -140,7 +140,11 @@ a join wave would exhaust the proxy, and hashing on Velocity threads would stall
 verification goes through `UserCredentialsService.enqueue*` into `EncryptionQueueServiceImpl`:
 
 - `ThreadPoolExecutor(encryptionQueueMinThreads = 2, encryptionQueueMaxThreads = 4, 60 s)` with an
-  unbounded `LinkedBlockingQueue`, default thread factory, core threads time out when idle.
+  unbounded queue (`GrowFirstQueue`), default thread factory, idle threads (core ones too) stop
+  after 60 s. The queue refuses a task while every thread is busy and the pool is below its
+  maximum, so the pool grows to `encryptionQueueMaxThreads` before tasks wait; the rejection
+  handler queues a task that finds the pool full. At most `encryptionQueueMaxThreads` hashes run at
+  once (Argon2: that many × `memoryKb`).
 - **One task per player**, keyed by `player.uniqueId` (the account uuid; admin commands use the
   target's uuid), claimed with `putIfAbsent`. A second `submitTask` throws
   `EncryptionTaskAlreadyQueuedException`; commands answer `processAlreadyInProgressError` /
@@ -157,7 +161,8 @@ verification goes through `UserCredentialsService.enqueue*` into `EncryptionQueu
   removed and its future fails with `CancellationException`; a running task is only marked
   cancelled and still completes.
 - `updatePassword` hashes on the queue, then writes on the `db` executor
-  (`common/module/ExecutorsModule.kt`: `navauth-db-N`, 0–2 threads, `SynchronousQueue`).
+  (`common/module/ExecutorsModule.kt`: `navauth-db-N`, 2 threads that stop after 60 s idle, an
+  unbounded queue: a third simultaneous write waits).
 
 ## TOTP 2FA
 
@@ -213,11 +218,9 @@ verification goes through `UserCredentialsService.enqueue*` into `EncryptionQueu
 
 ## Traps
 
-- `/changepassword`, `/forcesetpassword` and `/forcecracked` do not call `PasswordValidator`.
-- `encryptionQueueMaxThreads` has no effect: with an unbounded queue a `ThreadPoolExecutor` never
-  grows past its core size, so at most `encryptionQueueMinThreads` hashes run at once.
-- The `db` executor has no queue and the default abort policy: a third concurrent `updatePassword`
-  is rejected after hashing, and the change fails with `unexpectedErrorOccurred`.
+- A `ThreadPoolExecutor` with an unbounded queue never grows past its core size: the encryption
+  queue relies on `GrowFirstQueue.offer` refusing tasks; replacing the queue silently caps it at
+  `encryptionQueueMinThreads` again.
 - Continuations without an executor run on the queue thread: `/forcecracked` switches the account
   there. `/register` and `/forcecracked` report an exception in that continuation
   (`unexpectedErrorOccurred`).

@@ -40,7 +40,7 @@ class EncryptionQueueServiceImpl @Inject constructor(private val config: Encrypt
 
   private val logger: Logger = LoggerFactory.getLogger(javaClass)
 
-  private val workQueue = LinkedBlockingQueue<Runnable>()
+  private val workQueue = GrowFirstQueue()
   private val activeTasks = ConcurrentHashMap<UUID, EncryptionTask>()
 
   private val executor: ThreadPoolExecutor =
@@ -63,6 +63,7 @@ class EncryptionQueueServiceImpl @Inject constructor(private val config: Encrypt
     }
 
   init {
+    workQueue.executor = executor
     executor.allowCoreThreadTimeOut(true)
   }
 
@@ -119,6 +120,26 @@ class EncryptionQueueServiceImpl @Inject constructor(private val config: Encrypt
         logger.warn("Player id='${playerId}' EncryptionTask failed", result.exceptionOrNull())
       }
       finishTask()
+    }
+  }
+
+  /**
+   * A `ThreadPoolExecutor` starts threads past its core size only when its queue refuses a task,
+   * and an unbounded queue never does. This queue refuses while every thread is busy and the pool
+   * is below `encryptionQueueMaxThreads`, so the pool grows first; the rejection handler queues a
+   * task that finds the pool full.
+   */
+  private class GrowFirstQueue : LinkedBlockingQueue<Runnable>() {
+    @Volatile var executor: ThreadPoolExecutor? = null
+
+    override fun offer(element: Runnable): Boolean {
+      val pool = executor
+      if (
+        pool != null && pool.poolSize < pool.maximumPoolSize && pool.activeCount >= pool.poolSize
+      ) {
+        return false
+      }
+      return super.offer(element)
     }
   }
 }

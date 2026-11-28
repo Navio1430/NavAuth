@@ -51,6 +51,10 @@
   whole migration; an imported row could overwrite the NavAuth account with the same uuid
 - A startup failure caused by an error rather than an exception (for example a missing class) left
   the proxy running without NavAuth's login checks; every startup failure now stops the proxy
+- Three password changes saved at the same moment: the third failed with an unexpected error; it
+  waits for its turn now
+- `encryptionQueueMaxThreads` had no effect: at most `encryptionQueueMinThreads` passwords were
+  hashed at once. Under load the pool now grows to `encryptionQueueMaxThreads`
 - With `BCRYPT`, a password longer than 72 bytes (BCrypt's limit) made `/register` fail with an
   unexpected error and a login with one fail the same way; the password rules refuse it now, and
   such a login is a wrong password
@@ -111,6 +115,10 @@ an uppercase letter, which is not required by default). Only new installs get it
 
 ### Upgrade notes
 - Replace the jar and restart; nothing else is required.
+- Under load up to `encryptionQueueMaxThreads` (default 4) passwords are now hashed at once, before
+  at most `encryptionQueueMinThreads` (default 2). With `ARGON2` each running hash uses
+  `argon2.memoryKb` (64 MiB by default); set `encryptionQueueMaxThreads` to your
+  `encryptionQueueMinThreads` value to keep the old peak.
 - Players denied with `premiumUsernameOwnedByAnotherAccountError` use a premium name that still
   belongs to another stored account (its owner renamed on Mojang). The name is freed when that
   owner joins once with their new name, or when an administrator unregisters or renames the old

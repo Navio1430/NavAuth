@@ -121,6 +121,8 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | P08 | `hashingAlgorithm` set to `SHA256`, `SHA512` or a LibreLogin SHA algorithm (they only check imported hashes) | `/register`, `/changepassword`, `/forcesetpassword`, `/forcecracked` answer `unexpectedErrorOccurred` (after `registeringInfo` for `/register`); the console logs an error naming the setting; no account or password changes | ✅ UserCredentialsServiceTests, PasswordHashingCommandsTests |
 | P09 | Password of more than 72 bytes in UTF-8 with `BCRYPT` | refused by the password rules (`registerPasswordInvalidError`); a login with one is a wrong password, no error; 72 bytes work | ✅ ValidatorTests, BCryptCredentialsHasherTests |
 | P10 | `/changepassword`, `/forcesetpassword`, `/forcecracked <name> <password>` with a password that breaks the rules | `registerPasswordInvalidError`; nothing is checked, hashed or stored; `/forcecracked` without a password still generates one | ✅ PasswordRulesCommandsTests |
+| P11 | More simultaneous hashes than `encryptionQueueMinThreads` | the pool grows to `encryptionQueueMaxThreads`; further tasks wait in the queue | ✅ EncryptionQueueServiceTests |
+| P12 | Three password changes write at the same moment | the third waits for one of the two `db` threads, none fails | ✅ DbExecutorTests |
 
 ### D — Database and upgrades (each test runs on H2, SQLite, MySQL, MariaDB and PostgreSQL)
 
