@@ -157,7 +157,7 @@ open class MessagesConfig : OkaeriConfig() {
 
     var registerPasswordInvalidError: Notice =
       Notice.chat(
-        "<red>The password is invalid. It must be at least 5 characters long and contain at least one uppercase letter and one digit."
+        "<red>The password is invalid. It must be at least 5 characters long, contain a lowercase letter and a digit, and have no spaces."
       )
     var registerPasswordsMustMatchError: Notice = Notice.chat("<red>Both passwords must match.")
 

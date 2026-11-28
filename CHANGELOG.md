@@ -49,7 +49,7 @@
   whole migration; an imported row could overwrite the NavAuth account with the same uuid
 - A startup failure caused by an error rather than an exception (for example a missing class) left
   the proxy running without NavAuth's login checks; every startup failure now stops the proxy
-- A kick message with a placeholder and a literal `%` (for example `100%`) failed to show; a
+- A kick or command usage message with a placeholder and a literal `%` (for example `100%`) failed to show; a
   placeholder a message does not support showed `null`. Both are shown as written now
 - MySQL 8 with `ssl: false`: the first connection after a MySQL restart failed with "Public Key
   Retrieval is not allowed" (MySQL's default login needs the server's public key without TLS).
@@ -69,6 +69,9 @@
 + twoFactorDisablePasswordRequiredError
 - configVersion (never read; the leftover line does nothing, you can delete it)
 ```
+The default of `registerPasswordInvalidError` now describes the default password rules (it asked for
+an uppercase letter, which is not required by default). Only new installs get it; an existing
+`messages.yml` keeps its text.
 
 **General** config:
 ```diff
