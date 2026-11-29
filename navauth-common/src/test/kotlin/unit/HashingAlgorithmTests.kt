@@ -32,5 +32,9 @@ class HashingAlgorithmTests {
     assertEquals(HashingAlgorithm.valueOf("SHA512"), HashingAlgorithm.SHA512)
     assertEquals(HashingAlgorithm.valueOf("LIBRELOGIN_SHA256"), HashingAlgorithm.LIBRELOGIN_SHA256)
     assertEquals(HashingAlgorithm.valueOf("LIBRELOGIN_SHA512"), HashingAlgorithm.LIBRELOGIN_SHA512)
+    assertEquals(
+      HashingAlgorithm.valueOf("LIBRELOGIN_LOGIT_SHA256"),
+      HashingAlgorithm.LIBRELOGIN_LOGIT_SHA256,
+    )
   }
 }
