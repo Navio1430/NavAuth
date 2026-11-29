@@ -36,3 +36,14 @@ If you imported from LibreLogin with an earlier version, nothing needs to be don
 time such a player joins with their premium account (verified by Mojang), NavAuth removes the
 leftover password and logs them in automatically. A player with 2FA keeps the 2FA secret and is
 asked only for the code. Cracked (non-premium) accounts are never touched.
+
+## LibreLogin: passwords LibreLogin imported from LogIt
+
+LibreLogin stores passwords it imported from LogIt as `LOGIT-SHA-256`. NavAuth versions before
+0.4.0 converted them wrongly, so these players could not log in with their password after the
+migration. Current versions import them correctly, and accounts imported with an earlier version
+log in with their password again; nothing needs to be done.
+
+Earlier versions also skipped SHA-256, SHA-512 and LogIt passwords stored without a salt, and could
+not read a LibreLogin table from before 2FA (without the `secret` column). Running the migration
+again imports those players; accounts already in NavAuth are not changed.

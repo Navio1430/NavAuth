@@ -115,9 +115,15 @@ looked up as the account `uuid`, never as the Mojang UUID. Permissions: [command
 | --- | --- | --- | --- |
 | `BCRYPT` | `BCryptCredentialsHasher` (favre bcrypt, cost 10) | `$2a$10$<salt><hash>` | new passwords (default), LibreLogin `BCrypt-*` |
 | `ARGON2` | `Argon2CredentialsHasher` (BouncyCastle Argon2id, 16-byte salt) | `$argon2id$v=19$m=<kb>,t=<it>,p=<par>$<salt>$<hash>`, Base64 without padding | new passwords when configured, LibreLogin `Argon-2ID` |
-| `SHA256`, `SHA512` | `SHACredentialsHasher` (PBKDF2-HMAC, 100 000 iterations) | `pbkdf2-sha256$<salt>$<hash>` / `pbkdf2-sha512$…`, Base64 | LibreLogin `LOGIT-SHA-*` imports only |
-| `LIBRELOGIN_SHA256`, `LIBRELOGIN_SHA512` | `LibreLoginSHACredentialsHasher`: hex(sha(hex(sha(password)) + salt)) | `SHA256$<saltHex>$<hashHex>` | LibreLogin `SHA-*` imports only |
+| `SHA256`, `SHA512` | `SHACredentialsHasher` (PBKDF2-HMAC, 100 000 iterations; `SHA256` also accepts SHA-256(password + hex salt), see below) | `pbkdf2-sha256$<salt>$<hash>` / `pbkdf2-sha512$…`, Base64 | LibreLogin `LOGIT-SHA-256` imports before 0.4.0's fix only |
+| `LIBRELOGIN_SHA256`, `LIBRELOGIN_SHA512` | `LibreLoginSHACredentialsHasher`: hex(sha(hex(sha(password)) + salt)), hex(sha(password)) without a salt | `SHA256$<saltHex>$<hashHex>`, `SHA256$<hashHex>` | LibreLogin `SHA-*` imports only |
+| `LIBRELOGIN_LOGIT_SHA256` | `LibreLoginLogitCredentialsHasher`: hex(sha256(password + salt)), hex(sha256(password)) without a salt; never hashes | `SHA256$<salt>$<hashHex>` (the salt is text and may contain `$`), `SHA256$<hashHex>` | LibreLogin `LOGIT-SHA-256` imports only |
 
+- `SHA256` rows were written only by the LibreLogin import of `LOGIT-SHA-256` before 0.4.0's fix,
+  in the wrong (PBKDF2) form; `SHACredentialsHasher.verify` also tries the LOGIT digest with the
+  salt as lower and upper case hex, so those accounts log in. 0.3.0 cannot read
+  `LIBRELOGIN_LOGIT_SHA256` or a LibreLogin hash without a salt (two parts): after a rollback those
+  accounts fail at login, as their passwords did on 0.3.0.
 - `createHasher(algo)` picks the verifier from the stored algorithm. `createDefaultHasher()` uses
   `passwordsConfig.hashingAlgorithm` (default `BCRYPT`) and accepts only `BCRYPT` and `ARGON2`.
   With any other value `enqueueHashPassword` logs an error naming the setting and returns a failed

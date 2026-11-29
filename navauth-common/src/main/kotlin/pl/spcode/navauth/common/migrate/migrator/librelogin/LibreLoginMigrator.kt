@@ -20,8 +20,10 @@ package pl.spcode.navauth.common.migrate.migrator.librelogin
 
 import com.google.inject.Inject
 import java.util.UUID
+import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.Logger
@@ -33,10 +35,9 @@ import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
 import pl.spcode.navauth.common.domain.user.UserRepository
 import pl.spcode.navauth.common.domain.user.Username
-import pl.spcode.navauth.common.infra.crypto.CryptoUtils
 import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.crypto.PasswordHash
-import pl.spcode.navauth.common.infra.crypto.hasher.SHACredentialsHasher
+import pl.spcode.navauth.common.infra.crypto.hasher.LibreLoginSHACredentialsHasher.LibreLoginPasswordHash
 import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.migrate.MigrationManager
 import pl.spcode.navauth.common.migrate.error.SourceDatabaseConnectException
@@ -62,6 +63,9 @@ constructor(
 
   private lateinit var sourceDatabase: Database
 
+  /** False for a table of a LibreLogin version without 2FA, which has no `secret` column. */
+  private var sourceHasSecret = true
+
   /** A source row that cannot be imported; [reason] never contains password data. */
   private class InvalidRowException(val reason: String) : Exception(reason)
 
@@ -74,12 +78,28 @@ constructor(
 
     sourceDatabase = DatabaseManager.connectExposed(sourceDatabaseManager.dataSource)
 
-    try {
-      transaction(sourceDatabase) { LibreLoginUserTable.selectAll().limit(1).toList() }
-    } catch (e: Exception) {
+    sourceHasSecret = canRead(LibreLoginUserTable.columns)
+    if (!sourceHasSecret && !canRead(LibreLoginUserTable.columnsWithoutSecret)) {
       throw SourceTableNotFoundException(LibreLoginUserTable.tableName)
     }
+    if (!sourceHasSecret) {
+      logger.info(
+        "{} has no secret column (LibreLogin without 2FA): importing without 2FA secrets",
+        LibreLoginUserTable.tableName,
+      )
+    }
   }
+
+  /**
+   * Each attempt runs in its own transaction: on PostgreSQL a failed query aborts its transaction.
+   */
+  private fun canRead(columns: List<Column<*>>): Boolean =
+    try {
+      transaction(sourceDatabase) { LibreLoginUserTable.select(columns).limit(1).toList() }
+      true
+    } catch (e: Exception) {
+      false
+    }
 
   override fun getSourceUsersCount(): Long =
     transaction(sourceDatabase) { LibreLoginUserTable.selectAll().count() }
@@ -87,11 +107,14 @@ constructor(
   override fun migrateNext(offset: Long, limit: Long): MigrationChunkResult {
     val rows =
       transaction(sourceDatabase) {
-        LibreLoginUserTable.selectAll()
+        LibreLoginUserTable.select(
+            if (sourceHasSecret) LibreLoginUserTable.columns
+            else LibreLoginUserTable.columnsWithoutSecret
+          )
           .orderBy(LibreLoginUserTable.uuid, SortOrder.ASC)
           .limit(limit.toInt())
           .offset(offset)
-          .map { it.toLibreLoginRow() }
+          .map { it.toLibreLoginRow(sourceHasSecret) }
       }
 
     // Rows are validated and converted before the target transaction, so a damaged row is skipped
@@ -196,7 +219,8 @@ constructor(
     val hashRaw = libreUser.passwordHash ?: return null
     val algoRaw =
       libreUser.passwordAlgo ?: throw InvalidRowException("password without a hashing algorithm")
-    val saltRaw = libreUser.passwordSalt ?: throw InvalidRowException("password without a salt")
+    // LibreLogin checks SHA-* and LOGIT-SHA-256 rows without a salt as an unsalted digest
+    val saltRaw = libreUser.passwordSalt
 
     val algo: HashingAlgorithm =
       if (algoRaw.startsWith("BCrypt-")) {
@@ -204,30 +228,28 @@ constructor(
       } else
         when (algoRaw) {
           "Argon-2ID" -> HashingAlgorithm.ARGON2
-          "LOGIT-SHA-256" -> HashingAlgorithm.SHA256
-          "LOGIT-SHA-512" -> HashingAlgorithm.SHA512
+          "LOGIT-SHA-256" -> HashingAlgorithm.LIBRELOGIN_LOGIT_SHA256
           "SHA-256" -> HashingAlgorithm.LIBRELOGIN_SHA256
           "SHA-512" -> HashingAlgorithm.LIBRELOGIN_SHA512
           else -> throw InvalidRowException("unknown hashing algorithm '$algoRaw'")
         }
+    if (saltRaw == null && (algo == HashingAlgorithm.BCRYPT || algo == HashingAlgorithm.ARGON2)) {
+      throw InvalidRowException("password without a salt")
+    }
 
     val passwordHash =
       try {
         when (algo) {
-          HashingAlgorithm.BCRYPT -> {
-            PasswordHash(convertToBCryptFull(hashRaw, saltRaw, algoRaw))
-          }
-          HashingAlgorithm.ARGON2 -> {
-            PasswordHash(convertToArgon2Full(hashRaw, saltRaw, algoRaw))
-          }
+          HashingAlgorithm.BCRYPT -> PasswordHash(convertToBCryptFull(hashRaw, saltRaw!!, algoRaw))
+          HashingAlgorithm.ARGON2 -> PasswordHash(convertToArgon2Full(hashRaw, saltRaw!!, algoRaw))
+          HashingAlgorithm.LIBRELOGIN_SHA256 ->
+            LibreLoginPasswordHash(hashRaw, saltRaw, HashingAlgorithm.SHA256).toPasswordHash()
+          HashingAlgorithm.LIBRELOGIN_SHA512 ->
+            LibreLoginPasswordHash(hashRaw, saltRaw, HashingAlgorithm.SHA512).toPasswordHash()
+          HashingAlgorithm.LIBRELOGIN_LOGIT_SHA256 ->
+            LibreLoginPasswordHash(hashRaw, saltRaw, HashingAlgorithm.SHA256).toPasswordHash()
           HashingAlgorithm.SHA256,
-          HashingAlgorithm.SHA512 -> {
-            PasswordHash(convertToShaFull(hashRaw, saltRaw, algo))
-          }
-          HashingAlgorithm.LIBRELOGIN_SHA256,
-          HashingAlgorithm.LIBRELOGIN_SHA512 -> {
-            PasswordHash(convertToLibreLoginShaFull(hashRaw, saltRaw, algo))
-          }
+          HashingAlgorithm.SHA512 -> error("no LibreLogin algorithm maps to $algo")
         }
       } catch (e: Exception) {
         // the exception can carry parts of the hash, so only the algorithm is reported
@@ -259,7 +281,7 @@ constructor(
     val iterations = split[1].toInt()
     val memory = split[2].toInt()
 
-    // not provided by librelogin
+    // LibreLogin sets no parallelism, so BouncyCastle's default of 1 applies
     val parallelism = 1
 
     // trim base64 if needed
@@ -267,40 +289,5 @@ constructor(
     val saltTrimmed = salt.trimEnd('=')
 
     return $$"$argon2id$v=$$version$m=$$memory,t=$$iterations,p=$$parallelism$$$saltTrimmed$$$hashTrimmed"
-  }
-
-  private fun convertToShaFull(hashHex: String, saltHex: String, algo: HashingAlgorithm): String {
-    val hashBytes = hashHex.hexToByteArray()
-    val saltBytes = saltHex.hexToByteArray()
-
-    val hashBase64 = CryptoUtils.base64EncodeToString(hashBytes)
-    val saltBase64 = CryptoUtils.base64EncodeToString(saltBytes)
-
-    val identifier =
-      when (algo) {
-        HashingAlgorithm.SHA256 -> SHACredentialsHasher.PBKDF2_SHA256
-        HashingAlgorithm.SHA512 -> SHACredentialsHasher.PBKDF2_SHA512
-        else -> throw IllegalStateException("Only SHA256 and SHA512 algorithms are supported")
-      }
-
-    return $$"$$identifier$$$saltBase64$$$hashBase64"
-  }
-
-  private fun convertToLibreLoginShaFull(
-    hashHex: String,
-    saltHex: String,
-    algo: HashingAlgorithm,
-  ): String {
-    val baseAlgoIdentifier =
-      when (algo) {
-        HashingAlgorithm.LIBRELOGIN_SHA256 -> HashingAlgorithm.SHA256
-        HashingAlgorithm.LIBRELOGIN_SHA512 -> HashingAlgorithm.SHA512
-        else ->
-          throw IllegalStateException(
-            "Only LibreLogin_SHA256 and LibreLogin_SHA512 algorithms are supported"
-          )
-      }
-
-    return $$"$$baseAlgoIdentifier$$$saltHex$$$hashHex"
   }
 }

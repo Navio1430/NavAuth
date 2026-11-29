@@ -25,7 +25,7 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | `common/config/MigrationConfig.kt` | `migration.yml` |
 | `velocity/command/root/MigrationRootCommand.kt` | `/migration start` |
 | `navauth-docs-gen/…/generator/common/MigratedPluginTypesGenerator.kt` | `docs/docs/generated/migrated-plugin-types.md`: every origin except `NAVAUTH` |
-| `navauth-common/src/test/kotlin/integration/migrate/*`, `unit/migrate/*` | tests: LibreLogin (SQLite source → H2), database type copy into and out of every database (`NavAuthDatabaseMigratorBackendTests`, real `DatabaseManager` on both sides), pure conversion |
+| `navauth-common/src/test/kotlin/integration/migrate/*`, `unit/migrate/*` | tests: LibreLogin (SQLite source → H2; LibreLogin's own table on every database, `LibreLoginSourceBackendTests`), database type copy into and out of every database (`NavAuthDatabaseMigratorBackendTests`, real `DatabaseManager` on both sides), pure conversion |
 
 ## Configuration and command
 
@@ -59,7 +59,8 @@ data class MigrationChunkResult(val read: Long, val migrated: Long, val skipped:
 ## LibreLogin
 
 Source table `librepremium_data`; every column is read as nullable `varchar(255)` so a damaged
-row is skipped instead of failing the chunk.
+row is skipped instead of failing the chunk. LibreLogin versions without 2FA have no `secret`
+column: `init` then reads the table without it (logged once) and imports no 2FA secrets.
 
 | LibreLogin column | NavAuth |
 | --- | --- |
@@ -93,12 +94,23 @@ Password conversion (`getHashedPassword`; hasher formats in [accounts.md](accoun
 | --- | --- | --- |
 | `BCrypt-<ver>` (e.g. `BCrypt-2A`) | `<cost>$<hash>` / bcrypt salt | `BCRYPT`: `$<ver lower case>$<cost>$<salt><hash>` |
 | `Argon-2ID` | `<version>,<iterations>,<memoryKb>$<hash b64>` / salt b64 | `ARGON2`: `$argon2id$v=<version>$m=<memoryKb>,t=<iterations>,p=1$<salt>$<hash>`, `=` padding trimmed; `p=1` because LibreLogin stores no parallelism |
-| `LOGIT-SHA-256`, `LOGIT-SHA-512` | hex / hex | `SHA256`, `SHA512`: `pbkdf2-sha256$<salt b64>$<hash b64>` (verified as PBKDF2, 100 000 iterations) |
-| `SHA-256`, `SHA-512` | hex / hex | `LIBRELOGIN_SHA256`, `LIBRELOGIN_SHA512`: `SHA256$<saltHex>$<hashHex>` |
-| anything else | — | skipped: unknown hashing algorithm |
+| `LOGIT-SHA-256` | hex(SHA-256(password + salt)) / any text or NULL | `LIBRELOGIN_LOGIT_SHA256`: `SHA256$<salt>$<hashHex>`, `SHA256$<hashHex>` without a salt |
+| `SHA-256`, `SHA-512` | hex / hex or NULL | `LIBRELOGIN_SHA256`, `LIBRELOGIN_SHA512`: `SHA256$<saltHex>$<hashHex>`, `SHA256$<hashHex>` without a salt |
+| anything else (also `LOGIT-SHA-512`, which LibreLogin does not have) | — | skipped: unknown hashing algorithm |
+
+A NULL salt is allowed for the SHA forms: LibreLogin then checks an unsalted digest (rows its Authy
+import writes). The SHA hashes must be hex. Facts checked against LibreLogin 0.24.0's source:
+`LOGIT-SHA-256` is one plain digest, the `SHA-*` hex is Java's `%064x` (padded only to 64 digits,
+so a SHA-512 hex can be shorter than 128), and its Argon2 sets no parallelism.
+
+Before 0.4.0's fix (0.3.0 too) `LOGIT-SHA-256` was stored as `SHA256` in the PBKDF2 format with the
+hex salt and hash decoded to bytes, so those passwords never verified. `SHACredentialsHasher` now
+also accepts SHA-256(password + hex salt, lower or upper case) for such a row, so they work
+without a re-import; nothing else writes `SHA256` or `SHA512` rows.
 
 Skip reasons: missing or malformed uuid, missing nickname, nickname not matching
-`usernamePattern`, malformed `premium_uuid`, password without `algo` or `salt`, unknown algorithm,
+`usernamePattern`, malformed `premium_uuid` (also an empty one), password without `algo`, a BCrypt or
+Argon2 password without `salt`, unknown algorithm,
 malformed hash (the reason names only the algorithm: parser exceptions can carry parts of the
 hash), invalid 2FA secret, cracked row without password and 2FA, account already in NavAuth.
 
@@ -167,8 +179,14 @@ Mojang-verified login (`UserService.removeLeftoverPremiumPassword`, [accounts.md
   Running it again after players used the new database reverts their rows to the source values.
 - Only conversion errors are skipped. A database error while storing a row rolls back its whole
   chunk and stops the run.
-- Only the BCrypt conversion is tested end to end (the password verifies after the import); no test
-  imports an Argon2, `LOGIT-SHA` or LibreLogin `SHA` password and verifies it.
+- Names that differ only in letter case can both exist in LibreLogin on PostgreSQL and SQLite
+  (its unique index is case-sensitive there): the row with the lower uuid is imported, the other
+  is skipped as an existing account.
+- Tests (`LibreLoginSourceBackendTests`) create the source with LibreLogin 0.24.0's own statements
+  on SQLite, MySQL, MariaDB and PostgreSQL and check every hash form with its password after the
+  import; the SHA fixtures were computed outside NavAuth (`LibreLoginImportedHashesTests`). A change
+  to a LibreLogin conversion needs a fixture made the way LibreLogin makes it, not by NavAuth's
+  hasher.
 - A cracked LibreLogin row with only a 2FA secret becomes a 2FA-only cracked account (see the
   `/disable2fa` trap in [accounts.md](accounts.md#traps)).
 - The source pool is never closed; every run opens another `NavAuth-migration-pool`.

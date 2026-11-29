@@ -112,7 +112,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | # | Case | Expected | Test |
 | --- | --- | --- | --- |
 | P01 | Every hasher (BCrypt, Argon2, SHA, LibreLogin SHA) | right password verifies, wrong one does not | ✅ `unit/crypto/*` |
-| P02 | LibreLogin hash formats | converted hashes verify | ✅ LibreLoginSHACredentialsHasherTests, LibreLoginMigratorTests (BCrypt end to end) |
+| P02 | LibreLogin hash formats | converted hashes verify | ✅ LibreLoginSHACredentialsHasherTests, LibreLoginImportedHashesTests, LibreLoginSourceBackendTests (every form end to end) |
 | P03 | Password rules (length, lowercase, digit, optional uppercase/special, whitespace) | as configured | ✅ ValidatorTests |
 | P04 | TOTP codes, time window | | ✅ TOTP2FATests |
 | P05 | Encryption queue: one task per player, removed on disconnect | | ✅ EncryptionQueueServiceTests |
@@ -184,8 +184,14 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | M10 | … with 2FA | only the 2FA secret kept; asked for the code, never a password | ✅ LoginScenarioTests |
 | M11 | … a connection Mojang did not verify (cracked client, offline, another account) | nothing changes | ✅ LoginScenarioTests |
 | M12 | Cracked account with a password | password kept | ✅ LoginScenarioTests |
-| M13 | LibreLogin `LOGIT-SHA-256` password (one SHA-256 of password + salt) | password verifies after import | ❌ fails today: converted to PBKDF2 ([agents/known-issues.md](agents/known-issues.md)) |
-| M14 | LibreLogin `SHA-*` or `LOGIT-*` row with a NULL salt | password verifies after import | ❌ password skipped today |
+| M13 | LibreLogin `LOGIT-SHA-256` password (one SHA-256 of password + salt, a salt that is not hex) | password verifies after import (`LIBRELOGIN_LOGIT_SHA256`) | ✅ LibreLoginImportedHashesTests, LibreLoginSourceBackendTests |
+| M14 | LibreLogin `SHA-*` or `LOGIT-*` row with a NULL salt | password verifies after import | ✅ LibreLoginImportedHashesTests, LibreLoginSourceBackendTests |
+| M15 | `LOGIT-SHA-256` account imported by an earlier version (stored as PBKDF2 `SHA256`) | logs in with its password, no re-import | ✅ LibreLoginImportedHashesTests |
+| M16 | LibreLogin's own table on SQLite, MySQL, MariaDB, PostgreSQL with every hash form (BCrypt-2A, Argon-2ID, SHA-256 with a 31-digit salt, SHA-512 of a non-ASCII password, LOGIT), cracked with 2FA only, premium with password and 2FA | every account logs in with its password, the premium one keeps only 2FA | ✅ LibreLoginSourceBackendTests |
+| M17 | LibreLogin table without the `secret` column (before 2FA) | imported without 2FA secrets | ✅ LibreLoginSourceBackendTests |
+| M18 | Names that differ only in letter case (PostgreSQL, SQLite sources) | the row with the lower uuid is imported, the other skipped | ✅ LibreLoginSourceBackendTests |
+| M19 | 450 rows in chunks of 200 with a damaged row in the middle; the migration run again | 449 imported, 1 skipped; the second run imports nothing | ✅ LibreLoginSourceBackendTests |
+| M20 | Unknown algorithm with a 2FA secret, `LOGIT-SHA-512`, BCrypt without salt, SHA hash that is not hex, empty `premium_uuid`, short secret | each row skipped, the rest imported | ✅ LibreLoginSourceBackendTests |
 
 ### Velocity runtime checks
 

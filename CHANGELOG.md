@@ -58,6 +58,11 @@
 - With `BCRYPT`, a password longer than 72 bytes (BCrypt's limit) made `/register` fail with an
   unexpected error and a login with one fail the same way; the password rules refuse it now, and
   such a login is a wrong password
+- LibreLogin migration: passwords LibreLogin imported from LogIt (`LOGIT-SHA-256`) never worked after
+  the import; they are imported correctly now, and accounts imported by an earlier version log in
+  with their password without a new import
+- LibreLogin migration: SHA-256, SHA-512 and LogIt passwords without a salt were skipped, and a
+  LibreLogin table from before 2FA (no `secret` column) could not be read; both are imported now
 - A kick or command usage message with a placeholder and a literal `%` (for example `100%`) failed to show; a
   placeholder a message does not support showed `null`. Both are shown as written now
 - MySQL 8 with `ssl: false`: the first connection after a MySQL restart failed with "Public Key
@@ -110,6 +115,8 @@ an uppercase letter, which is not required by default). Only new installs get it
   do not need them, back the table up and remove it yourself:
   `DROP TABLE navauth_users_sessions;`
 - Rollback: possible. 0.3.0 runs on the same database (it ignores the Flyway history table).
+  Exception: players imported from LibreLogin by 0.4.0 with a LogIt password or a password without
+  a salt cannot log in on 0.3.0, where those passwords never worked or were not imported.
 - MySQL and MariaDB: `driverType` can still be switched between `MYSQL` and `MARIADB`; both use
   the same migrations.
 

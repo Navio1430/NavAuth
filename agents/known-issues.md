@@ -33,9 +33,6 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 
 | Where | Issue |
 | --- | --- |
-| LibreLogin `LOGIT-SHA-256` | LibreLogin (checked against 0.24.0's source) stores one SHA-256 of password + salt as hex; NavAuth converts it to its PBKDF2 `SHA256` hash, so imported LOGIT passwords never verify. `LOGIT-SHA-512` does not exist in LibreLogin |
-| LibreLogin `SHA-*` and `LOGIT-*` with a NULL `salt` | LibreLogin verifies them as an unsalted digest (rows its Authy import wrote); NavAuth skips the password as "password without a salt" |
-| LibreLogin Argon2 | conversion assumes parallelism 1, which matches LibreLogin 0.24.0 (it sets none; BouncyCastle's default is 1), but no test uses a real LibreLogin Argon2 row; only BCrypt is tested end to end |
 | LibreLogin | a database error on one row rolls back its whole chunk |
 | `NavAuthDatabaseMigrator` (`NAVAUTH`) | overwrites target rows with the same uuid; one damaged row (password without algorithm, 2FA secret under 16 characters) stops the run |
 | both migrators | never close their source connection pool |

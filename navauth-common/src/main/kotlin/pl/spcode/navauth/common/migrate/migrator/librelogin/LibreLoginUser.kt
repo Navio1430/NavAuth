@@ -34,6 +34,9 @@ object LibreLoginUserTable : Table("librepremium_data") {
   val passwordAlgo = varchar("algo", 255).nullable()
   val lastNickname = varchar("last_nickname", 255).nullable()
   val secret = varchar("secret", 255).nullable()
+
+  /** LibreLogin added `secret` with 2FA; older tables lack it. */
+  val columnsWithoutSecret = columns - secret
 }
 
 /** One `librepremium_data` row as stored, before validation. */
@@ -58,7 +61,8 @@ class LibreLoginUser(
   val secret: String?,
 )
 
-fun ResultRow.toLibreLoginRow(): LibreLoginRow =
+/** @param withSecret false when the row was read without the `secret` column */
+fun ResultRow.toLibreLoginRow(withSecret: Boolean = true): LibreLoginRow =
   LibreLoginRow(
     uuid = this[LibreLoginUserTable.uuid],
     premiumUuid = this[LibreLoginUserTable.premiumUuid],
@@ -66,5 +70,5 @@ fun ResultRow.toLibreLoginRow(): LibreLoginRow =
     passwordSalt = this[LibreLoginUserTable.passwordSalt],
     passwordAlgo = this[LibreLoginUserTable.passwordAlgo],
     lastNickname = this[LibreLoginUserTable.lastNickname],
-    secret = this[LibreLoginUserTable.secret],
+    secret = if (withSecret) this[LibreLoginUserTable.secret] else null,
   )
