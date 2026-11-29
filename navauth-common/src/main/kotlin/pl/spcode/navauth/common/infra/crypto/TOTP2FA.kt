@@ -33,7 +33,10 @@ class TOTP2FA {
 
   companion object {
     private const val CODE_DIGITS = 6
-    private const val TIME_STEP_SECONDS = 30L
+    const val TIME_STEP_SECONDS = 30L
+
+    /** Steps before and after the current one whose codes are accepted. */
+    const val DEFAULT_WINDOW = 1
     private const val SECRET_SIZE_BYTES = 20 // 160 bits (RFC 4226)
     private const val MOD_DIVISOR = 1_000_000
 
@@ -75,7 +78,7 @@ class TOTP2FA {
     return otp.toString().padStart(CODE_DIGITS, '0')
   }
 
-  fun verifyTOTP(secret: TOTPSecret, code: String, window: Int = 1): Boolean {
+  fun verifyTOTP(secret: TOTPSecret, code: String, window: Int = DEFAULT_WINDOW): Boolean {
     return findMatchingStep(secret, code, window) != null
   }
 
@@ -87,7 +90,7 @@ class TOTP2FA {
   fun findMatchingStep(
     secret: TOTPSecret,
     code: String,
-    window: Int = 1,
+    window: Int = DEFAULT_WINDOW,
     timestampSeconds: Long = System.currentTimeMillis() / 1000,
   ): Long? {
     val currentStep = timestampSeconds / TIME_STEP_SECONDS

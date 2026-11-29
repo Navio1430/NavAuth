@@ -171,8 +171,11 @@ verification goes through `UserCredentialsService.enqueue*` into `EncryptionQueu
   (`window = 1`), every step each time, comparing with `MessageDigest.isEqual`; `verifyTOTP` is
   `findMatchingStep != null`.
 - **Each code is accepted once per account.** `UserCredentialsService` remembers the last used time
-  step per account in memory (per proxy, lost on restart); a code of that step or an earlier one is
-  refused. `findUnusedCodeStep` checks without using the code up and `useCodeStep` uses it up.
+  step per account in memory (`UsedTotpSteps`: per proxy, lost on restart); a code of that step or
+  an earlier one is refused. An entry expires 90 s after its last write (`2 * window + 1` steps):
+  by then no code of that step or an earlier one is inside the window, so the map does not grow
+  with every 2FA account. A larger `window` needs a longer `RETENTION`, which is derived from
+  `TOTP2FA.DEFAULT_WINDOW`. `findUnusedCodeStep` checks without using the code up and `useCodeStep` uses it up.
   `/login` and `/2fa` use it up only when the whole login succeeds (the password too);
   `/disable2fa` calls `verifyCode` (check and use up).
 - Setup: `/setup2fa` verifies the password when the account has one, then `TotpSetupSessionService`

@@ -24,7 +24,6 @@ import com.google.inject.name.Named
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ThreadPoolExecutor
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -33,7 +32,6 @@ import pl.spcode.navauth.common.domain.common.TransactionService
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
 import pl.spcode.navauth.common.domain.user.User
-import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.crypto.TOTP2FA
 
@@ -51,7 +49,7 @@ constructor(
   private val logger: Logger = LoggerFactory.getLogger(javaClass)
 
   /** The last TOTP time step accepted per account (see [verifyCode]). */
-  private val lastAcceptedTotpSteps = ConcurrentHashMap<UserUuid, Long>()
+  private val usedTotpSteps = UsedTotpSteps()
 
   fun findCredentials(user: User): UserCredentials? {
     return credentialsRepository.findByUser(user)
@@ -197,7 +195,7 @@ constructor(
   fun findUnusedCodeStep(credentials: UserCredentials, code: String): Long? {
     require(credentials.totpSecret != null) { "credentials do not have a TOTP secret" }
     val step = TOTP2FA().findMatchingStep(credentials.totpSecret, code) ?: return null
-    val lastStep = lastAcceptedTotpSteps[credentials.userUuid]
+    val lastStep = usedTotpSteps.lastStep(credentials.userUuid)
     return if (lastStep == null || step > lastStep) step else null
   }
 
@@ -206,16 +204,7 @@ constructor(
    * in the meantime; the code must then be refused.
    */
   fun useCodeStep(credentials: UserCredentials, step: Long): Boolean {
-    var accepted = false
-    lastAcceptedTotpSteps.compute(credentials.userUuid) { _, lastStep ->
-      if (lastStep == null || step > lastStep) {
-        accepted = true
-        step
-      } else {
-        lastStep
-      }
-    }
-    return accepted
+    return usedTotpSteps.use(credentials.userUuid, step)
   }
 
   /** Checks a 2FA code and uses it up: each code is accepted once per account. */
