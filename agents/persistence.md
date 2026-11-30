@@ -136,6 +136,9 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
   (`DatabaseDriverType.mysqlUrlParams`). Tests only see the failure after `FLUSH PRIVILEGES`: the
   container's startup check caches the login (`MySqlWithoutTlsTests`).
 - UUIDs are text; a UUID typed in upper case by hand is not found on PostgreSQL, H2 or SQLite.
+- **Booleans** (`credentials_required`) are `BOOLEAN` on H2 and PostgreSQL, `TINYINT(1)` on
+  MySQL/MariaDB and integers 0/1 in a `BOOLEAN` column on SQLite. A script compares and writes them
+  as `TRUE`/`FALSE` only where the dialect reads those as the stored values.
 
 ## Testing
 

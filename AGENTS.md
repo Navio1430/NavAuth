@@ -86,5 +86,3 @@ to `docs/docs/`, the change to `CHANGELOG.md`; then its folder is deleted.
 ## Reference skills
 
 - `.opencode/skills/kotlin-exposed-patterns/` — Exposed DSL patterns.
-- `.opencode/skills/ormlite-to-exposed/` — decisions and traps of the OrmLite → Exposed move;
-  delete it once that release is out.
