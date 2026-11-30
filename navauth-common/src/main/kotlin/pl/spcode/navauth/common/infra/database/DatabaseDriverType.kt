@@ -24,8 +24,12 @@ enum class DatabaseDriverType(
   val migrationDir: String,
 ) {
 
-  // case-insensitive identifiers: OrmLite created H2 names upper case, V001/Exposed quote lower
-  // case
+  // H2 and the OrmLite -> Exposed move (0.3.0 -> 0.4.0): OrmLite (0.3.0) wrote unquoted names,
+  // which H2 stores in upper case (NAVAUTH_USERS.PASSWORDHASH). V001 runs the same statements, so
+  // H2 files from 0.3.0 and fresh ones have the same upper-case tables, and 0.3.0 still finds them
+  // after a rollback. Exposed quotes names as written ("navauth_users", "passwordHash"), and
+  // quoted names are case-sensitive in H2: CASE_INSENSITIVE_IDENTIFIERS=TRUE lets them match the
+  // upper-case tables and columns. Every NavAuth H2 file needs it; never remove it.
 
   /** in-memory database, jdbc:h2:mem:database_name */
   H2_MEM("org.h2.Driver", "jdbc:h2:mem:%s;CASE_INSENSITIVE_IDENTIFIERS=TRUE", "h2"),

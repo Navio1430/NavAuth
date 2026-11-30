@@ -8,7 +8,7 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 
 | Path | What |
 | --- | --- |
-| `common/infra/database/DatabaseManager.kt` | Hikari pool (`connect`), migrations (`migrate`), Exposed `Database` (`connectAndInit`); `connectExposed` / `exposedDatabaseConfig` (silent `sqlLogger`) in its companion |
+| `common/infra/database/DatabaseManager.kt` | Hikari pool (`configureDataSource`, opens no connection), migrations (`migrate`), Exposed `Database` (`connectAndInit`); `connectExposed` / `exposedDatabaseConfig` (silent `sqlLogger`) in its companion |
 | `common/infra/database/SchemaMigrations.kt` | Flyway setup and baseline rules, `schemaVersion`, `tableExists`; used by the plugin and the tests |
 | `common/infra/database/DatabaseDriverType.kt` | driver class, JDBC URL format, migration directory per driver |
 | `common/infra/database/DatabaseConfig.kt` | `databaseConfig` section of `general.yml` (driver, pool, credentials, SSL) |
@@ -42,9 +42,15 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
 
 ## How it works
 
-- **Startup:** `connect` builds the Hikari pool (MySQL/MariaDB get `useInformationSchema=false`:
-  MySQL Connector/J's metadata lookup fails on MariaDB 11.4+); `DatabaseManager.migrate` runs
-  Flyway; then the Exposed `Database` is created. Repositories may be resolved only after that.
+- **Startup:** `configureDataSource` sets up the Hikari pool without opening a connection; only
+  `MYSQL` and `MARIADB` get Connector/J settings (statement cache, server-side prepared statements,
+  `useInformationSchema=false`, which is the driver's default and keeps it from reading keywords
+  from `information_schema`, laid out differently on MariaDB 11.4+; the tests pass on MariaDB 11.4
+  without it). All five are names only Connector/J knows (PostgreSQL's driver has its own statement
+  cache), so other driver types do not get them. A MariaDB server may be configured as `MYSQL`, so
+  never limit them to `MARIADB`.
+  `DatabaseManager.migrate` runs Flyway; then the Exposed `Database` is created. Repositories may be
+  resolved only after that.
 - **Flyway connections:** Flyway holds two connections at once on H2 and PostgreSQL, and
   `SchemaMigrations.schemaVersion` (Flyway `info()`) needs two as well. `DatabaseManager.migrate`
   runs on the plugin pool when `poolSize` is at least 2; below that it opens its own short-lived

@@ -148,7 +148,7 @@ Mojang-verified login (`UserService.removeLeftoverPremiumPassword`, [accounts.md
 2. In `common/migrate/migrator/<plugin>/`: a source `Table` with every column nullable text, a raw
    row class, and a **pure conversion function** (like `convertLibreLoginUser`) unit-tested in
    `unit/migrate` without a database.
-3. `init`: `DatabaseManager(sourceDatabaseConfig, pluginDirectory).connect(MIGRATION_SOURCE_POOL_NAME)`,
+3. `init`: `DatabaseManager(sourceDatabaseConfig, pluginDirectory).configureDataSource(MIGRATION_SOURCE_POOL_NAME)`,
    then `DatabaseManager.connectExposed`, then probe the table.
 4. `migrateNext`: **set-based reads** (`limit`/`offset`, ordered by a stable unique column);
    convert outside the target transaction; **skip and log damaged rows** with fixed reason

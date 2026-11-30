@@ -71,7 +71,7 @@ constructor(
 
   override fun init() {
     try {
-      sourceDatabaseManager.connect(MigrationManager.MIGRATION_SOURCE_POOL_NAME)
+      sourceDatabaseManager.configureDataSource(MigrationManager.MIGRATION_SOURCE_POOL_NAME)
     } catch (e: Exception) {
       throw SourceDatabaseConnectException(e)
     }

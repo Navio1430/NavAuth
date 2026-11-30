@@ -40,17 +40,29 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
   lateinit var database: Database
     private set
 
-  fun connect(poolName: String = "NavAuth-pool") {
+  /**
+   * Sets up the connection pool for [config]; no connection is opened yet (the pool opens them on
+   * first use, e.g. in [migrate]).
+   */
+  fun configureDataSource(poolName: String = "NavAuth-pool") {
     dataSource.poolName = poolName
 
-    dataSource.addDataSourceProperty("cachePrepStmts", "true")
-    dataSource.addDataSourceProperty("prepStmtCacheSize", "250")
-    dataSource.addDataSourceProperty("prepStmtCacheSqlLimit", "2048")
-    dataSource.addDataSourceProperty("useServerPrepStmts", "true")
-    // MySQL Connector/J's information_schema keyword lookup is incompatible with MariaDB 11.4+,
-    // and the connection uses the MySQL driver for MariaDB. Fall back to the driver's SHOW-based
-    // metadata so identifier handling does not fail.
-    dataSource.addDataSourceProperty("useInformationSchema", "false")
+    if (
+      config.driverType == DatabaseDriverType.MYSQL ||
+        config.driverType == DatabaseDriverType.MARIADB
+    ) {
+      // Settings of the MySQL driver (Connector/J) only: no other driver knows these names, and
+      // PostgreSQL's driver caches prepared statements on its own. MARIADB uses the same driver,
+      // and a MariaDB server may also be configured as MYSQL, so both driver types get them.
+      // Prepared statement cache, as HikariCP recommends for this driver:
+      dataSource.addDataSourceProperty("cachePrepStmts", "true")
+      dataSource.addDataSourceProperty("prepStmtCacheSize", "250")
+      dataSource.addDataSourceProperty("prepStmtCacheSqlLimit", "2048")
+      dataSource.addDataSourceProperty("useServerPrepStmts", "true")
+      // the driver's default, set so it never reads SQL keywords from information_schema, whose
+      // layout differs on MariaDB 11.4+
+      dataSource.addDataSourceProperty("useInformationSchema", "false")
+    }
 
     dataSource.maximumPoolSize = config.poolSize
     dataSource.connectionTimeout = config.connectionTimeout
@@ -128,8 +140,9 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
     HikariDataSource(migrationConfig).use { SchemaMigrations.migrate(it, config.driverType) }
   }
 
+  /** Configures the pool, runs the migrations and connects Exposed: the plugin's startup path. */
   fun connectAndInit(poolName: String = "NavAuth-pool") {
-    connect(poolName)
+    configureDataSource(poolName)
     migrate()
     database = connectExposed(dataSource)
   }
