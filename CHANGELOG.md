@@ -105,9 +105,8 @@ an uppercase letter, which is not required by default). Only new installs get it
 ```
 
 ### Database
-- New installs: Flyway creates exactly the tables 0.3.0 created (`navauth_users`,
-  `navauth_credentials` and the unused `navauth_users_sessions`), so new and upgraded databases are
-  identical.
+- New installs: Flyway creates `navauth_users` and `navauth_credentials` exactly as 0.3.0 did, so
+  they are identical on new and upgraded databases. `navauth_users_sessions` is no longer created.
 - Existing installs: on the first start the current schema is recorded as version 1 in
   `navauth_flyway_schema_history`. No existing table or row is changed.
 - `navauth_users_sessions` **stays in your database with all its data**, but NavAuth no longer reads

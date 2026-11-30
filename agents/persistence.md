@@ -26,16 +26,19 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 | --- | --- |
 | `navauth_users` | `uuid` PK, `mojang_uuid` (null = cracked), `username`, `username_lowercase`, `credentials_required` |
 | `navauth_credentials` | `uuid` PK (the user's), `passwordHash`, `algo` (`HashingAlgorithm` name), `twoFactorSecret` |
-| `navauth_users_sessions` | 0.3.0's player session log (`uuid`, `joined_at`, `left_at`, `ip`; no PK); unused |
+| `navauth_users_sessions` | only on installs from 0.3.0 or older: the player session log (`uuid`, `joined_at`, `left_at`, `ip`; no PK); unused |
 | `navauth_flyway_schema_history` | Flyway's history |
 
-V001 is, per dialect, **exactly the statements 0.3.0 (OrmLite 6.1) ran** on an empty database, so
-fresh and upgraded installs have the same schema, down to key and index names. There are no
-`UNIQUE` constraints on `username_lowercase` or `mojang_uuid` and no foreign key from credentials
-to users (inherited from OrmLite). `navauth_users_sessions` exists on every install (V001 creates
-it as 0.3.0 did; on installs from 0.3.0 it holds IP addresses): NavAuth never reads or writes it;
-removing it is the admin's decision or a later migration's (`DROP TABLE IF EXISTS`: admins may have
-dropped it).
+V001 is, per dialect, **exactly the statements 0.3.0 (OrmLite 6.1) ran** on an empty database for
+`navauth_users` and `navauth_credentials`, so these tables are the same on fresh and upgraded
+installs, down to key and index names. There are no `UNIQUE` constraints on `username_lowercase` or
+`mojang_uuid` and no foreign key from credentials to users (inherited from OrmLite).
+
+V001 does not create 0.3.0's player session log `navauth_users_sessions` (owner's decision).
+Installs from 0.3.0 keep it with its rows (IP addresses); NavAuth never reads or writes it, and
+removing it there is the admin's decision or a later migration's. A fresh install gets it only
+when it is rolled back to 0.3.0, which creates it (`SchemaMigrationTests`, `H2OrmLiteUpgradeTests`).
+So a later migration touching it must expect it to be missing (`DROP TABLE IF EXISTS`).
 
 ## How it works
 
@@ -78,8 +81,9 @@ dropped it).
   a Java migration that checks the server. `MigrationScriptsTests` enforces it.
 - **A released migration is never edited, renamed or deleted** (checksums are validated at startup;
   a mismatch stops every server that ran it).
-- **V001 stays exactly 0.3.0's DDL** (upgraded installs skip it, so any difference splits fresh and
-  upgraded installs). Every schema change, even one that only "fixes" V001, is a new version.
+- **V001 stays exactly 0.3.0's DDL for the account tables** (upgraded installs skip it, so any
+  difference splits fresh and upgraded installs). Every schema change, even one that only "fixes"
+  V001, is a new version.
 - **Expand, then contract:** add in one release, drop or rename only in a later one, once no
   released code reads it. Never drop or rewrite data (`DROP`, destructive `UPDATE`, new
   `UNIQUE`/`NOT NULL` on existing columns) without the owner's decision and an upgrade note.
@@ -110,7 +114,8 @@ dropped it).
   script:** a quoted lower-case V001 made 0.3.0 create a second, empty set of upper-case tables
   after a rollback, and H2 then refused to open the file with case-insensitive identifiers. Tests
   D19, D22.
-- **Names a later migration may meet** (all from 0.3.0, identical on fresh and upgraded installs):
+- **Names a later migration may meet** (all from 0.3.0, identical on fresh and upgraded installs;
+  `navauth_users_sessions` and its indexes only on installs from 0.3.0 or after a rollback):
   PostgreSQL primary keys `navauth_users_pkey` / `navauth_credentials_pkey`; MySQL/MariaDB
   `PRIMARY`; H2 `CONSTRAINT_<n>` (generated, differs per database: never name it); indexes
   `navauth_users_<column>_idx`. On SQLite `uuid` is nullable (text primary key without `NOT NULL`).

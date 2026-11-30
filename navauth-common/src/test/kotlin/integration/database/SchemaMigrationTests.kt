@@ -116,7 +116,57 @@ abstract class SchemaMigrationTests {
     }
   }
 
-  /** The schema NavAuth 0.3.0 (OrmLite) created: V001 holds exactly its statements. */
+  /**
+   * The statements 0.3.0 (OrmLite) ran for its player session log; V001 leaves this table out.
+   * After a rollback, 0.3.0 runs them on a database that 0.4.0 created.
+   */
+  private fun ormLiteSessionLogStatements(): List<String> =
+    when (backend.driverType.migrationDir) {
+      "postgresql" ->
+        listOf(
+          "CREATE TABLE IF NOT EXISTS \"navauth_users_sessions\" (\"uuid\" VARCHAR(48) NOT NULL , " +
+            "\"joined_at\" BIGINT NOT NULL , \"left_at\" BIGINT NOT NULL , \"ip\" BIGINT )",
+          "CREATE INDEX IF NOT EXISTS \"navauth_users_sessions_left_at_idx\" ON " +
+            "\"navauth_users_sessions\" ( \"left_at\" )",
+          "CREATE INDEX IF NOT EXISTS \"navauth_users_sessions_uuid_idx\" ON " +
+            "\"navauth_users_sessions\" ( \"uuid\" )",
+        )
+      "mysql",
+      "mariadb" ->
+        listOf(
+          "CREATE TABLE IF NOT EXISTS `navauth_users_sessions` (`uuid` VARCHAR(48) NOT NULL , " +
+            "`joined_at` BIGINT NOT NULL , `left_at` BIGINT NOT NULL , `ip` BIGINT ) ENGINE=InnoDB",
+          "CREATE INDEX `navauth_users_sessions_left_at_idx` ON `navauth_users_sessions` ( `left_at` )",
+          "CREATE INDEX `navauth_users_sessions_uuid_idx` ON `navauth_users_sessions` ( `uuid` )",
+        )
+      "sqlite" ->
+        listOf(
+          "CREATE TABLE IF NOT EXISTS `navauth_users_sessions` (`uuid` VARCHAR NOT NULL , " +
+            "`joined_at` BIGINT NOT NULL , `left_at` BIGINT NOT NULL , `ip` BIGINT )",
+          "CREATE INDEX IF NOT EXISTS `navauth_users_sessions_left_at_idx` ON " +
+            "`navauth_users_sessions` ( `left_at` )",
+          "CREATE INDEX IF NOT EXISTS `navauth_users_sessions_uuid_idx` ON " +
+            "`navauth_users_sessions` ( `uuid` )",
+        )
+      else ->
+        listOf(
+          "CREATE TABLE IF NOT EXISTS `navauth_users_sessions` (`uuid` VARCHAR(48) NOT NULL , " +
+            "`joined_at` BIGINT NOT NULL , `left_at` BIGINT NOT NULL , `ip` BIGINT )",
+          "CREATE INDEX IF NOT EXISTS `navauth_users_sessions_left_at_idx` ON " +
+            "`navauth_users_sessions` ( `left_at` )",
+          "CREATE INDEX IF NOT EXISTS `navauth_users_sessions_uuid_idx` ON " +
+            "`navauth_users_sessions` ( `uuid` )",
+        )
+    }
+
+  private fun executeAll(statements: List<String>) = statements.forEach { statement ->
+    connection { conn -> conn.createStatement().use { it.execute(statement) } }
+  }
+
+  /**
+   * The schema NavAuth 0.3.0 (OrmLite) created: V001 holds exactly its statements for the account
+   * tables, and the session log is added with 0.3.0's own statements.
+   */
   private fun createOrmLiteSchema() {
     val ddl =
       requireNotNull(
@@ -132,9 +182,7 @@ abstract class SchemaMigrationTests {
       .split(";")
       .map { it.trim() }
       .filter { it.isNotEmpty() }
-      .forEach { statement ->
-        connection { conn -> conn.createStatement().use { it.execute(statement) } }
-      }
+      .let { executeAll(it + ormLiteSessionLogStatements()) }
   }
 
   private fun insertLegacyUser(
@@ -159,7 +207,19 @@ abstract class SchemaMigrationTests {
 
     assertTrue(tableExists("navauth_users"))
     assertTrue(tableExists("navauth_credentials"))
-    // the same tables 0.3.0 created, its unused session log included
+    // 0.3.0's player session log is not created any more
+    assertFalse(tableExists("navauth_users_sessions"))
+    assertEquals(1, schemaVersion())
+  }
+
+  @Test
+  fun `a fresh install still starts after a rollback to OrmLite added the old session log`() {
+    migrate()
+    // a rollback to 0.3.0: OrmLite creates the session log it misses
+    executeAll(ormLiteSessionLogStatements())
+
+    migrate()
+
     assertTrue(tableExists("navauth_users_sessions"))
     assertEquals(1, schemaVersion())
   }

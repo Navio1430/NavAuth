@@ -80,12 +80,7 @@ class H2OrmLiteUpgradeTests {
             buildSet { while (rs.next()) add(rs.getString("TABLE_NAME")) }
           }
         assertEquals(
-          setOf(
-            "NAVAUTH_USERS",
-            "NAVAUTH_CREDENTIALS",
-            "NAVAUTH_USERS_SESSIONS",
-            SchemaMigrations.HISTORY_TABLE,
-          ),
+          setOf("NAVAUTH_USERS", "NAVAUTH_CREDENTIALS", SchemaMigrations.HISTORY_TABLE),
           tables,
         )
       }
@@ -105,6 +100,19 @@ class H2OrmLiteUpgradeTests {
             "`passwordHash` VARCHAR(255) , `algo` VARCHAR(100) , `twoFactorSecret` VARCHAR(255) , " +
             "PRIMARY KEY (`uuid`) )"
         )
+        // the session log, which V001 does not create
+        stmt.execute(
+          "CREATE TABLE IF NOT EXISTS `navauth_users_sessions` (`uuid` VARCHAR(48) NOT NULL , " +
+            "`joined_at` BIGINT NOT NULL , `left_at` BIGINT NOT NULL , `ip` BIGINT )"
+        )
+        stmt.execute(
+          "CREATE INDEX IF NOT EXISTS `navauth_users_sessions_left_at_idx` ON " +
+            "`navauth_users_sessions` ( `left_at` )"
+        )
+        stmt.execute(
+          "CREATE INDEX IF NOT EXISTS `navauth_users_sessions_uuid_idx` ON " +
+            "`navauth_users_sessions` ( `uuid` )"
+        )
         stmt
           .executeQuery("SELECT `uuid` FROM `navauth_users` WHERE `username_lowercase` = 'fresh'")
           .use {
@@ -122,12 +130,28 @@ class H2OrmLiteUpgradeTests {
       }
     }
 
-    // and the upgrade again: still one set of tables, the account is found
+    // and the upgrade again: still one set of tables (0.3.0's session log added), the account is
+    // found
     productionDataSource(file).use { dataSource ->
       SchemaMigrations.migrate(dataSource, DatabaseDriverType.H2_FILE)
       assertNotNull(
         UserRepositoryImpl(DatabaseManager.connectExposed(dataSource)).findByUserUuid(user.uuid)
       )
+      dataSource.connection.use { conn ->
+        val tables =
+          conn.metaData.getTables(null, "PUBLIC", "%", arrayOf("TABLE")).use { rs ->
+            buildSet { while (rs.next()) add(rs.getString("TABLE_NAME")) }
+          }
+        assertEquals(
+          setOf(
+            "NAVAUTH_USERS",
+            "NAVAUTH_CREDENTIALS",
+            "NAVAUTH_USERS_SESSIONS",
+            SchemaMigrations.HISTORY_TABLE,
+          ),
+          tables,
+        )
+      }
     }
   }
 

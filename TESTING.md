@@ -128,7 +128,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 
 | # | Case | Expected | Test |
 | --- | --- | --- | --- |
-| D01 | Fresh empty database | V001 creates exactly the tables 0.3.0 created (session log included), so fresh and upgraded installs have one schema | ✅ SchemaMigrationTests; schema compared with real 0.3.0 databases: V09 |
+| D01 | Fresh empty database | V001 creates `navauth_users` and `navauth_credentials` exactly as 0.3.0 did, so fresh and upgraded installs have one schema for them; no session log | ✅ SchemaMigrationTests; schema compared with real 0.3.0 databases: V09 |
 | D02 | Database shared with other plugins' tables | V001 still runs (baseline 0) | ✅ SchemaMigrationTests |
 | D03 | OrmLite install with users, credentials and session log | baselined at 1; every row readable; session log untouched | ✅ SchemaMigrationTests |
 | D04 | Migrating an up-to-date schema again | no change | ✅ SchemaMigrationTests |
@@ -149,8 +149,9 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | D19 | H2 file created by OrmLite: upper-case table and column names (`NAVAUTH_USERS.PASSWORDHASH`) | baselined at 1; every row readable (the H2 URL sets `CASE_INSENSITIVE_IDENTIFIERS=TRUE`) | ✅ H2OrmLiteUpgradeTests (H2 only) |
 | D20 | `poolSize` of 1 | migrations and startup work (Flyway runs on its own short-lived pool of 2 connections) | ✅ DatabaseManagerPoolTests |
 | D21 | A fresh MySQL or MariaDB install switches `driverType` between `MYSQL` and `MARIADB` | still starts: both read identical scripts, so Flyway's checksums match | ✅ SchemaMigrationTests (MySQL, MariaDB), MigrationScriptsTests |
-| D22 | A fresh H2 database is used by 0.3.0 after a rollback, then by 0.4.0 again | V001 created OrmLite's upper-case tables, so 0.3.0 creates no second set and reads the accounts made on 0.4.0; 0.4.0 opens the file again | ✅ H2OrmLiteUpgradeTests (H2 only) |
+| D22 | A fresh H2 database is used by 0.3.0 after a rollback, then by 0.4.0 again | V001 created OrmLite's upper-case tables, so 0.3.0 creates no second set (only its session log) and reads the accounts made on 0.4.0; 0.4.0 opens the file again | ✅ H2OrmLiteUpgradeTests (H2 only) |
 | D23 | MySQL 8.4 with `ssl: false`, first login of the user after a server start (no cached login) | connects: the URL allows public key retrieval without TLS; with TLS it requires TLS | ✅ JdbcUrlTests, MySqlWithoutTlsTests |
+| D24 | A fresh install rolled back to 0.3.0, which creates its session log, then started on 0.4.0 again | starts; version 1; the session log is left alone | ✅ SchemaMigrationTests |
 
 ### C — Configs
 
@@ -209,5 +210,5 @@ any offline-mode client; premium checks need real Mojang accounts (L27 needs two
 | V06 | L27: a premium account that is not the stored owner is kicked with `premiumUsernameOwnedByAnotherAccountError` |
 | V07 | Premium auto-login and cracked login work over IPv6 like over IPv4 |
 | V08 | With `login` renamed in `commands.yml`, a player who is not logged in logs in with the new name and alias; a plugin allowing every `LoginEvent` does not let a denied connection in |
-| V09 | Upgrade from the released 0.3.0 jar on H2, SQLite, MySQL, MariaDB and PostgreSQL: accounts 0.3.0 created (BCRYPT, ARGON2, 2FA, premium) log in on 0.4.0; configs and the session log are kept; restart, rollback to 0.3.0 and upgrade again work; a fresh 0.4.0 database has exactly the schema 0.3.0 created |
+| V09 | Upgrade from the released 0.3.0 jar on H2, SQLite, MySQL, MariaDB and PostgreSQL: accounts 0.3.0 created (BCRYPT, ARGON2, 2FA, premium) log in on 0.4.0; configs and the session log are kept; restart, rollback to 0.3.0 and upgrade again work; a fresh 0.4.0 database has exactly 0.3.0's `navauth_users` and `navauth_credentials` (and no session log) |
 | V10 | Database type migration on a proxy (`/migration start`, `NAVAUTH`): accounts 0.3.0 created on H2, upgraded, copied to PostgreSQL, then from PostgreSQL to MySQL: every account (password, ARGON2, 2FA, premium, one made on the middle database) logs in on the target; a second run adds no duplicates |
