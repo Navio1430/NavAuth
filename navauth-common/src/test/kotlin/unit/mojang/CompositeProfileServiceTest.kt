@@ -120,6 +120,7 @@ class CompositeProfileServiceTest :
       exception.causes
         .map { it.message }
         .shouldContainExactlyInAnyOrder("minetools error", "mojang error")
+      exception.outcome shouldBe "MINETOOLS: failed, MOJANG: failed"
     }
 
     test("throws when minetools returns null and mojang throws") {
@@ -130,6 +131,9 @@ class CompositeProfileServiceTest :
       val exception = shouldThrow<ProfileApiFetchException> { service.fetchProfileInfo(username) }
 
       exception.causes.map { it.message }.shouldContainExactlyInAnyOrder("mojang timeout")
+      // MineTools answered; only Mojang failed
+      exception.outcome shouldBe "MINETOOLS: not found, MOJANG: failed"
+      exception.message shouldBe "Profile lookup of ${username.value} failed (${exception.outcome})"
     }
 
     test("returns null when minetools throws and mojang answers not found") {

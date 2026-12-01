@@ -52,6 +52,8 @@ constructor(
     }
 
     val exceptions: MutableList<Exception> = mutableListOf()
+    // what each API answered, for the error when the lookup fails
+    val outcomes: MutableList<String> = mutableListOf()
     // Mojang's own "not found" is the authoritative answer; another API's failure cannot override
     // it
     var mojangNotFound = false
@@ -70,13 +72,15 @@ constructor(
         if (api == MojangProfileApi.MOJANG) {
           mojangNotFound = true
         }
+        outcomes.add("$api: not found")
       } catch (ex: Exception) {
         exceptions.add(ex)
+        outcomes.add("$api: failed")
       }
     }
 
     if (exceptions.isNotEmpty() && !mojangNotFound) {
-      throw ProfileApiFetchException(usernameCaseIgnored, exceptions)
+      throw ProfileApiFetchException(usernameCaseIgnored, exceptions, outcomes.joinToString(", "))
     }
     if (useNotFoundCache) {
       profileCache.putNotFound(username)

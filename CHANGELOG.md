@@ -41,6 +41,8 @@
   failed and the player was kicked with `profileApiFailureKickMessage`; Mojang's answer decides
   now. An error answer of MineTools (rate limit, server error) no longer counts as "not found"
   (this mattered only with `apiOrder: [MINETOOLS]`)
+- The console error of a failed profile lookup said "All APIs failed" even when an API had answered
+  "not found"; it names each API's answer now (e.g. `MINETOOLS: not found, MOJANG: failed`)
 - API: event listeners are called in their `@Subscribe(priority)` order, listeners with the same
   priority in registration order
 - Database statements are no longer written to the debug log
