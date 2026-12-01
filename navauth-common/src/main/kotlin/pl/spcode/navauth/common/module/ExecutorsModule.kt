@@ -22,7 +22,7 @@ import com.google.inject.AbstractModule
 import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.name.Named
-import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import pl.spcode.navauth.common.infra.concurrent.NamedThreadFactory
@@ -33,13 +33,15 @@ class ExecutorsModule : AbstractModule() {
   @Singleton
   @Named("db")
   fun provideDbExecutor(): ThreadPoolExecutor {
+    // two threads; further tasks wait in the queue instead of being rejected
     return ThreadPoolExecutor(
-      0,
-      2,
-      60L,
-      TimeUnit.SECONDS,
-      SynchronousQueue(),
-      NamedThreadFactory("navauth-db"),
-    )
+        2,
+        2,
+        60L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+        NamedThreadFactory("navauth-db"),
+      )
+      .apply { allowCoreThreadTimeOut(true) }
   }
 }

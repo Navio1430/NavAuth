@@ -1,0 +1,14 @@
+-- NavAuth initial schema (H2): exactly the statements NavAuth 0.3.0 (OrmLite 6.1) ran on an empty
+-- database for navauth_users and navauth_credentials, so these tables are the same on fresh
+-- installs and on installs upgraded from 0.3.0, and every later migration sees one schema. Schema
+-- changes go into a new version, never into this script.
+-- H2 reads the backticks like unquoted names and stores them in upper case (NAVAUTH_USERS), as on
+-- 0.3.0; NavAuth's H2 URLs set CASE_INSENSITIVE_IDENTIFIERS=TRUE so Exposed finds them.
+-- 0.3.0's player session log (navauth_users_sessions) is not created: NavAuth no longer uses it,
+-- and installs upgraded from 0.3.0 keep theirs untouched.
+
+CREATE TABLE IF NOT EXISTS `navauth_users` (`uuid` VARCHAR(48) , `mojang_uuid` VARCHAR(48) , `username` VARCHAR(255) NOT NULL , `username_lowercase` VARCHAR(255) NOT NULL , `credentials_required` BOOLEAN NOT NULL , PRIMARY KEY (`uuid`) );
+CREATE INDEX IF NOT EXISTS `navauth_users_mojang_uuid_idx` ON `navauth_users` ( `mojang_uuid` );
+CREATE INDEX IF NOT EXISTS `navauth_users_username_lowercase_idx` ON `navauth_users` ( `username_lowercase` );
+CREATE INDEX IF NOT EXISTS `navauth_users_username_idx` ON `navauth_users` ( `username` );
+CREATE TABLE IF NOT EXISTS `navauth_credentials` (`uuid` VARCHAR(48) , `passwordHash` VARCHAR(255) , `algo` VARCHAR(100) , `twoFactorSecret` VARCHAR(255) , PRIMARY KEY (`uuid`) );

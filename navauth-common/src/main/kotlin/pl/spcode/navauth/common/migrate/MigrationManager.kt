@@ -57,30 +57,41 @@ constructor(private val migrationConfig: MigrationConfig, val migratorFactory: M
   }
 
   fun startDatabaseMigration() {
-    val migrator = migratorFactory.getNavAuthMigrator()
-    migrator.init()
+    // closes the source connection pool when the migration ends, also after a failure
+    migratorFactory.getNavAuthMigrator().use { migrator ->
+      migrator.init()
 
-    logger.info("Starting migration of whole database.")
-    migrator.migrateAll()
-    logger.info("Migration finished.")
+      logger.info("Starting migration of whole database.")
+      migrator.migrateAll()
+      logger.info("Migration finished.")
+    }
   }
 
   fun startPluginMigration() {
-    val migrator = migratorFactory.getMigrator(migrationConfig.originPluginType)
+    // closes the source connection pool when the migration ends, also after a failure
+    migratorFactory.getMigrator(migrationConfig.originPluginType).use { migrator ->
+      migrator.init()
+      val total = migrator.getSourceUsersCount()
+      logger.info("Starting migration of $total users")
 
-    migrator.init()
-    val total = migrator.getSourceUsersCount()
-    logger.info("Starting migration of $total users")
+      // the offset counts source rows read (imported or skipped), never rows written
+      var offset = 0L
+      var migrated = 0L
+      var skipped = 0L
+      while (true) {
+        val chunk = migrator.migrateNext(offset, migrationConfig.chunkSize)
+        if (chunk.read <= 0) break
 
-    var offset = 0L
-    while (true) {
-      val migrated = migrator.migrateNext(offset, migrationConfig.chunkSize)
-      if (migrated <= 0) break
+        offset += chunk.read
+        migrated += chunk.migrated
+        skipped += chunk.skipped
+        logger.info("Processed $offset / $total users ($migrated imported, $skipped skipped)")
+      }
 
-      offset += migrated
-      logger.info("Migrated $offset / $total users")
+      logger.info(
+        "Migration finished: $offset users read, $migrated imported, $skipped skipped" +
+          if (skipped > 0) " (each skipped user is listed above with the reason)" else ""
+      )
     }
-
-    logger.info("Migration finished, migrated $offset users in total")
   }
 }

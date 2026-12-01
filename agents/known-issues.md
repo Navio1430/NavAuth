@@ -1,0 +1,48 @@
+# Known issues
+
+Bugs and inconsistencies that exist in the code today, so an agent is not surprised by them and
+can fix them deliberately. Security weaknesses are never listed here ([security.md](security.md)).
+When you fix one, delete its row in the same change (and add a `CHANGELOG.md` entry and tests).
+
+## Commands
+
+| Where | Issue |
+| --- | --- |
+| `velocity/command/admin/ReloadConfigAdminCommand.kt` | a failed reload sends the error and then the success message (`catch` without `return`) |
+| `/verify2fa`, `/generate2faqr` | do not check the inverted `navauth.user.twofactorsetup` permission; only `/setup2fa` does |
+| `/lookup profile`, `/migrateuser` | take `@Context sender: Player`, so the console cannot run them |
+| `/migration start` (`MigrationRootCommand`) | not `@Async`: the whole migration blocks the console thread; its permission `navauth.root` is a literal, not in `Permissions.kt` |
+| `/migrateuser` → `UserService.migrateData` | posts no `UserUsernameMigrationEvent` (`migrateUsername` does); `adminCmdCantMigrateToExistingPremiumAccount` gets the old name in `%USERNAME%` |
+
+## API and events
+
+| Where | Issue |
+| --- | --- |
+| `navauth-api/src/main/java/.../AuthSessionType.kt` | a Kotlin file in the Java API: the published artifact depends on the Kotlin standard library |
+| `docs/docs/developers/api.md` | example `register(NavAuthListeners())` is not valid Java and shows an old version |
+| `navauth-api-examples` | a comment says `setInitialServer(null)` disconnects the player; it does not |
+
+## Configs and messages
+
+| Where | Issue |
+| --- | --- |
+| `migration.yml` | read only at startup; a change needs a proxy restart |
+| `passwordsConfig.hashingAlgorithm` | values other than `BCRYPT`/`ARGON2` are accepted at startup; every new password then fails (`unexpectedErrorOccurred`, a console error names the setting) |
+
+## Migrators
+
+| Where | Issue |
+| --- | --- |
+| LibreLogin | a database error on one row rolls back its whole chunk |
+| `NavAuthDatabaseMigrator` (`NAVAUTH`) | overwrites target rows with the same uuid; one damaged row (password without algorithm, 2FA secret under 16 characters) stops the run |
+| both migrators | never close their source connection pool |
+
+## Build and docs
+
+| Where | Issue |
+| --- | --- |
+| `docs/docs/public/lookup/profile.webp` | still shows the removed "Last IP" line (a note above it on `user-lookup.md` says so); replace the screenshot |
+
+## Related
+
+[README.md](README.md) · [security.md](security.md) · [../TESTING.md](../TESTING.md)

@@ -22,6 +22,12 @@ We are working on additional configuration options and other improvements to pre
 </div>
 <br>
 
+> [!IMPORTANT]
+> How is AI used in this repo? AI agents with Sapphire's advanced proprietary tools run and test NavAuth on real servers,
+and AI helps us with security research. Our tools let us cover stress tests,
+authentication for hundreds of premium accounts, and other key scenarios. Before we commit or merge anything,
+we review the code ourselves.
+
 ## Join our Discord server
 [![discord](https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/compact/social/discord-plural_vector.svg)](https://discord.gg/eSTjEgtXBy)
 
@@ -34,7 +40,6 @@ We are working on additional configuration options and other improvements to pre
 ### 🚀 Some of the NavAuth features
 - **Premium Auto-Login**
 - **[2FA](https://navio1430.github.io/NavAuth/docs/general/2fa.html)**
-- **[User sessions](https://navio1430.github.io/NavAuth/docs/general/user-lookup.html#lookup-user-sessions)**
 - **[Multification](https://navio1430.github.io/NavAuth/docs/configuration/multification.html)**
 - [Migration from other plugins](https://navio1430.github.io/NavAuth/docs/migration/migration.html)
 - [Database type migrations](https://navio1430.github.io/NavAuth/docs/migration/database-type-migration.html)
@@ -47,13 +52,12 @@ We are working on additional configuration options and other improvements to pre
 ### 🔒 In NavAuth password cracking takes more than TWELVE TRILLION (1.2 × 10^13) times longer than in the worst login plugins.
 Cracking the whole database of a bad plugin takes less than a **FEW MINUTES**.
 
-### What is not included?
+### ❗**NOT** included
 
 - **Anti-Bot** - use [Sonar](https://github.com/jonesdevelopment/sonar/) for that
 - **Anti-VPN**
-- block multiple accounts per IP - currently not supported.
-We've implemented user sessions which can be later used for an advanced mutli-account blocking solution.
-You can also use other plugins (like Anti-VPN's) for that.
+- block multiple accounts per IP - not supported. NavAuth stores no IP addresses; use other plugins
+  (like Anti-VPN's) for that.
 
 ## 👥 Contributors
 
@@ -62,6 +66,7 @@ Thanks to **NavAuth contributors**:
 - [KotreQ](https://github.com/KotreQ) - help with the QR code generation
 - [WejsoneKK](https://github.com/WejsoneKK) - commands configuration feature
 - [ThomasWega](https://github.com/ThomasWega) - bug hunting
+- [Pawelusze](https://github.com/Pawelusze) - security scans
 
 Thanks to **Discord support team**:
 - [Blavez](https://github.com/Blavezz)

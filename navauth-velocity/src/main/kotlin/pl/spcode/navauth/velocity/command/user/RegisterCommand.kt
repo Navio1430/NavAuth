@@ -26,6 +26,8 @@ import dev.rollczi.litecommands.annotations.async.Async
 import dev.rollczi.litecommands.annotations.command.Command
 import dev.rollczi.litecommands.annotations.context.Context
 import dev.rollczi.litecommands.annotations.execute.Execute
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import pl.spcode.navauth.api.domain.auth.AuthSessionType
 import pl.spcode.navauth.common.annotation.Description
 import pl.spcode.navauth.common.application.auth.session.AuthSessionService
@@ -53,6 +55,10 @@ constructor(
   val passwordValidator: PasswordValidator,
   val multification: VelocityMultification,
 ) {
+
+  companion object {
+    private val logger: Logger = LoggerFactory.getLogger(RegisterCommand::class.java)
+  }
 
   @Async
   @Execute
@@ -88,9 +94,17 @@ constructor(
       return
     }
 
-    try {
-      userCredentialsService.enqueueHashPassword(password, sender.uniqueId).thenAccept {
-        hashedPassword ->
+    val hashing =
+      try {
+        userCredentialsService.enqueueHashPassword(password, sender.uniqueId)
+      } catch (_: EncryptionTaskAlreadyQueuedException) {
+        multification.send(sender) { it.multification.processAlreadyInProgressError }
+        return
+      }
+    // sent before the result is handled, so the success or error message always comes after it
+    multification.send(sender) { it.multification.registeringInfo }
+    hashing
+      .thenAccept { hashedPassword ->
         userService.createAndStoreUserWithNewCredentials(
           User.nonPremium(UserUuid(sender.uniqueId), Username(sender.username)),
           hashedPassword,
@@ -98,9 +112,11 @@ constructor(
         // register session will send success message
         session.authenticate()
       }
-      multification.send(sender) { it.multification.registeringInfo }
-    } catch (_: EncryptionTaskAlreadyQueuedException) {
-      multification.send(sender) { it.multification.processAlreadyInProgressError }
-    }
+      .exceptionally { ex ->
+        // the account was not created: the session stays unauthenticated
+        logger.error("Could not create the account of {}", sender.username, ex)
+        multification.send(sender) { it.multification.unexpectedErrorOccurred }
+        null
+      }
   }
 }

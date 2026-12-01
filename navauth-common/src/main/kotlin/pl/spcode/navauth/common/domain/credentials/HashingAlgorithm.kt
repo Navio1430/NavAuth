@@ -26,4 +26,6 @@ enum class HashingAlgorithm {
   // LibreLogin's hashes are doubly hashed
   LIBRELOGIN_SHA256,
   LIBRELOGIN_SHA512,
+  // LibreLogin's LOGIT-SHA-256 (imported from LogIt): one SHA-256 of password + salt; verify only
+  LIBRELOGIN_LOGIT_SHA256,
 }

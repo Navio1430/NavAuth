@@ -47,3 +47,15 @@ bin/
 
 ### Mac OS ###
 .DS_Store
+
+### Local planning (PRDs), never committed ###
+roadmap/
+
+### Local test servers ###
+.run/
+
+### Local scratch notes (session handoffs), never committed ###
+.scratch/
+
+### Personal agent notes (per developer), never committed ###
+AGENTS.local.md

@@ -18,35 +18,28 @@
 
 package pl.spcode.navauth.common.extension
 
+import java.util.regex.Matcher
 import java.util.regex.Pattern
 
 class StringExtensions {
 
   companion object {
+    private val placeholderPattern: Pattern = Pattern.compile("%(\\w+)%")
+
     /**
-     * This function uses %KEY% formatted placeholders by default.
+     * Replaces every `%KEY%` whose `KEY` is in [parameters] with its value, inserted as plain text
+     * (`null` as an empty text). Other text stays as written: a literal `%` and a `%KEY%` that
+     * [parameters] does not contain. Values are not scanned for placeholders again.
      *
-     * @param parameters map of keys to replace with their corresponding values.
-     * @return formatted string with replaced placeholders
+     * @param parameters placeholder keys without the `%` signs, e.g. `USERNAME`
      */
     fun String.applyPlaceholders(parameters: Map<String, Any?>): String {
-      val newTemplate = StringBuilder(this)
-      val valueList = mutableListOf<Any?>()
-
-      val matcher = Pattern.compile("%(\\w+)%").matcher(this) // Match %key%
-
-      while (matcher.find()) {
-        val key = matcher.group(1) ?: continue
-        val paramName = "%$key%" // Correct: %key%
-
-        val index = newTemplate.indexOf(paramName)
-        if (index != -1) {
-          newTemplate.replace(index, index + paramName.length, "%s")
-          valueList.add(parameters[key])
-        }
+      return placeholderPattern.matcher(this).replaceAll { match ->
+        val key = match.group(1)
+        val replacement =
+          if (parameters.containsKey(key)) parameters[key]?.toString().orEmpty() else match.group()
+        Matcher.quoteReplacement(replacement)
       }
-
-      return String.format(newTemplate.toString(), *valueList.toTypedArray())
     }
   }
 }

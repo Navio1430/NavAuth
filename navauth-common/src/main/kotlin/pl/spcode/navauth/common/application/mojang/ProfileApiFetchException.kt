@@ -22,15 +22,20 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.domain.user.Username
 
-class ProfileApiFetchException(username: Username, val causes: List<Exception>) :
-  RuntimeException("All APIs failed to fetch profile for $username") {
+/**
+ * The profile lookup of [username] could not be answered: no API found the profile, and at least
+ * one failed without Mojang answering "not found". [outcome] says what each asked API answered,
+ * e.g. `MINETOOLS: not found, MOJANG: failed`; [causes] are the failures.
+ */
+class ProfileApiFetchException(
+  username: Username,
+  val causes: List<Exception>,
+  val outcome: String = "every API failed",
+) : RuntimeException("Profile lookup of ${username.value} failed ($outcome)") {
 
   init {
     val logger: Logger = LoggerFactory.getLogger(ProfileApiFetchException::class.java)
-    logger.error(
-      "All APIs failed to fetch profile for {}. Following errors occurred:",
-      username.value,
-    )
+    logger.error("Profile lookup of {} failed ({}). Errors:", username.value, outcome)
     causes.forEach { logger.error("  - {}", it.message, it) }
   }
 }

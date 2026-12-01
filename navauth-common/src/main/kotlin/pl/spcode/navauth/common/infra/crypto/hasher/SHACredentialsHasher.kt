@@ -98,7 +98,26 @@ open class SHACredentialsHasher : CredentialsHasher {
     val recomputedHash =
       generatePBKDF2Hash(password.toCharArray(), shaHash.saltBytes, shaHash.algorithm)
 
-    return MessageDigest.isEqual(recomputedHash, shaHash.hashBytes)
+    return MessageDigest.isEqual(recomputedHash, shaHash.hashBytes) ||
+      matchesEarlierLogitImport(password, shaHash)
+  }
+
+  /**
+   * NavAuth up to 0.4.0's fix stored LibreLogin's `LOGIT-SHA-256` passwords as `SHA256` rows in
+   * this format (hex salt and hash decoded to bytes), although LOGIT is one SHA-256 of password +
+   * salt, not PBKDF2. Such a row verifies when SHA-256(password + hex salt) equals its hash. The
+   * hex salt's original letter case is lost, so lower and upper case are tried. A PBKDF2 hash
+   * cannot match by accident: that would need a SHA-256 preimage.
+   */
+  private fun matchesEarlierLogitImport(password: String, shaHash: SHAHash): Boolean {
+    if (shaHash.algorithm != HashingAlgorithm.SHA256 || shaHash.hashBytes.size != HASH_LENGTH_256) {
+      return false
+    }
+    val saltHex = shaHash.saltBytes.toHexString()
+    return listOf(saltHex, saltHex.uppercase()).distinct().any { salt ->
+      val digest = MessageDigest.getInstance("SHA-256").digest((password + salt).toByteArray())
+      MessageDigest.isEqual(digest, shaHash.hashBytes)
+    }
   }
 
   private fun encodeSHAHash(hash: SHAHash): String {

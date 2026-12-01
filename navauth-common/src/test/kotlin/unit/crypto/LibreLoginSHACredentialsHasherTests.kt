@@ -75,7 +75,7 @@ class LibreLoginSHACredentialsHasherTests {
     assertEquals(HashingAlgorithm.LIBRELOGIN_SHA512, hashed.algo)
     assertEquals(HashingAlgorithm.SHA512, libre.baseAlgorithm)
     assertTrue(libre.hashHex.matches(Regex("^[0-9a-f]+$")), "Hash must be hex")
-    assertTrue(libre.saltHex.matches(Regex("^[0-9a-f]+$")), "Salt must be hex")
+    assertTrue(libre.saltHex!!.matches(Regex("^[0-9a-f]+$")), "Salt must be hex")
   }
 
   @Test
@@ -100,9 +100,9 @@ class LibreLoginSHACredentialsHasherTests {
 
   @Test
   fun `fromPasswordHash should reject invalid format`() {
-    // too few parts
+    // a hash without a salt is allowed, but this one is not hex
     val invalid1 = PasswordHash($$"SHA512$onlyTwoParts")
-    // too many parts
+    // the salt may contain dollar signs, but the hash is not hex
     val invalid2 = PasswordHash($$"SHA512$foo$bar$baz")
 
     assertThrows<IllegalArgumentException> {

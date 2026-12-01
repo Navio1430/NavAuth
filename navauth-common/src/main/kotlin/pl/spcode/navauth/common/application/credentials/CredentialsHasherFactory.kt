@@ -23,18 +23,25 @@ import pl.spcode.navauth.common.config.PasswordsConfig
 import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.infra.crypto.hasher.Argon2CredentialsHasher
 import pl.spcode.navauth.common.infra.crypto.hasher.BCryptCredentialsHasher
+import pl.spcode.navauth.common.infra.crypto.hasher.LibreLoginLogitCredentialsHasher
 import pl.spcode.navauth.common.infra.crypto.hasher.LibreLoginSHACredentialsHasher
 import pl.spcode.navauth.common.infra.crypto.hasher.SHACredentialsHasher
 
 class CredentialsHasherFactory @Inject constructor(val passwordsConfig: PasswordsConfig) {
 
+  /**
+   * The hasher for new passwords, from `passwordsConfig.hashingAlgorithm`.
+   *
+   * @throws IllegalArgumentException if that algorithm can only verify imported hashes
+   */
   fun createDefaultHasher(): CredentialsHasher {
-    return when (passwordsConfig.hashingAlgorithm) {
+    return when (val algorithm = passwordsConfig.hashingAlgorithm) {
       HashingAlgorithm.BCRYPT -> BCryptCredentialsHasher()
       HashingAlgorithm.ARGON2 -> argon2Hasher()
       else ->
         throw IllegalArgumentException(
-          "Hashing algorithm not supported: ${passwordsConfig.hashingAlgorithm}! Supported hashing algorithms: ${HashingAlgorithm.entries.joinToString(", ")}"
+          "passwordsConfig.hashingAlgorithm $algorithm in general.yml cannot hash new passwords " +
+            "(it only checks passwords imported from another plugin). Set it to BCRYPT or ARGON2."
         )
     }
   }
@@ -47,6 +54,7 @@ class CredentialsHasherFactory @Inject constructor(val passwordsConfig: Password
       HashingAlgorithm.SHA512 -> SHACredentialsHasher()
       HashingAlgorithm.LIBRELOGIN_SHA256,
       HashingAlgorithm.LIBRELOGIN_SHA512 -> LibreLoginSHACredentialsHasher()
+      HashingAlgorithm.LIBRELOGIN_LOGIT_SHA256 -> LibreLoginLogitCredentialsHasher()
     }
   }
 
