@@ -131,6 +131,16 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
 - **MySQL/MariaDB DDL auto-commits:** a failed script leaves half its changes; keep each statement
   safe to re-run or one change per script. **SQLite** has limited `ALTER TABLE`: create-copy-swap.
 - **MySQL/MariaDB updates** cannot subquery the table being updated; subquery the other table.
+- **MySQL/MariaDB gap locks:** under REPEATABLE READ (InnoDB's default; READ COMMITTED mostly
+  skips them) a `DELETE` or locking read that finds no row locks the gap where the row would be
+  (in an empty table: the whole index). Gap locks do not block each other, but an `INSERT` into
+  the gap needs an insert-intention lock, which conflicts with the other transaction's gap lock:
+  two transactions that each delete a missing row and then insert deadlock, and one is rolled back
+  (NavAuth does not retry: `defaultMaxAttempts = 1`). `UserCredentialsRepositoryImpl.deleteByUser`
+  (used when registering) therefore checks with a plain `SELECT` (a non-locking read) and deletes
+  only an existing row, which on the primary key takes only a record lock. Two registrations of
+  the same uuid cannot race there: the `navauth_users` primary key fails the second one first.
+  Test: D25.
 - **MySQL 8 without TLS** needs the server's public key on a user's first login after a server
   start (`caching_sha2_password`); `ssl: false` therefore adds `allowPublicKeyRetrieval=true`
   (`DatabaseDriverType.mysqlUrlParams`). Tests only see the failure after `FLUSH PRIVILEGES`: the

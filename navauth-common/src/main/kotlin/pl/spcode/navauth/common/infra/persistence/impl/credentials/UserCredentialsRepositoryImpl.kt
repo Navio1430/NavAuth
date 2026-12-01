@@ -24,6 +24,7 @@ import org.jetbrains.exposed.v1.core.statements.UpsertStatement
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.upsert
@@ -75,7 +76,17 @@ class UserCredentialsRepositoryImpl @Inject constructor(private val database: Da
 
   override fun deleteByUser(user: User) {
     transaction(database) {
-      CredentialsTable.deleteWhere { CredentialsTable.uuid eq user.uuid.value }
+      // Only delete a row that exists. On MySQL/MariaDB (REPEATABLE READ) a DELETE that finds no
+      // row locks the gap in the index, and two registrations that both delete and then insert
+      // deadlock on their inserts. A plain SELECT takes no lock.
+      val exists =
+        !CredentialsTable.select(CredentialsTable.uuid)
+          .where { CredentialsTable.uuid eq user.uuid.value }
+          .limit(1)
+          .empty()
+      if (exists) {
+        CredentialsTable.deleteWhere { CredentialsTable.uuid eq user.uuid.value }
+      }
     }
   }
 }

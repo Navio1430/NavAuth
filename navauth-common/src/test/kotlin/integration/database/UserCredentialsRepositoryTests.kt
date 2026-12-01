@@ -19,9 +19,14 @@
 package integration.database
 
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.Test
 import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.domain.credentials.TOTPSecret
@@ -31,6 +36,7 @@ import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.crypto.PasswordHash
+import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
 
 abstract class UserCredentialsRepositoryTests : AbstractRepositoryIntegrationTest() {
 
@@ -72,6 +78,42 @@ abstract class UserCredentialsRepositoryTests : AbstractRepositoryIntegrationTes
     assertNotNull(found)
     assertNull(found.hashedPassword)
     assertEquals("fedcba9876543210", found.totpSecret?.value)
+  }
+
+  @Test
+  fun `concurrent registrations into an empty table all succeed`() {
+    // what registering does in one transaction: store the user, delete a leftover credentials
+    // row, insert the new one. On MySQL/MariaDB a DELETE of a missing row used to take a gap lock,
+    // and concurrent registrations then deadlocked on their inserts.
+    val count = 16
+    val pool = Executors.newFixedThreadPool(count)
+    val start = CountDownLatch(1)
+    try {
+      val tasks =
+        (1..count).map { i ->
+          pool.submit {
+            val user = User.nonPremium(UserUuid(UUID.randomUUID()), Username("Concurrent$i"))
+            start.await()
+            transaction(database) {
+              users.insert(user)
+              credentials.deleteByUser(user)
+              credentials.insert(
+                UserCredentials.create(
+                  user,
+                  HashedPassword(PasswordHash("hash-$i"), HashingAlgorithm.BCRYPT),
+                  null,
+                )
+              )
+            }
+          }
+        }
+      start.countDown()
+      tasks.forEach { it.get(60, TimeUnit.SECONDS) }
+    } finally {
+      pool.shutdownNow()
+    }
+
+    assertEquals(count.toLong(), transaction(database) { CredentialsTable.selectAll().count() })
   }
 
   @Test
