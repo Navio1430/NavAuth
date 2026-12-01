@@ -284,12 +284,14 @@ class LibreLoginMigratorTests {
         originPluginType = MigrationOriginPluginType.LIBRELOGIN
         chunkSize = 2
       }
+    val migrator = migrator(source)
     val migratorFactory = mockk<MigratorFactory>()
-    every { migratorFactory.getMigrator(MigrationOriginPluginType.LIBRELOGIN) } returns
-      migrator(source)
+    every { migratorFactory.getMigrator(MigrationOriginPluginType.LIBRELOGIN) } returns migrator
 
     MigrationManager(migrationConfig, migratorFactory).startMigration()
 
     valid.forEach { assertNotNull(users.findByUserUuid(it.userUuid)) }
+    // the source connection pool is closed when the migration ends
+    assertTrue(migrator.sourceDatabaseManager.dataSource.isClosed)
   }
 }

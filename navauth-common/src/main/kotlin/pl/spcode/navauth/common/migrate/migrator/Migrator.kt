@@ -18,7 +18,7 @@
 
 package pl.spcode.navauth.common.migrate.migrator
 
-interface Migrator {
+interface Migrator : AutoCloseable {
 
   /**
    * Prepares the migrator for the migration process. This function is called to initialize any
@@ -39,6 +39,12 @@ interface Migrator {
    *   result.read`, and `read == 0` means no records are left
    */
   fun migrateNext(offset: Long, limit: Long): MigrationChunkResult
+
+  /**
+   * Releases what [init] opened (the source database's connection pool). The migration calls it
+   * once when it ends, also after a failure.
+   */
+  override fun close()
 }
 
 /**

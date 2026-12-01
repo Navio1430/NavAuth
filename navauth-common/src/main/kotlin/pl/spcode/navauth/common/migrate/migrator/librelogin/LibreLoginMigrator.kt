@@ -101,6 +101,10 @@ constructor(
       false
     }
 
+  override fun close() {
+    sourceDatabaseManager.closeConnections()
+  }
+
   override fun getSourceUsersCount(): Long =
     transaction(sourceDatabase) { LibreLoginUserTable.selectAll().count() }
 

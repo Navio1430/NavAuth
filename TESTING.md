@@ -193,6 +193,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | M18 | Names that differ only in letter case (PostgreSQL, SQLite sources) | the row with the lower uuid is imported, the other skipped | ✅ LibreLoginSourceBackendTests |
 | M19 | 450 rows in chunks of 200 with a damaged row in the middle; the migration run again | 449 imported, 1 skipped; the second run imports nothing | ✅ LibreLoginSourceBackendTests |
 | M20 | Unknown algorithm with a 2FA secret, `LOGIT-SHA-512`, BCrypt without salt, SHA hash that is not hex, empty `premium_uuid`, short secret | each row skipped, the rest imported | ✅ LibreLoginSourceBackendTests |
+| M21 | A migration ends, normally or with an error | the source database's connection pool is closed (no idle connections left, a SQLite source file is released) | ✅ MigrationManagerTests, LibreLoginMigratorTests |
 
 ### Velocity runtime checks
 

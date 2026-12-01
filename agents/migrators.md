@@ -51,7 +51,9 @@ data class MigrationChunkResult(val read: Long, val migrated: Long, val skipped:
   `migrated`: NavAuth accounts written. `skipped`: rows not imported.
 - `init` throws `SourceDatabaseConnectException` when the source cannot be reached and
   `SourceTableNotFoundException` when its table cannot be read. The source pool is named
-  `NavAuth-migration-pool` (`MigrationManager.MIGRATION_SOURCE_POOL_NAME`).
+  `NavAuth-migration-pool` (`MigrationManager.MIGRATION_SOURCE_POOL_NAME`); `MigrationManager`
+  closes it when the run ends, also after a failure (`Migrator.close`,
+  `NavAuthDatabaseMigrator.close`), so a SQLite source file is not held open afterwards.
 - `MigrationManager.startPluginMigration` starts at offset 0 and adds `read` after each chunk,
   never `migrated`: a chunk of only skipped rows must not end the run. It logs
   `Processed <offset> / <total> users (<n> imported, <n> skipped)` per chunk and a summary.
@@ -189,7 +191,6 @@ Mojang-verified login (`UserService.removeLeftoverPremiumPassword`, [accounts.md
   hasher.
 - A cracked LibreLogin row with only a 2FA secret becomes a 2FA-only cracked account (see the
   `/disable2fa` trap in [accounts.md](accounts.md#traps)).
-- The source pool is never closed; every run opens another `NavAuth-migration-pool`.
 - Offset paging assumes the source does not change during the run.
 
 ## Related

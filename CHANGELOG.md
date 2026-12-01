@@ -71,6 +71,8 @@
 - With `hashingAlgorithm: SHA256` or `SHA512`, which can only check passwords imported from another
   plugin, `/register`, `/forcesetpassword` and `/forcecracked` gave no answer; they answer with the
   unexpected-error message now, and the console logs an error asking for `BCRYPT` or `ARGON2`
+- `/migration start` kept its connections to the source database open until the proxy restarted (a
+  SQLite source file stayed in use); they are closed when the migration ends
 
 ### Config
 **Messages** config:

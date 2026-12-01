@@ -51,7 +51,7 @@ constructor(
   val migrationConfig: MigrationConfig,
   val databaseManager: DatabaseManager,
   pluginDirectory: PluginDirectory,
-) {
+) : AutoCloseable {
 
   val logger: Logger = LoggerFactory.getLogger(NavAuthDatabaseMigrator::class.java)
 
@@ -82,6 +82,11 @@ constructor(
 
     verifyTableExists(UsersTable)
     verifyTableExists(CredentialsTable)
+  }
+
+  /** Closes the source database's connection pool; the migration calls it when it ends. */
+  override fun close() {
+    sourceDatabaseManager.closeConnections()
   }
 
   fun migrateAll() {
