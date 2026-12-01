@@ -22,6 +22,12 @@ We are working on additional configuration options and other improvements to pre
 </div>
 <br>
 
+> [!IMPORTANT]
+> How is AI used in this repo? AI agents with Sapphire's advanced proprietary tools run and test NavAuth on real servers,
+and AI helps us with security research. Our tools let us cover stress tests,
+authentication for hundreds of premium accounts, and other key scenarios. Before we commit or merge anything,
+we review the code ourselves.
+
 ## Join our Discord server
 [![discord](https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/compact/social/discord-plural_vector.svg)](https://discord.gg/eSTjEgtXBy)
 
