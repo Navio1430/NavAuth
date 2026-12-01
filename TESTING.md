@@ -88,6 +88,8 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | L38 | Another plugin's `LoginEvent` listener would allow a connection NavAuth denied | NavAuth's `LoginEvent` listener runs last (`priority = Short.MIN_VALUE`) and only ever denies; a connection another plugin denied stays denied | ✅ LoginListenersSecurityTests (annotation and behaviour); 🖐 V08 |
 | L39 | Auth commands renamed, re-aliased or disabled in `commands.yml` | a player who is not logged in can run `login`, `register` and `2fa` only under their configured names and aliases (any letter case), not under replaced ones nor when disabled; the command list shows only those | ✅ CommandsListenersTests; 🖐 V08 |
 | L40 | A profile API answers with an error status or an unexpected body | the lookup fails (`ProfileApiFetchException`), never "not found"; Mojang's own "not found" decides even when another API fails | ✅ MojangProfileServiceImplTest, MineToolsProfileServiceTest, CompositeProfileServiceTest |
+| L41 | A cracked player registers a premium player's new name before the owner joins with it, while NavAuth still caches "not found" for the name | the cracked account keeps the name; the owner gets its password login (as L10) and cannot reach their own account until an admin acts | 🖐 proxy playtest 2026-12-01; ❌ no automatic resolution |
+| L42 | Three premium players rotate their names on Mojang | all three refused until one is resolved (as L19) | 🖐 proxy playtest 2026-12-01; ❌ automatic resolution |
 
 ### S — Account switches and account commands
 
@@ -189,7 +191,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | M13 | LibreLogin `LOGIT-SHA-256` password (one SHA-256 of password + salt, a salt that is not hex) | password verifies after import (`LIBRELOGIN_LOGIT_SHA256`) | ✅ LibreLoginImportedHashesTests, LibreLoginSourceBackendTests |
 | M14 | LibreLogin `SHA-*` or `LOGIT-*` row with a NULL salt | password verifies after import | ✅ LibreLoginImportedHashesTests, LibreLoginSourceBackendTests |
 | M15 | `LOGIT-SHA-256` account imported by an earlier version (stored as PBKDF2 `SHA256`) | logs in with its password, no re-import | ✅ LibreLoginImportedHashesTests |
-| M16 | LibreLogin's own table on SQLite, MySQL, MariaDB, PostgreSQL with every hash form (BCrypt-2A, Argon-2ID, SHA-256 with a 31-digit salt, SHA-512 of a non-ASCII password, LOGIT), cracked with 2FA only, premium with password and 2FA | every account logs in with its password, the premium one keeps only 2FA | ✅ LibreLoginSourceBackendTests |
+| M16 | LibreLogin's own table on SQLite, MySQL, MariaDB, PostgreSQL with every hash form (BCrypt-2A, Argon-2ID, SHA-256 with a 31-digit salt, SHA-512 of a non-ASCII password, LOGIT), cracked with 2FA only, premium with password and 2FA | every account logs in with its password, the premium one keeps only 2FA | ✅ LibreLoginSourceBackendTests; 🖐 data written by LibreLogin 0.24.0 itself (SQLite, MySQL 8.4, PostgreSQL 16) imported and logged in, proxy playtest 2026-12-01 |
 | M17 | LibreLogin table without the `secret` column (before 2FA) | imported without 2FA secrets | ✅ LibreLoginSourceBackendTests |
 | M18 | Names that differ only in letter case (PostgreSQL, SQLite sources) | the row with the lower uuid is imported, the other skipped | ✅ LibreLoginSourceBackendTests |
 | M19 | 450 rows in chunks of 200 with a damaged row in the middle; the migration run again | 449 imported, 1 skipped; the second run imports nothing | ✅ LibreLoginSourceBackendTests |
