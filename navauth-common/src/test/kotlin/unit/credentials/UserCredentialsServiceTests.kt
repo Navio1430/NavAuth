@@ -134,4 +134,26 @@ class UserCredentialsServiceTests :
       service.verifyCode(credentials, wrong) shouldBe false
       service.verifyCode(credentials, code) shouldBe true
     }
+
+    test("the code that confirmed a 2FA setup is not accepted again") {
+      val service = service()
+      val credentials = credentials()
+      val secret = credentials.totpSecret!!
+      val code = totp2fa.generateTOTP(secret)
+
+      service.verifySetupCode(credentials.userUuid, secret, code) shouldBe true
+      service.findUnusedCodeStep(credentials, code).shouldBeNull()
+      service.verifySetupCode(credentials.userUuid, secret, code) shouldBe false
+    }
+
+    test("a wrong setup code is refused and uses nothing up") {
+      val service = service()
+      val credentials = credentials()
+      val secret = credentials.totpSecret!!
+      val code = totp2fa.generateTOTP(secret)
+      val wrong = if (code == "000000") "000001" else "000000"
+
+      service.verifySetupCode(credentials.userUuid, secret, wrong) shouldBe false
+      service.verifyCode(credentials, code) shouldBe true
+    }
   })

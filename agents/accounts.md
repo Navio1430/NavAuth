@@ -16,7 +16,7 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | `common/domain/credentials/UserCredentials.kt` | `UserCredentials`, `TOTPSecret` |
 | `common/domain/credentials/HashingAlgorithm.kt` | algorithm enum; its names are stored in `navauth_credentials.algo` |
 | `common/application/user/UserService.kt` | every account state change |
-| `common/application/credentials/UserCredentialsService.kt` | store/delete credentials (`storeNewUserCredentials` for a new account), queued hash and verify, `updatePassword`, 2FA code checks (`findUnusedCodeStep`, `useCodeStep`, `verifyCode`) |
+| `common/application/credentials/UserCredentialsService.kt` | store/delete credentials (`storeNewUserCredentials` for a new account), queued hash and verify, `updatePassword`, 2FA code checks (`findUnusedCodeStep`, `useCodeStep`, `verifyCode`, `verifySetupCode`) |
 | `common/application/credentials/CredentialsHasherFactory.kt` | hasher for a stored algorithm, default hasher from config |
 | `common/infra/crypto/hasher/*` | BCrypt, Argon2, SHA (PBKDF2) and LibreLogin SHA hashers |
 | `common/infra/crypto/queue/EncryptionQueueServiceImpl.kt` | encryption queue |
@@ -99,7 +99,7 @@ looked up as the account `uuid`, never as the Mojang UUID. Permissions: [command
 | `/premium` | cracked | `fetchProfileInfo(own name)` (`ProfileApiFetchException` → `unexpectedErrorOccurred`) → refused with `mojangAccountAlreadyLinkedError` when another account has that Mojang UUID → `migrateToPremium` |
 | `/setup2fa [password]` (`enable2fa`) | 2FA not enabled | with a password on the account: verify it on the queue first; without one: starts directly, only on a connection Mojang authenticated (`isOnlineMode`), else `cantUseThisCommandNowError`. Then a new secret in a setup session, shown in chat |
 | `/generate2faqr` | open setup session | QR of the `otpauth://` URL |
-| `/verify2fa <code>` (`complete2fa`) | open setup session | `verifyTOTP(session secret)` → `enableTwoFactorAuth`, session closed |
+| `/verify2fa <code>` (`complete2fa`) | open setup session | `verifySetupCode(session secret)` (check and use up) → `enableTwoFactorAuth`, session closed |
 | `/disable2fa <code>` | 2FA enabled; a non-premium account without a password is refused (`twoFactorDisablePasswordRequiredError`) | `verifyCode` (check and use up) → `disableTwoFactorAuth` |
 | `/forcepremium <name\|uuid>` | cracked target | `fetchProfileInfo(stored name)` (`ProfileApiFetchException` → `unexpectedErrorOccurred`) → refused with `adminCmdMojangAccountAlreadyLinkedError` when another account has that Mojang UUID → `migrateToPremium` |
 | `/forcecracked <name\|uuid> [password]` | premium target | a given password must pass `PasswordValidator` (`registerPasswordInvalidError`); 8 random characters (`StringUtils.generateRandomString`, `SecureRandom`, not checked against the rules) when none is given → `enqueueHashPassword` (queue key: target uuid) → `migrateToNonPremium`; the console sees the password, a player gets `adminCopyPasswordText` |
@@ -183,11 +183,12 @@ verification goes through `UserCredentialsService.enqueue*` into `EncryptionQueu
   with every 2FA account. A larger `window` needs a longer `RETENTION`, which is derived from
   `TOTP2FA.DEFAULT_WINDOW`. `findUnusedCodeStep` checks without using the code up and `useCodeStep` uses it up.
   `/login` and `/2fa` use it up only when the whole login succeeds (the password too);
-  `/disable2fa` calls `verifyCode` (check and use up).
+  `/disable2fa` calls `verifyCode` (check and use up); `/verify2fa` calls `verifySetupCode`, which
+  checks against the setup secret and uses the step up for the account.
 - Setup: `/setup2fa` verifies the password when the account has one, then `TotpSetupSessionService`
   keeps the new secret in memory (Guava cache by account uuid, 300 s after write, not cleared on
-  disconnect; a new `/setup2fa` replaces it). `/verify2fa` checks a code directly against the setup
-  secret (`verifyTOTP`) and stores the secret.
+  disconnect; a new `/setup2fa` replaces it). `/verify2fa` checks a code against the setup secret and
+  uses it up (`verifySetupCode`), then stores the secret.
 - QR: `otpauth://totp/<username>?secret=<secret>&issuer=<issuer>` (not URL-encoded), ZXing,
   error correction L, drawn with Unicode block characters in chat. An `issuer` (default `NAVAUTH`)
   longer than 15 characters makes the QR too big for chat.

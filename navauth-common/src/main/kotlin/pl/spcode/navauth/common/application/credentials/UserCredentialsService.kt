@@ -29,9 +29,11 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.application.credentials.queue.EncryptionQueueService
 import pl.spcode.navauth.common.domain.common.TransactionService
+import pl.spcode.navauth.common.domain.credentials.TOTPSecret
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
 import pl.spcode.navauth.common.domain.user.User
+import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.crypto.TOTP2FA
 
@@ -211,6 +213,16 @@ constructor(
   fun verifyCode(credentials: UserCredentials, code: String): Boolean {
     val step = findUnusedCodeStep(credentials, code) ?: return false
     return useCodeStep(credentials, step)
+  }
+
+  /**
+   * Checks a code of a 2FA secret that is not stored yet (the setup secret of `/verify2fa`) and
+   * uses it up for [account] like a login code, so the code that confirmed the setup is not
+   * accepted again.
+   */
+  fun verifySetupCode(account: UserUuid, secret: TOTPSecret, code: String): Boolean {
+    val step = TOTP2FA().findMatchingStep(secret, code) ?: return false
+    return usedTotpSteps.use(account, step)
   }
 
   /**

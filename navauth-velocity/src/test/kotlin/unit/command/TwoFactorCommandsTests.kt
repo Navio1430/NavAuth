@@ -113,6 +113,39 @@ class TwoFactorCommandsTests :
       verify(exactly = 0) { credentialsService.enqueueVerifyPassword(any(), any(), any()) }
     }
 
+    test("/verify2fa stores the secret only when the setup code check accepts the code") {
+      val uuid = UUID.randomUUID()
+      val user = User.premium(UserUuid(uuid), Username("Player"), MojangId(uuid))
+      val userService = mockk<UserService>(relaxed = true)
+      every { userService.findUserByUuid(UserUuid(uuid)) } returns user
+      val credentialsService = mockk<UserCredentialsService>()
+      every { credentialsService.findCredentials(user) } returns null
+      val sessions = TotpSetupSessionService()
+      val multification = mockk<VelocityMultification>(relaxed = true)
+      val command =
+        TwoFactorSetupCommand(
+          userService,
+          credentialsService,
+          TotpSetupSessionFactory(),
+          sessions,
+          TwoFactorAuthConfig(),
+          MessagesConfig(),
+          multification,
+        )
+      command.setupTwoFactor(player(uuid), Optional.empty())
+      val secret = sessions.findSession(UserUuid(uuid)).shouldNotBeNull().secret
+
+      every { credentialsService.verifySetupCode(user.uuid, secret, "111111") } returns false
+      command.completeTwoFactorSetup(player(uuid), "111111")
+      verify(exactly = 0) { userService.enableTwoFactorAuth(user, secret) }
+      sessions.findSession(UserUuid(uuid)).shouldNotBeNull()
+
+      every { credentialsService.verifySetupCode(user.uuid, secret, "222222") } returns true
+      command.completeTwoFactorSetup(player(uuid), "222222")
+      verify(exactly = 1) { userService.enableTwoFactorAuth(user, secret) }
+      sessions.findSession(UserUuid(uuid)).shouldBeNull()
+    }
+
     test("cracked account with only 2FA cannot disable it and keeps its credentials") {
       val uuid = UUID.randomUUID()
       val user = User.nonPremium(UserUuid(uuid), Username("Player"))

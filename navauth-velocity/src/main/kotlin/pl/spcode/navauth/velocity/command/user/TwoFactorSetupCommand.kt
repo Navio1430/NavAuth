@@ -149,7 +149,7 @@ constructor(
       return
     }
 
-    if (!TOTP2FA().verifyTOTP(session.secret, code)) {
+    if (!userCredentialsService.verifySetupCode(user.uuid, session.secret, code)) {
       multification.send(sender) { it.multification.twoFactorWrongCodeError }
       return
     }
