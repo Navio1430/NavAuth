@@ -4,13 +4,13 @@
 ### Changes
 ```diff
 + Storage rewritten from OrmLite to JetBrains Exposed; the database schema is managed by Flyway
-  migrations (history table `navauth_flyway_schema_history`)
-+ The database is connected and migrated before anything else starts; a failed migration stops
-  the proxy instead of running on a half-migrated schema
+  migrations (history table `navauth_flyway_schema_history`). A failed migration stops the proxy
 + Premium accounts are bound to their Mojang account. When a premium name changes owner on Mojang,
-  the new owner is refused until the previous owner joins once with their new name
-+ User lookups tolerate duplicate rows in navauth_users: the row with the lowest uuid is used and a
-  warning names the duplicates
+  the new owner is refused until the previous owner joins once with their new name (example in
+  the upgrade notes)
++ When navauth_users holds several rows for one name or Mojang UUID, the row with the lowest uuid
+  is used every time (before: whichever row the database returned first) and a warning names the
+  duplicates
 + A password left on a premium account (LibreLogin imports of earlier versions) is removed the next
   time its owner joins with the premium account; 2FA stays
 + LibreLogin migration skips the rows it cannot import (missing or invalid nickname or uuid,
@@ -20,9 +20,11 @@
   "Last IP" line of /lookup profile
 + /changepassword, /forcesetpassword and /forcecracked with a chosen password apply the password
   rules of passwordsConfig like /register and answer registerPasswordInvalidError
-+ Every bundled library is relocated under pl.spcode.navauth.lib, so other plugins' copies of
-  Flyway, Jackson or kotlinx-coroutines cannot clash with NavAuth's. The SQLite driver keeps its
-  package: its native code looks its classes up by their original names
++ The libraries new in this version (Flyway and its Jackson) are relocated under
+  pl.spcode.navauth.lib like all others, so other plugins' copies cannot clash with NavAuth's
++ /migration start with NAVAUTH no longer copies the old session log (navauth_users_sessions) and
+  no longer creates NavAuth's tables in the source database: a source without them stops the
+  migration with "table not found"
 ```
 
 ### Fixes
@@ -35,18 +37,19 @@
   that has no credentials (repairs accounts locked out this way)
 - `/premium`, `/forcepremium` and `/migrateuser` showed nothing when the Mojang profile lookup
   failed; they show an error now
-- Error answers of the profile APIs (rate limits, server errors) no longer count as "player not
-  found"; when MineTools fails, Mojang's own answer decides
+- When MineTools failed (timeout, unreadable answer) and Mojang answered "not found", the lookup
+  failed and the player was kicked with `profileApiFailureKickMessage`; Mojang's answer decides
+  now. An error answer of MineTools (rate limit, server error) no longer counts as "not found"
+  (this mattered only with `apiOrder: [MINETOOLS]`)
 - API: event listeners are called in their `@Subscribe(priority)` order, listeners with the same
   priority in registration order
 - Database statements are no longer written to the debug log
-- Players connecting over IPv6 could be kicked during login
+- Players with a premium name connecting over IPv6 were kicked during login ("Auth session expired")
 - LibreLogin migration: premium players who had a password stored in LibreLogin are no longer asked
   to `/login`; like after `/premium`, they keep only their 2FA secret (#46)
-- MySQL/MariaDB: looking a player up by their exact name (`/premium`, `/changepassword`) ignored
-  letter case because of the database collation; it is exact on every database now
 - Players who were not logged in could not use the aliases of the login and register commands
-  (`/l`, `/reg`), nor names or aliases changed in commands.yml
+  (`/l`, `/reg`), names or aliases changed in commands.yml, nor these commands in another letter
+  case (`/LOGIN`)
 - LibreLogin migration: one row with an invalid nickname or an unknown hash algorithm stopped the
   whole migration; an imported row could overwrite the NavAuth account with the same uuid
 - A startup failure caused by an error rather than an exception (for example a missing class) left
@@ -55,22 +58,28 @@
   waits for its turn now
 - `encryptionQueueMaxThreads` had no effect: at most `encryptionQueueMinThreads` passwords were
   hashed at once. Under load the pool now grows to `encryptionQueueMaxThreads`
-- With `BCRYPT`, a password longer than 72 bytes (BCrypt's limit) made `/register` fail with an
-  unexpected error and a login with one fail the same way; the password rules refuse it now, and
-  such a login is a wrong password
-- LibreLogin migration: passwords LibreLogin imported from LogIt (`LOGIT-SHA-256`) never worked after
-  the import; they are imported correctly now, and accounts imported by an earlier version log in
-  with their password without a new import
-- LibreLogin migration: SHA-256, SHA-512 and LogIt passwords without a salt were skipped, and a
-  LibreLogin table from before 2FA (no `secret` column) could not be read; both are imported now
-- A kick or command usage message with a placeholder and a literal `%` (for example `100%`) failed to show; a
-  placeholder a message does not support showed `null`. Both are shown as written now
+- `/register` and `/forcecracked` gave no answer when saving the account failed; they answer with
+  the unexpected-error message now
+- With `BCRYPT`, a password longer than 72 bytes (BCrypt's limit) could not be registered (no
+  answer) and a login with one failed with an unexpected error; the password rules refuse it now,
+  and such a login is a wrong password
+- LibreLogin migration: passwords LibreLogin imported from LogIt (`LOGIT-SHA-256`) never worked
+  after the import; they are imported correctly now, and accounts imported by an earlier version
+  log in with their password without a new import
+- LibreLogin migration: SHA-256, SHA-512 and LogIt passwords without a salt were not imported (the
+  account was skipped, or imported with only its 2FA secret). A LibreLogin table without columns
+  NavAuth does not use (`joined`, `last_seen`, `ip`, `last_authentication`, `last_server`,
+  `email`) or from before 2FA (no `secret` column) could not be read; both are imported now
+- A message with a literal `%` (for example `100%`), such as a kick message, a command usage or
+  `adminCopyPasswordText`, failed to show; a placeholder a message does not support showed `null`.
+  Both are shown as written now
 - MySQL 8 with `ssl: false`: the first connection after a MySQL restart failed with "Public Key
   Retrieval is not allowed" (MySQL's default login needs the server's public key without TLS).
   `ssl: false` now allows the driver to fetch it; `ssl: true` is unchanged
-- With `hashingAlgorithm: SHA256` or `SHA512`, which can only check passwords imported from another
-  plugin, `/register`, `/forcesetpassword` and `/forcecracked` gave no answer; they answer with the
-  unexpected-error message now, and the console logs an error asking for `BCRYPT` or `ARGON2`
+- With `hashingAlgorithm: SHA256`, `SHA512` or a `LIBRELOGIN_*` value, which can only check
+  passwords imported from another plugin, `/register`, `/forcesetpassword` and `/forcecracked` gave
+  no answer; they answer with the unexpected-error message now, and the console logs an error
+  asking for `BCRYPT` or `ARGON2`
 - `/migration start` kept its connections to the source database open until the proxy restarted (a
   SQLite source file stayed in use); they are closed when the migration ends
 
@@ -127,14 +136,19 @@ an uppercase letter, which is not required by default). Only new installs get it
   at most `encryptionQueueMinThreads` (default 2). With `ARGON2` each running hash uses
   `argon2.memoryKb` (64 MiB by default); set `encryptionQueueMaxThreads` to your
   `encryptionQueueMinThreads` value to keep the old peak.
-- Players denied with `premiumUsernameOwnedByAnotherAccountError` use a premium name that still
-  belongs to another stored account (its owner renamed on Mojang). The name is freed when that
-  owner joins once with their new name, or when an administrator unregisters or renames the old
-  account.
+- A premium name can change owner on Mojang. Example: Anna's premium account is stored as `Anna`.
+  She renames to `Anna2` on Mojang, and Bob takes the free name `Anna`. When Bob joins as `Anna`,
+  NavAuth refuses him with `premiumUsernameOwnedByAnotherAccountError`, because the stored account
+  `Anna` still belongs to Anna's Mojang account. As soon as Anna joins once as `Anna2`, her account
+  is renamed to `Anna2`, the name `Anna` is free, and Bob's next join creates his own account.
+  There is no command to free the name sooner. The next update is planned to resolve this
+  automatically, without waiting for Anna; other login plugins we checked do not resolve it
+  automatically either.
 - If you imported from LibreLogin with an earlier version, premium players asked for a password are
   fixed automatically the next time they join with their premium account.
-- Some names that could register before are refused now with `usernameUnavailableKickMessage`; the
-  player joins with another name.
+- Some names that could register before are refused now with `usernameUnavailableKickMessage`, for
+  example the old name of an account renamed with `/migrateuser`, which stays reserved for that
+  account; the player joins with another name.
 - `/premium` and `/forcepremium` refuse a Mojang account that is already linked to another NavAuth
   account (`mojangAccountAlreadyLinkedError`, `adminCmdMojangAccountAlreadyLinkedError`).
 - Remove `sessionsConfig` from `general.yml` and the `navauth.admin.playerlookup.sessions`
