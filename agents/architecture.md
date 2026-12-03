@@ -67,6 +67,15 @@ tolerates a failed startup (uninitialised injector).
 | Commands | `velocity/command/**` ([commands-and-permissions.md](commands-and-permissions.md)) |
 | Database | `common/infra/database`, `common/infra/persistence` ([persistence.md](persistence.md)) |
 
+## Rules
+
+- **State kept per player or connection must not outlive it.** A map keyed by a player, `User`,
+  UUID or connection is removed on disconnect, or is a cache with an expiry (Guava `CacheBuilder`
+  with `expireAfterWrite`), or holds its keys weakly (`MapMaker().weakKeys()`) — best both removal
+  and one of the others, because a packet or task can still run after the disconnect and put an
+  entry back. A plain `ConcurrentHashMap` filled with `computeIfAbsent` and never cleared grows
+  with every player who ever joined.
+
 ## Related
 
 [login-flow.md](login-flow.md) · [persistence.md](persistence.md) ·

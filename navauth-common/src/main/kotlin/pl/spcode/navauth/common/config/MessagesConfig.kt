@@ -199,27 +199,42 @@ open class MessagesConfig : OkaeriConfig() {
         "<red>Your account has no password, so 2FA cannot be disabled. Ask an administrator to set a password first."
       )
 
-    var twoFactorSetupInstruction: Notice =
+    @Comment(
+      "Sent by /setup2fa and /generate2faqr when the QR map appears in the player's hand (chat",
+      "and title). The secret is never sent in chat (Minecraft writes chat to the player's log",
+      "files): its QR code is only on the map.",
+    )
+    var twoFactorSetupScanMap: Notice =
+      Notice.builder()
+        .chat(
+          """
+          <#00ff88><bold>🔐 2FA setup started</bold>
+          <gray>1. Look at the map in your hand and scan its QR code with an authenticator app
+          <gray>   (Google Authenticator, Authy, Microsoft Authenticator, Aegis, ...).
+          <gray>2. Type the 6-digit code from the app: <white>/verify2fa <code>
+          <red><bold>⚠ Never show the map to anyone, not even admins!</bold>
+          <gray><i>⏱ Time left: %REMAINING_SECONDS%s</i>
+          """
+            .trimIndent()
+        )
+        .title(
+          "<red><bold>⚠ Don't show this to anyone!",
+          "<gray>Scan the map with your authenticator app",
+        )
+        .build()
+
+    @Comment("/setup2fa when the PacketEvents plugin is not installed on the proxy.")
+    var twoFactorSetupUnavailable: Notice =
       Notice.chat(
-        """
-        <#00ff88><bold>🔐 2FA Setup Started</bold>
-
-        <white><bold>ℹ First add your secret to authenticator app:</bold>
-        <gray>• Google Authenticator, Authy, Microsoft Auth, Aegis, etc.
-        <gray>1. Tap the '<bold><white>+</white></bold>' button → "Enter secret manually"
-        <gray>2. Add label such as your username and server name
-        <gray>3. Complete the setup with → /verify2fa <code>
-
-        <white><bold>YOUR SECRET:</bold>
-        <bold><red>⚠ NEVER share this - even with admins!</red></bold>
-        <yellow>%SECRET%</yellow>
-
-        <click:run_command:'/generate2faqr'><aqua><b>CLICK HERE TO GENERATE QR CODE</b></click>
-
-        <gray><i>⏱ Time left: %REMAINING_SECONDS%s<gray></i>
-        """
-          .trimIndent()
+        "<red>The 2FA setup is not available on this server yet. Please contact an administrator."
       )
+
+    @Comment(
+      "The QR map left the player's hand (dropped, moved, another hotbar slot, server switch);",
+      "their own item is back.",
+    )
+    var twoFactorQrMapRemoved: Notice =
+      Notice.chat("<gray>The 2FA QR map is gone. Type <white>/setup2fa</white> to get it back.")
 
     var adminCmdUsernameIsInvalid: Notice =
       Notice.chat("<red>Provided username '%USERNAME%' is invalid.")

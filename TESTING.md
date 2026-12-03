@@ -125,6 +125,10 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | P10 | `/changepassword`, `/forcesetpassword`, `/forcecracked <name> <password>` with a password that breaks the rules | `registerPasswordInvalidError`; nothing is checked, hashed or stored; `/forcecracked` without a password still generates one | ✅ PasswordRulesCommandsTests |
 | P11 | More simultaneous hashes than `encryptionQueueMinThreads` | the pool grows to `encryptionQueueMaxThreads`; further tasks wait in the queue | ✅ EncryptionQueueServiceTests |
 | P12 | Three password changes write at the same moment | the third waits for one of the two `db` threads, none fails | ✅ DbExecutorTests |
+| P13 | `/setup2fa` | the new secret is on the QR map (`otpauth://` URI with the config's account name and issuer); the chat text has no secret and points to `/verify2fa` | ✅ TwoFactorQrMapSetupTests |
+| P14 | `/setup2fa` without PacketEvents | refused with `twoFactorSetupUnavailable`, no session started | ✅ TwoFactorQrMapSetupTests |
+| P15 | `/generate2faqr` during a setup; `/verify2fa` with a wrong and a right code | the same map again; the map stays after a wrong code and goes when 2FA is enabled | ✅ TwoFactorQrMapSetupTests |
+| P16 | QR on the 128×128 map: typical URI, 64-character issuer and account name, data too large | largest squares, then strongest error correction; decodes with ZXing; at least 2 px per square; too large is refused | ✅ QrMapRendererTests |
 
 ### D — Database and upgrades (each test runs on H2, SQLite, MySQL, MariaDB and PostgreSQL)
 
@@ -216,3 +220,4 @@ any offline-mode client; premium checks need real Mojang accounts (L27 needs two
 | V08 | With `login` renamed in `commands.yml`, a player who is not logged in logs in with the new name and alias; a plugin allowing every `LoginEvent` does not let a denied connection in |
 | V09 | Upgrade from the released 0.3.0 jar on H2, SQLite, MySQL, MariaDB and PostgreSQL: accounts 0.3.0 created (BCRYPT, ARGON2, 2FA, premium) log in on 0.4.0; configs and the session log are kept; restart, rollback to 0.3.0 and upgrade again work; a fresh 0.4.0 database has exactly 0.3.0's `navauth_users` and `navauth_credentials` (and no session log) |
 | V10 | Database type migration on a proxy (`/migration start`, `NAVAUTH`): accounts 0.3.0 created on H2, upgraded, copied to PostgreSQL, then from PostgreSQL to MySQL: every account (password, ARGON2, 2FA, premium, one made on the middle database) logs in on the target; a second run adds no duplicates |
+| V11 | 2FA QR map (PacketEvents on the proxy): appears with the title in survival, creative and spectator on 1.21.x and a pre-1.20.5 client and scans; dropping, swapping, another hotbar slot, an inventory click, a server switch and the end of the setup give the backend's real item back |

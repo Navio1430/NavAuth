@@ -18,7 +18,17 @@
 
 package pl.spcode.navauth.velocity.application.totp
 
+import java.time.Instant
 import pl.spcode.navauth.common.domain.credentials.TOTPSecret
 import pl.spcode.navauth.common.domain.player.PlayerAdapter
 
-class TotpSetupSession(val player: PlayerAdapter, val secret: TOTPSecret) {}
+class TotpSetupSession(
+  val player: PlayerAdapter,
+  val secret: TOTPSecret,
+  val createdAt: Instant = Instant.now(),
+) {
+
+  fun remainingSeconds(now: Instant = Instant.now()): Long =
+    (TotpSetupSessionService.SESSION_LIFETIME_SECONDS - (now.epochSecond - createdAt.epochSecond))
+      .coerceAtLeast(0)
+}

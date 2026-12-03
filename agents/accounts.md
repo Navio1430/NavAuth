@@ -20,11 +20,14 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | `common/application/credentials/CredentialsHasherFactory.kt` | hasher for a stored algorithm, default hasher from config |
 | `common/infra/crypto/hasher/*` | BCrypt, Argon2, SHA (PBKDF2) and LibreLogin SHA hashers |
 | `common/infra/crypto/queue/EncryptionQueueServiceImpl.kt` | encryption queue |
-| `common/infra/crypto/TOTP2FA.kt`, `common/shared/qr/QRCodeGenerator.kt` | TOTP codes and secrets, QR code in chat |
+| `common/infra/crypto/TOTP2FA.kt` | TOTP codes and secrets |
+| `common/shared/qr/QRCodeGenerator.kt`, `QrMapRenderer.kt` | `otpauth://` URI, QR code drawn on a 128×128 map |
 | `common/application/validator/UsernameValidator.kt`, `PasswordValidator.kt` | name and password rules |
 | `common/config/PasswordsConfig.kt`, `EncryptionQueueConfig.kt`, `TwoFactorAuthConfig.kt`, `UsernamesConfig.kt` | their sections of `general.yml` (read at startup only) |
 | `velocity/command/user/*`, `velocity/command/admin/*` | account commands |
 | `velocity/application/totp/TotpSetupSessionService.kt` | 2FA setup sessions |
+| `velocity/application/totp/TwoFactorSetupService.kt` | `/setup2fa`, `/generate2faqr`, `/verify2fa`: session, map, messages |
+| `velocity/infra/packetevents/*`, `velocity/module/QrMapModule.kt` | the client-only QR map (optional PacketEvents plugin) |
 | `velocity/listener/velocity/LoginListeners.kt` | new premium accounts (`createAndStorePremiumUser`), stored identity applied in `GameProfileRequestEvent` |
 
 ## The account model
@@ -97,8 +100,8 @@ looked up as the account `uuid`, never as the Mojang UUID. Permissions: [command
 | `/login <password> [code]`, `/2fa <code>` | LOGIN session | `LoginAuthSession.enqueueAuthTask`: 2FA code checked first, then the password on the queue; the code is used up only when the whole login succeeds ([login-flow.md](login-flow.md)) |
 | `/changepassword <current> <new>` | cracked, has a password | `PasswordValidator` on the new password (`registerPasswordInvalidError`) → `enqueueVerifyPassword` → `updatePassword` |
 | `/premium` | cracked | `fetchProfileInfo(own name)` (`ProfileApiFetchException` → `unexpectedErrorOccurred`) → refused with `mojangAccountAlreadyLinkedError` when another account has that Mojang UUID → `migrateToPremium` |
-| `/setup2fa [password]` (`enable2fa`) | 2FA not enabled | with a password on the account: verify it on the queue first; without one: starts directly, only on a connection Mojang authenticated (`isOnlineMode`), else `cantUseThisCommandNowError`. Then a new secret in a setup session, shown in chat |
-| `/generate2faqr` | open setup session | QR of the `otpauth://` URL |
+| `/setup2fa [password]` (`enable2fa`) | 2FA not enabled | with a password on the account: verify it on the queue first; without one: starts directly, only on a connection Mojang authenticated (`isOnlineMode`), else `cantUseThisCommandNowError`. Without PacketEvents refused with `twoFactorSetupUnavailable` (before the password check). Then a new secret in a setup session, shown as a QR map with `twoFactorSetupScanMap` |
+| `/generate2faqr` | open setup session | the session's QR map and `twoFactorSetupScanMap` again |
 | `/verify2fa <code>` (`complete2fa`) | open setup session | `verifySetupCode(session secret)` (check and use up) → `enableTwoFactorAuth`, session closed |
 | `/disable2fa <code>` | 2FA enabled; a non-premium account without a password is refused (`twoFactorDisablePasswordRequiredError`) | `verifyCode` (check and use up) → `disableTwoFactorAuth` |
 | `/forcepremium <name\|uuid>` | cracked target | `fetchProfileInfo(stored name)` (`ProfileApiFetchException` → `unexpectedErrorOccurred`) → refused with `adminCmdMojangAccountAlreadyLinkedError` when another account has that Mojang UUID → `migrateToPremium` |
@@ -189,9 +192,26 @@ verification goes through `UserCredentialsService.enqueue*` into `EncryptionQueu
   keeps the new secret in memory (Guava cache by account uuid, 300 s after write, not cleared on
   disconnect; a new `/setup2fa` replaces it). `/verify2fa` checks a code against the setup secret and
   uses it up (`verifySetupCode`), then stores the secret.
-- QR: `otpauth://totp/<username>?secret=<secret>&issuer=<issuer>` (not URL-encoded), ZXing,
-  error correction L, drawn with Unicode block characters in chat. An `issuer` (default `NAVAUTH`)
-  longer than 15 characters makes the QR too big for chat.
+- **The secret is never sent in chat** (Minecraft writes chat to the client's log files). It is
+  only in the QR code on a map.
+- QR: `otpauth://totp/<accountName>?secret=<secret>&issuer=<issuer>`, both percent-encoded (a `:`
+  in the account name stays), each cut to 64 characters (`QRCodeGenerator.MAX_*_LENGTH`).
+  `algorithm`, `digits` and `period` are never written: `TOTP2FA` is fixed at SHA-1, 6 digits,
+  30 s, the defaults every app assumes, so they must not become config keys.
+  `QrMapRenderer` picks the largest pixels per square that fit 128×128, then the strongest error
+  correction keeping that size (a typical URI: M, 3 px). Tests decode the map with ZXing.
+- The map (`PacketEventsTwoFactorQrMapSender`) exists only on the client: map data with a fixed id
+  (`MAP_ID`; every client keeps its own map pictures, so one id serves all players) and a `SetSlot`
+  into the held hotbar slot. The backend keeps its real item there. The sender follows, per
+  connection, the held slot, the hotbar and off-hand items the backend sends, the state id and the
+  game mode; while the map is shown, backend updates of its slot are remembered instead of sent.
+  Dropping, swapping, another hotbar slot, an inventory click, a respawn, a game mode change or a
+  server switch end it and put the remembered item back (`twoFactorQrMapRemoved` when the player
+  did it). Using the map (right click) is cancelled so the hidden item is not used. Spectators get
+  a client-side adventure mode while the map is shown. The map is hidden after `/verify2fa`
+  succeeds and when the session expires.
+- PacketEvents is optional (`@Dependency(optional = true)`, `compileOnly`, never shaded). Without
+  it NavAuth starts with a warning; `/setup2fa` is refused and existing 2FA logins keep working.
 
 ## Validation
 

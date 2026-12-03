@@ -108,7 +108,7 @@ placeholders before MiniMessage parsing so the click tag works.
 ### Texts that are not configurable
 
 Hardcoded English: the `/lookup profile` output, `UserResolveExceptionHandler` errors, `/migration
-start` replies, the 2FA QR code, and a few fail-closed kicks in `LoginListeners` and
+start` replies, and a few fail-closed kicks in `LoginListeners` and
 `ConnectionListeners` (`NavAuth: internal error`, `NavAuth: initial limbo server not found.`,
 `NavAuth: Auth session expired…`). Moving one into `messages.yml` means a new key whose default is
 today's text.
@@ -139,7 +139,7 @@ without a restart:
 | `premiumAuthMultificationDelay` (1s) | Delay before `premiumAuthSuccess`. |
 | `usernamesConfig.usernamePattern` | Invalid regex: warning and fallback `^[a-zA-Z0-9_]{3,16}$`. It also decides whether a command argument is a username or a UUID ([commands-and-permissions.md](commands-and-permissions.md)). |
 | `passwordsConfig.*` | Rules for passwords a player or admin chooses (`PasswordValidator` in `/register`, `/changepassword`, `/forcesetpassword`, `/forcecracked <name> <password>`; whitespace is always rejected; with `BCRYPT` at most 72 bytes). `hashingAlgorithm` affects new hashes only ([accounts.md](accounts.md)). The `registerPasswordInvalidError` text is not generated from these rules: its default describes the default rules (5 characters, a lowercase letter, a digit, no spaces), so an admin who changes the rules changes the text too. |
-| `twoFactorAuthConfig.issuer` | At most 15 characters, or the `otpauth://` QR code does not fit in chat. |
+| `twoFactorAuthConfig.issuer`, `twoFactorAuthConfig.accountName` | Written into the 2FA QR code; each cut to 64 characters (a longer issuer logs a warning at startup). `accountName` takes `%USERNAME%`. |
 | `descriptiveInvalidSession*` | [login-flow.md](login-flow.md). |
 | `databaseConfig`, `encryptionQueueConfig`, `mojangAPIConfig` | [persistence.md](persistence.md), [accounts.md](accounts.md), [mojang-profiles.md](mojang-profiles.md). |
 | `messages.yml` `usernameUnavailableKickMessage`, `mojangAccountAlreadyLinkedError`, `adminCmdMojangAccountAlreadyLinkedError`, `twoFactorDisablePasswordRequiredError` | Keys with English defaults, written into an existing `messages.yml` on the next start ([login-flow.md](login-flow.md), [accounts.md](accounts.md)). |
@@ -162,6 +162,9 @@ without a restart:
   sound and more.
 - Every config property is a `var`: okaeri sets fields by reflection, and a `val` keeps its default
   (the admin's value and reloads are ignored).
+- **A config class holds only what admins set:** no `companion object`, constants or limits in an
+  `OkaeriConfig` class. A limit or fixed value lives next to the code that uses it (for example
+  `QRCodeGenerator.MAX_ISSUER_LENGTH`); the key's comment states it for admins.
 - A config upgrade case gets a test in `ConfigUpgradeTests` and a row in
   [../TESTING.md](../TESTING.md) section C. User-facing keys are documented in `docs/docs/` in the
   same change.
