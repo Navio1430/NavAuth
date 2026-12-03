@@ -41,6 +41,8 @@ committed files.
   renames need a migration), command names, aliases and permission nodes, table and column names,
   `navauth-api`.
 - **Never block Velocity's network threads** with database, HTTP or hashing work.
+- **No per-player leaks:** state kept per player or connection is removed when they leave, or
+  expires ([architecture.md](agents/architecture.md#rules)).
 - **Privacy:** never log passwords, hashes, TOTP secrets or tokens; no IP addresses stored.
 - **Security fixes are described without details** in the changelog, commits, docs and tests;
   push and release together ([security.md](agents/security.md)).

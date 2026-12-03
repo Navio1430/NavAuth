@@ -40,6 +40,8 @@ import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.common.infra.crypto.TOTP2FA
 import pl.spcode.navauth.velocity.application.totp.TotpSetupSessionFactory
 import pl.spcode.navauth.velocity.application.totp.TotpSetupSessionService
+import pl.spcode.navauth.velocity.application.totp.TwoFactorQrMapSender
+import pl.spcode.navauth.velocity.application.totp.TwoFactorSetupService
 import pl.spcode.navauth.velocity.command.user.TwoFactorDisableCommand
 import pl.spcode.navauth.velocity.command.user.TwoFactorSetupCommand
 import pl.spcode.navauth.velocity.multification.VelocityMultification
@@ -56,6 +58,37 @@ class TwoFactorCommandsTests :
       return player
     }
 
+    fun setupCommand(
+      userService: UserService,
+      credentialsService: UserCredentialsService,
+      sessions: TotpSetupSessionService,
+      multification: VelocityMultification,
+    ): TwoFactorSetupCommand {
+      val qrMap = mockk<TwoFactorQrMapSender>(relaxed = true)
+      every { qrMap.available } returns true
+      val setupService =
+        TwoFactorSetupService(
+          userService,
+          credentialsService,
+          TotpSetupSessionFactory(),
+          sessions,
+          TwoFactorAuthConfig(),
+          MessagesConfig(),
+          multification,
+          qrMap,
+          mockk(relaxed = true),
+        )
+      return TwoFactorSetupCommand(
+        userService,
+        credentialsService,
+        sessions,
+        TwoFactorAuthConfig(),
+        MessagesConfig(),
+        multification,
+        setupService,
+      )
+    }
+
     test("premium account without credentials can start 2FA setup without a password") {
       val uuid = UUID.randomUUID()
       val user = User.premium(UserUuid(uuid), Username("Player"), MojangId(uuid))
@@ -66,16 +99,7 @@ class TwoFactorCommandsTests :
       val sessions = TotpSetupSessionService()
       val multification = mockk<VelocityMultification>(relaxed = true)
 
-      val command =
-        TwoFactorSetupCommand(
-          userService,
-          credentialsService,
-          TotpSetupSessionFactory(),
-          sessions,
-          TwoFactorAuthConfig(),
-          MessagesConfig(),
-          multification,
-        )
+      val command = setupCommand(userService, credentialsService, sessions, multification)
       sessions.findSession(UserUuid(uuid)).shouldBeNull()
 
       command.setupTwoFactor(player(uuid), Optional.empty())
@@ -95,16 +119,7 @@ class TwoFactorCommandsTests :
       val sessions = TotpSetupSessionService()
       val multification = mockk<VelocityMultification>(relaxed = true)
 
-      val command =
-        TwoFactorSetupCommand(
-          userService,
-          credentialsService,
-          TotpSetupSessionFactory(),
-          sessions,
-          TwoFactorAuthConfig(),
-          MessagesConfig(),
-          multification,
-        )
+      val command = setupCommand(userService, credentialsService, sessions, multification)
       sessions.findSession(UserUuid(uuid)).shouldBeNull()
 
       command.setupTwoFactor(player(uuid, onlineMode = false), Optional.empty())
@@ -122,16 +137,7 @@ class TwoFactorCommandsTests :
       every { credentialsService.findCredentials(user) } returns null
       val sessions = TotpSetupSessionService()
       val multification = mockk<VelocityMultification>(relaxed = true)
-      val command =
-        TwoFactorSetupCommand(
-          userService,
-          credentialsService,
-          TotpSetupSessionFactory(),
-          sessions,
-          TwoFactorAuthConfig(),
-          MessagesConfig(),
-          multification,
-        )
+      val command = setupCommand(userService, credentialsService, sessions, multification)
       command.setupTwoFactor(player(uuid), Optional.empty())
       val secret = sessions.findSession(UserUuid(uuid)).shouldNotBeNull().secret
 

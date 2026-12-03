@@ -43,6 +43,10 @@ sourceSets {
 repositories {
   maven { url = uri("https://repo.panda-lang.org/releases") }
   maven { url = uri("https://mvn.tribufu.com/releases") }
+  maven {
+    url = uri("https://repo.codemc.io/repository/maven-releases/")
+    content { includeGroup("com.github.retrooper") }
+  }
 }
 
 dependencies {
@@ -53,6 +57,9 @@ dependencies {
   compileOnly(libs.velocitypowered.velocity.api)
   kapt(libs.velocitypowered.velocity.api)
 
+  // PacketEvents: optional plugin installed by the admin (dialogs); never bundled
+  compileOnly(libs.packetevents.velocity)
+
   // bstats
   implementation(libs.bstats.velocity)
 
@@ -61,6 +68,7 @@ dependencies {
 
   // tests
   testImplementation(libs.velocitypowered.velocity.api)
+  testImplementation(libs.packetevents.velocity)
   testImplementation(libs.kotest.runner.junit5)
   testImplementation(libs.kotest.assertions.core)
   testImplementation(libs.mockk)

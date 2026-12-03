@@ -6,8 +6,8 @@
 | `/changepassword`             | navauth.user.changepassword    | Changes account password to new one. Requires current password.                                                                                                                                                                                                                                 |
 | `/premium`                    | available by default           | Migrates account mode to premium account. Applicable for non-premium players only. Enables auto-login and migrates to premium. This command will remove bound **password** and will leave **2FA** secret if enabled.                                                                            |
 | `/verify2fa`<br>(complete2fa) | available by default           | Completes 2FA setup process.                                                                                                                                                                                                                                                                    |
-| `/generate2faqr`              | available by default           | Command used to generate QR code with otp totp data. Available only if 2FA setup session is found.                                                                                                                                                                                              |
-| `/setup2fa`<br>(enable2fa)    | available by default           | Starts 2FA setup process.                                                                                                                                                                                                                                                                       |
+| `/generate2faqr`              | available by default           | Puts the QR map of the running 2FA setup into the player's hand again. Available only if 2FA setup session is found.                                                                                                                                                                            |
+| `/setup2fa`<br>(enable2fa)    | available by default           | Starts 2FA setup: a QR code on a map in the hand (needs PacketEvents on the proxy).                                                                                                                                                                                                             |
 | `/disable2fa`                 | available by default           | Disables 2FA after successful verification.                                                                                                                                                                                                                                                     |
 | `/forcesetpassword`           | navauth.admin.forcesetpassword | Force set password for specified user. Works like register command, but doesn't require password.                                                                                                                                                                                               |
 | `/forcecracked`               | navauth.admin.forcecracked     | Forces a premium user account into non-premium (cracked) mode. Generates or assigns a new password and updates the user’s authentication data accordingly.                                                                                                                                      |
@@ -49,13 +49,13 @@ Completes 2FA setup process.
 **PERM**: `available by default`
 ## /generate2faqr
 
-Command used to generate QR code with otp totp data. Available only if 2FA setup session is found.
+Puts the QR map of the running 2FA setup into the player's hand again. Available only if 2FA setup session is found.
 
 **PERM**: `available by default`
 ## /setup2fa
 **Aliases**: `enable2fa`
 
-Starts 2FA setup process.
+Starts 2FA setup: a QR code on a map in the hand (needs PacketEvents on the proxy).
 
 **PERM**: `available by default`
 ## /disable2fa

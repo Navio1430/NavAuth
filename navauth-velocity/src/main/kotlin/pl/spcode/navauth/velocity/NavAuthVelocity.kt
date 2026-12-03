@@ -26,6 +26,7 @@ import com.velocitypowered.api.command.CommandSource
 import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent
+import com.velocitypowered.api.plugin.Dependency
 import com.velocitypowered.api.plugin.Plugin
 import com.velocitypowered.api.plugin.annotation.DataDirectory
 import com.velocitypowered.api.proxy.ProxyServer
@@ -48,13 +49,16 @@ import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.config.MigrationConfig
 import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.module.*
+import pl.spcode.navauth.common.shared.qr.QRCodeGenerator
 import pl.spcode.navauth.velocity.command.CommandsRegistry
 import pl.spcode.navauth.velocity.command.configurer.CommandConfigurer
 import pl.spcode.navauth.velocity.infra.command.VelocityInvalidUsageHandler
 import pl.spcode.navauth.velocity.infra.command.VelocityMissingPermissionExceptionHandler
 import pl.spcode.navauth.velocity.infra.command.VelocityMissingPermissionHandler
 import pl.spcode.navauth.velocity.infra.component.VelocityAudienceProvider
+import pl.spcode.navauth.velocity.infra.packetevents.PacketEventsIntegration
 import pl.spcode.navauth.velocity.listener.VelocityListenersRegistry
+import pl.spcode.navauth.velocity.module.QrMapModule
 import pl.spcode.navauth.velocity.module.SchedulerModule
 import pl.spcode.navauth.velocity.module.VelocityCommandsModule
 import pl.spcode.navauth.velocity.module.VelocityMultificationsModule
@@ -69,6 +73,8 @@ import pl.spcode.navauth.velocity.multification.VelocityViewerProvider
   description =
     "Minecraft login plugin built for speed, security, and seamless player authentication.",
   authors = ["Navio1430"],
+  // optional: dialogs (Minecraft 1.21.6+) are sent through it
+  dependencies = [Dependency(id = "packetevents", optional = true)],
 )
 @Singleton
 class NavAuthVelocity
@@ -108,6 +114,8 @@ constructor(
       val commandsConfigModule =
         YamlConfigModule(CommandsConfig::class, dataDirectory.resolve("commands.yml").toFile())
 
+      val packetEventsLoaded = proxyServer.pluginManager.isLoaded(PacketEventsIntegration.PLUGIN_ID)
+
       injector =
         parentInjector.createChildInjector(
           PluginDirectoryModule(dataDirectory),
@@ -126,6 +134,7 @@ constructor(
           DataPersistenceModule(),
           ServicesModule(),
           VelocityServicesModule(),
+          QrMapModule(packetEventsLoaded),
           MigrationModule(),
         )
 
@@ -142,6 +151,7 @@ constructor(
 
       registerListeners(injector)
       registerCommands(injector)
+      registerQrMap(injector, packetEventsLoaded)
     } catch (ex: Throwable) {
       // a LinkageError (missing bundled class) must stop the proxy too, never leave it without auth
       logger.error("Could not initialize NavAuth plugin, shutting down the server...", ex)
@@ -182,11 +192,35 @@ constructor(
     listeners.forEach { proxyServer.eventManager.register(this, it) }
   }
 
+  /** The 2FA setup shows its QR code on a map, sent through the optional PacketEvents plugin. */
+  fun registerQrMap(injector: Injector, packetEventsLoaded: Boolean) {
+    if (packetEventsLoaded) {
+      PacketEventsIntegration.register(injector)
+      logger.info("PacketEvents found: the 2FA setup (/setup2fa) shows its QR code on a map")
+      val twoFactor = injector.getInstance(GeneralConfig::class.java).twoFactorAuthConfig
+      if (twoFactor.issuer.length > QRCodeGenerator.MAX_ISSUER_LENGTH) {
+        logger.warn(
+          "twoFactorAuthConfig.issuer is longer than {} characters; the QR code uses the first {}",
+          QRCodeGenerator.MAX_ISSUER_LENGTH,
+          QRCodeGenerator.MAX_ISSUER_LENGTH,
+        )
+      }
+    } else {
+      logger.warn(
+        "The PacketEvents plugin is not installed: players cannot set up 2FA (/setup2fa) until it " +
+          "is. Logins with 2FA keep working."
+      )
+    }
+  }
+
   @Subscribe
   fun shutdown(event: ProxyShutdownEvent) {
     // both stay uninitialized when the startup failed
     if (::injector.isInitialized) {
       injector.getInstance(DatabaseManager::class.java).closeConnections()
+    }
+    if (proxyServer.pluginManager.isLoaded(PacketEventsIntegration.PLUGIN_ID)) {
+      PacketEventsIntegration.unregister()
     }
     if (::liteCommands.isInitialized) {
       liteCommands.unregister()

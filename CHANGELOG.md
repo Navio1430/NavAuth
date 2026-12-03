@@ -1,3 +1,40 @@
+## 0.5.0
+
+### Changes
+```diff
++ The 2FA setup shows its QR code on a map in the player's hand, readable on every client version,
+  in every game mode and on any server. The map exists only on the player's screen: their own item
+  comes back when the map is dropped, moved, the hotbar slot changes, the player switches servers,
+  2FA is enabled or the setup expires
+- The 2FA secret is no longer sent in chat (Minecraft saves chat to the player's log files), and
+  the QR code drawn in chat is gone
++ The 2FA setup needs the optional PacketEvents plugin on the proxy. Without it NavAuth starts with
+  a warning and /setup2fa tells players that the setup is not available; existing 2FA logins keep
+  working
++ The QR code holds an issuer and an account name of up to 64 characters each (before: an issuer
+  of at most 15), percent-encoded so spaces and other characters read correctly in every app
+```
+
+### Config
+**General** config:
+```diff
++ twoFactorAuthConfig.accountName ('%USERNAME%': the name shown in the authenticator app)
+```
+
+**Messages** config:
+```diff
++ twoFactorSetupScanMap (chat instructions and the "Don't show this to anyone!" title)
++ twoFactorSetupUnavailable
++ twoFactorQrMapRemoved
+- twoFactorSetupInstruction (no longer read; it showed the secret in chat, you can delete it)
+```
+
+### Upgrade notes
+- Install [PacketEvents](https://modrinth.com/plugin/packetevents) on the proxy to keep `/setup2fa`
+  working. Without it nothing else changes: players who have 2FA still log in with their codes.
+- A changed `twoFactorSetupInstruction` text is not carried over: the new `twoFactorSetupScanMap`
+  starts with its default text.
+
 
 ## 0.4.0
 

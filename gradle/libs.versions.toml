@@ -22,6 +22,8 @@ zxing = "3.5.4"
 kotest = "6.2.4"
 mockk = "1.14.11"
 ajqueue-api = "2.9.1"
+# optional plugin (QR code maps)
+packetevents = "2.14.0"
 # plugins
 shadow = "9.6.1"
 blossom = "2.2.0"
@@ -63,6 +65,7 @@ zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 kotest-runner-junit5 = { module = "io.kotest:kotest-runner-junit5", version.ref = "kotest" }
 kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version.ref = "kotest" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
+packetevents-velocity = { module = "com.github.retrooper:packetevents-velocity", version.ref = "packetevents" }
 ajqueue-api = { module = "us.ajg0702.queue.api:api", version.ref = "ajqueue-api" }
 # buildSrc applies Shadow as a library, so its version is the one of the shadow plugin
 shadow-gradle-plugin = { module = "com.gradleup.shadow:shadow-gradle-plugin", version.ref = "shadow" }
