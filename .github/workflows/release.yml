@@ -1,20 +1,63 @@
+# Builds the jars of a version tag into a draft GitHub release.
+#
+# Flow: the owner pushes tag vX.Y.Z; this workflow builds the tag as it is (the jars carry the
+# version in build.gradle.kts, -SNAPSHOT included if it is there) and attaches both jars and
+# SHA256SUMS.txt to the one draft release of that tag, with the CHANGELOG.md section of X.Y.Z
+# (the tag without v) as its text. Publishing the draft runs
+# modrinth.yml, publish.yml and deploy-docs.yml. Tests are not repeated here: build.yml tests every
+# push and pull request.
+#
+# A draft the owner created by hand for the tag is reused (its title and text are kept; filled
+# only when empty). Re-running replaces the draft's assets. A published release is never changed.
 name: Release
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build into its draft release, e.g. v0.5.0
+        required: true
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  cancel-in-progress: false
 
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
 
+    permissions:
+      contents: write
+
+    env:
+      TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
     steps:
-      - name: Checkout code
+      - name: Version from the tag
+        run: echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Refuse a published release
+        run: |
+          published=$(gh api --paginate "repos/$GH_REPO/releases" \
+            | jq -s -r --arg t "$TAG" '.[][] | select(.tag_name == $t and (.draft | not)) | .html_url')
+          if [ -n "$published" ]; then
+            echo "::error::The release of $TAG is already published and is never changed: $published"
+            exit 1
+          fi
+
+      - name: Checkout the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
 
       - name: Set up JDK 25
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
@@ -31,16 +74,91 @@ jobs:
       - name: Grant execute permission
         run: chmod +x ./gradlew
 
-      - name: Build shadow JAR
+      - name: Build the jars
         run: ./gradlew shadowJar
 
-      - name: Upload JARs to draft release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
-          draft: true
-          files: target/*.jar
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Collect the jars and checksums
+        run: |
+          shopt -s nullglob
+          jars=(target/*.jar)
+          velocity=(target/navauth-velocity-*.jar)
+          ajqueue=(target/navauth-ajqueue-integration-*.jar)
+          if [ "${#velocity[@]}" -ne 1 ]; then
+            echo "::error::Expected one navauth-velocity jar, found: ${velocity[*]}"
+            exit 1
+          fi
+          if [ "${#ajqueue[@]}" -ne 1 ]; then
+            echo "::error::Expected one AjQueue integration jar, found: ${ajqueue[*]}"
+            exit 1
+          fi
+          if [ "${#jars[@]}" -ne 2 ]; then
+            echo "::error::Unexpected jars in target/: ${jars[*]}"
+            exit 1
+          fi
+          mkdir dist
+          cp "${velocity[0]}" "${ajqueue[0]}" dist/
+          (cd dist && sha256sum -- *.jar > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          tr -d '\r' < CHANGELOG.md \
+            | awk -v v="$VERSION" '/^## / { if (found) exit; if ($2 == v) { found = 1; next } } found' \
+            > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::warning::CHANGELOG.md has no '## $VERSION' section; the release text stays empty"
+          fi
+
+      - name: Attach to the draft release
+        run: |
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" \
+            | jq -s --arg t "$TAG" '[.[][] | select(.tag_name == $t)]')
+          if [ "$(jq '[.[] | select(.draft | not)] | length' <<< "$releases")" -ne 0 ]; then
+            echo "::error::The release of $TAG was published during this run; nothing changed"
+            exit 1
+          fi
+
+          case "$(jq length <<< "$releases")" in
+            0)
+              gh release create "$TAG" --draft --verify-tag \
+                --title "NavAuth $VERSION" --notes-file notes.md dist/*
+              ;;
+            1)
+              id=$(jq -r '.[0].id' <<< "$releases")
+              gh release upload "$TAG" dist/* --clobber
+              # assets this run did not produce (an older build, a jar of another version)
+              jq -r '.[0].assets[] | "\(.id) \(.name)"' <<< "$releases" | while read -r asset_id name; do
+                if [ ! -e "dist/$name" ]; then
+                  echo "Deleting stale asset $name"
+                  gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset_id" > /dev/null
+                fi
+              done
+              fields=()
+              [ -z "$(jq -r '.[0].name // ""' <<< "$releases")" ] && fields+=(-f "name=NavAuth $VERSION")
+              [ -z "$(jq -r '.[0].body // ""' <<< "$releases")" ] && fields+=(-F "body=@notes.md")
+              if [ "${#fields[@]}" -gt 0 ]; then
+                gh api -X PATCH "repos/$GH_REPO/releases/$id" "${fields[@]}" > /dev/null
+              fi
+              ;;
+            *)
+              echo "::error::More than one draft release for $TAG; delete all but one and re-run:"
+              jq -r '.[] | "  \(.name) \(.html_url)"' <<< "$releases"
+              exit 1
+              ;;
+          esac
+
+      - name: Summary
+        run: |
+          url=$(gh api --paginate "repos/$GH_REPO/releases" \
+            | jq -s -r --arg t "$TAG" '[.[][] | select(.tag_name == $t)][0].html_url')
+          {
+            echo "### NavAuth $VERSION"
+            echo
+            echo "- Tag: \`$TAG\` (commit \`$(git rev-parse HEAD)\`)"
+            echo "- Draft release: $url"
+            [ -s notes.md ] || echo "- **No \`## $VERSION\` section in CHANGELOG.md: the release text is empty**"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

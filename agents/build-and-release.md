@@ -67,7 +67,8 @@ bundled library that is not relocated can clash with another plugin's copy.
 ## Versioning and changelog
 
 - One version for all modules in the root `build.gradle.kts` (`X.Y.Z-SNAPSHOT` during development
-  and in release jar names). Patch = fix, minor = new capability or a schema/config change with an
+  and in release jar names). The release workflow builds the tag as it is: the jars carry whatever
+  version the build has (owner's decision); the AjQueue integration keeps its own version. Patch = fix, minor = new capability or a schema/config change with an
   automatic migration, major = breaking change. `navauth-api` follows SemVer on its own contract.
 - Every change adds to `CHANGELOG.md` in the same commit, sections *Changes*, *Fixes*, *Config*
   (diff of keys), *Permissions*, *API*, *Database* (migrations, rollback possible or not),
@@ -86,8 +87,8 @@ bundled library that is not relocated can clash with another plugin's copy.
 - Each release is developed on a branch named after the version (`0.4.0`) and merged to `main` by
   the owner. Agents never commit to `main`, never merge, never force-push, never push without being
   asked, and commit only when asked.
-- Release: push tag `v<version>` → `release.yml` builds the jars into a **draft** GitHub release →
-  the owner publishes it → `modrinth.yml` uploads the `navauth-velocity` jar with the version's
+- Release: push tag `v<version>` → `release.yml` builds the jars into the one **draft** release
+  of the tag → the owner publishes it → `modrinth.yml` uploads the `navauth-velocity` jar with the version's
   `CHANGELOG.md` section (game versions 1.13.1 and newer, a pre-release becomes a Modrinth beta;
   needs the `MODRINTH_PROJECT_ID` variable and the `MODRINTH_TOKEN` secret; a version Modrinth
   already has is skipped).
@@ -98,14 +99,36 @@ bundled library that is not relocated can clash with another plugin's copy.
 | Workflow | Trigger | Does |
 | --- | --- | --- |
 | `build.yml` | push to `main`, pull requests | `./gradlew build` (all five backends; Docker is available), dependency submission |
-| `publish.yml` | push to `main`, release created, manual | build and publish `navauth-api` to GitHub Packages |
-| `release.yml` | tag `v*` | shadow jars into a draft release |
+| `publish.yml` | push to `main`, release published, manual | build and publish `navauth-api` to GitHub Packages |
+| `release.yml` | tag `v*`, manual (input `tag`) | release jars and checksums into the tag's draft release ([below](#release-workflow)) |
 | `modrinth.yml` | release published, manual | upload to Modrinth |
-| `deploy-docs.yml` | push to `main` touching `docs/`, release created, manual | generated docs + javadoc + VitePress → GitHub Pages |
+| `deploy-docs.yml` | push to `main` touching `docs/`, release published, manual | generated docs + javadoc + VitePress → GitHub Pages |
 
 Every action is pinned to a commit SHA with its version in a comment (newest stable release at
 least two weeks old). `gradle/actions` uses `cache-provider: basic` (MIT); the default provider
 needs accepting Gradle's terms of use (owner's decision).
+
+## Release workflow
+
+`release.yml`, for a tag `v<version>` (push, or started by hand with the tag):
+
+1. Refuses a tag whose release is already **published** (a published release is never changed).
+2. Checks out the tag and runs `./gradlew shadowJar`: the jars carry the version of the build,
+   `-SNAPSHOT` included; the tag is not compared with it. **No tests:** `build.yml` tests every
+   push and pull request (owner's decision).
+3. Requires exactly one `navauth-velocity-*.jar` and one `navauth-ajqueue-integration-*.jar` (`modrinth.yml` downloads `navauth-velocity-*.jar` and
+   needs exactly one), writes `SHA256SUMS.txt`.
+4. Notes: the `## <version>` section of `CHANGELOG.md` (CRLF stripped, same `awk` as
+   `modrinth.yml`); a missing section gives an empty text and a warning, not a failure.
+5. Looks the tag up among **all** releases, drafts included (`gh api …/releases --paginate`:
+   drafts are not found by tag, and a draft created in the UI before the tag existed has no tag
+   binding): none → `gh release create --draft --verify-tag` titled `NavAuth <version>`; one
+   draft → `gh release upload --clobber`, assets this run did not produce are deleted, title and
+   text filled only when empty; more than one draft → fails and lists them.
+6. Job summary: version, commit, draft URL, checksums.
+
+Re-running the workflow for a tag replaces the draft's assets. Only `gh` and the pinned actions
+are used (no third-party release action).
 
 ## Related
 

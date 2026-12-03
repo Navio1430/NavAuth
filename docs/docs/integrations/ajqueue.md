@@ -16,7 +16,7 @@ Additionally, it can optionally cancel AjQueue's `PreQueueEvent` for players who
 
 ## Download
 
-The integration plugin jar is available on the [GitHub releases page](https://github.com/Navio1430/NavAuth).
+The integration plugin jar is attached to every NavAuth release on the [GitHub releases page](https://github.com/Navio1430/NavAuth/releases).
 
 ## Installation
 

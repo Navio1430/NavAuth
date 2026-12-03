@@ -16,6 +16,11 @@
   of at most 15), percent-encoded so spaces and other characters read correctly in every app
 ```
 
+**Releases**
+```diff
++ Every GitHub release has SHA256SUMS.txt to check the downloaded jars
+```
+
 ### Config
 **General** config:
 ```diff
