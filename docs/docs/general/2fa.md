@@ -25,7 +25,7 @@ Even if you have password enabled, you can still use 2FA.
 ## Enabling 2FA
 
 Every registered player can enable 2FA using the [/setup2fa](/general/commands.html#setup2fa) command.
-A player with a password confirms it first (`/setup2fa <current_password>`); a premium player
+A player with a password confirms it first (`/setup2fa <current_password>`). A premium player
 without a password just runs `/setup2fa`.
 
 1. A map with a QR code appears in your hand, together with a warning title.
@@ -35,7 +35,7 @@ without a password just runs `/setup2fa`.
 
 ![success.png](/2fa/success.png)
 
-You have 5 minutes to finish the setup; after that, run `/setup2fa` again.
+You have 5 minutes to finish the setup. After that, run `/setup2fa` again.
 
 The secret is **never sent in chat**: Minecraft saves chat to your log files, so a secret in chat
 could be read from them later. It is only in the QR code on the map, and nothing is written to your
@@ -54,7 +54,7 @@ logs.
 
 The QR map needs the [PacketEvents](https://modrinth.com/plugin/packetevents) plugin on the
 **Velocity proxy** (any 2.x release for Velocity). Without it NavAuth starts normally and logs a
-warning; `/setup2fa` then tells players that the 2FA setup is not available yet. Players who
+warning, and `/setup2fa` tells players that the 2FA setup is not available yet. Players who
 already have 2FA keep logging in with their codes either way.
 
 What the authenticator app shows comes from `general.yml`:
@@ -63,18 +63,17 @@ What the authenticator app shows comes from `general.yml`:
 twoFactorAuthConfig:
   # Name of the server in the app (at most 64 characters)
   issuer: NAVAUTH
-  # Name of the account in the app; %USERNAME% is the player's name (at most 64 characters)
+  # Name of the account in the app. %USERNAME% is the player's name (at most 64 characters)
   accountName: '%USERNAME%'
 ```
 
-Longer values are cut. Letters, digits and `- . _ ~` keep the QR code smallest; every other
-character (a space, too) takes three characters in the code, so a long name with many of them makes
-the squares on the map smaller. The code always uses SHA-1, 6 digits and 30 seconds, which every
+Longer values are cut. Short names made of letters and digits work best: the more spaces and
+special characters a name has, the denser the QR code gets and the harder it is to scan. The code always uses SHA-1, 6 digits and 30 seconds, which every
 authenticator app supports.
 
 The chat text and title are the `twoFactorSetupScanMap` message in `messages.yml`
-([multification](/configuration/multification)); `twoFactorSetupUnavailable` and
-`twoFactorQrMapRemoved` are the other two setup messages.
+([multification](/configuration/multification)). The other two setup messages are
+`twoFactorSetupUnavailable` and `twoFactorQrMapRemoved`.
 
 ## Disabling 2FA
 
@@ -83,5 +82,4 @@ your authenticator app.
 
 A non-premium account that has no password (only 2FA, possible after an import) cannot disable 2FA,
 because it would be left without a way to log in. An admin first sets a password with
-[/forcesetpassword](/general/commands.html#forcesetpassword); `/forcesetpassword` also repairs a
-non-premium account that has no credentials at all.
+[/forcesetpassword](/general/commands.html#forcesetpassword).

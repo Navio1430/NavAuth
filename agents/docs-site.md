@@ -30,6 +30,9 @@ agent-facing knowledge lives in this wiki instead.
 - Keep `README.md` (repository root) feature lists in step with what the plugin does.
 - No security exploit details in user docs ([security.md](security.md)).
 - English.
+- **Write for players and admins, not developers:** plain words, short sentences, no internals
+  (encodings, packet or class names) unless an admin needs them to act. No `;` in ordinary
+  sentences: use two sentences or "and"/"but". Code and YAML examples are exempt.
 
 ## Related
 

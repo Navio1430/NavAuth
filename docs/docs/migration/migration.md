@@ -42,8 +42,8 @@ asked only for the code. Cracked (non-premium) accounts are never touched.
 LibreLogin stores passwords it imported from LogIt as `LOGIT-SHA-256`. NavAuth versions before
 0.4.0 converted them wrongly, so these players could not log in with their password after the
 migration. Current versions import them correctly, and accounts imported with an earlier version
-log in with their password again; nothing needs to be done.
+log in with their password again. Nothing needs to be done.
 
 Earlier versions also skipped SHA-256, SHA-512 and LogIt passwords stored without a salt, and could
 not read a LibreLogin table from before 2FA (without the `secret` column). Running the migration
-again imports those players; accounts already in NavAuth are not changed.
+again imports those players. Accounts already in NavAuth are not changed.
