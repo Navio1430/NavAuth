@@ -28,7 +28,7 @@ Every registered player can enable 2FA using the [/setup2fa](/general/commands.h
 A player with a password confirms it first (`/setup2fa <current_password>`); a premium player
 without a password just runs `/setup2fa`.
 
-1. A map with a QR code appears in your hand, with the title *"Don't show this to anyone!"*.
+1. A map with a QR code appears in your hand, together with a warning title.
    Scan it with your authenticator app (the `+` button → *Scan a QR code*).
 2. Type the 6-digit code the app shows: [/verify2fa](/general/commands.html#verify2fa) `<code>`.
 3. If the code is correct, 2FA is enabled and the map goes away.

@@ -1,6 +1,7 @@
 ## 0.5.0
 
 ### Changes
+**2FA**
 ```diff
 + The 2FA setup shows its QR code on a map in the player's hand, readable on every client version,
   in every game mode and on any server. The map exists only on the player's screen: their own item
@@ -18,15 +19,15 @@
 ### Config
 **General** config:
 ```diff
-+ twoFactorAuthConfig.accountName ('%USERNAME%': the name shown in the authenticator app)
++ twoFactorAuthConfig.accountName
 ```
 
 **Messages** config:
 ```diff
-+ twoFactorSetupScanMap (chat instructions and the "Don't show this to anyone!" title)
++ twoFactorSetupScanMap
 + twoFactorSetupUnavailable
 + twoFactorQrMapRemoved
-- twoFactorSetupInstruction (no longer read; it showed the secret in chat, you can delete it)
+- twoFactorSetupInstruction
 ```
 
 ### Upgrade notes

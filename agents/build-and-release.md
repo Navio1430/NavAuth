@@ -74,6 +74,12 @@ bundled library that is not relocated can clash with another plugin's copy.
   *Upgrade notes* (what an admin must know or do), *New contributors*. Security fixes are described
   without details: [security.md](security.md).
 - `CHANGELOG.md` uses CRLF line endings.
+- **Changes are grouped by feature:** everything about one feature (for example 2FA: the setup,
+  the QR code, its requirements) goes under one bold heading (`**2FA**`) with its own `diff` block,
+  not spread over separate bullets among unrelated changes.
+- **The *Config* section lists key names only:** `+ key` for a new key, `- key` for a removed one,
+  without defaults, descriptions or reasons. What a key does belongs in the key's comment and in
+  `docs/docs/`; what an admin must do about it belongs in *Upgrade notes*.
 
 ## Branches and release flow
 
