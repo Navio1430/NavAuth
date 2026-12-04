@@ -21,6 +21,11 @@
 + Every GitHub release has SHA256SUMS.txt to check the downloaded jars
 ```
 
+**API docs**
+```diff
++ The dependency examples show the current NavAuth version instead of an old one
+```
+
 ### Config
 **General** config:
 ```diff

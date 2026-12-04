@@ -1,6 +1,7 @@
 # NavAuth API
 
-Here we will cover how to use the NavAuth API.
+Here we will cover how to use the NavAuth API. These docs are for NavAuth `%NAVAUTH_VERSION%`, the
+version used in the examples below.
 
 ## Adding the Dependency
 
@@ -22,8 +23,7 @@ You need to update your .m2/settings.xml file. Please check [GitHub Maven regist
 <dependency>
   <groupId>pl.spcode.navauth</groupId>
   <artifactId>navauth-api</artifactId>
-  <!-- check the latest version on github -->
-  <version>0.1.0-SNAPSHOT</version> 
+  <version>%NAVAUTH_VERSION%</version>
 </dependency>
 ```
 
@@ -43,8 +43,7 @@ repositories {
 }
 
 dependencies {
-  // check the latest version on github
-  compileOnly 'pl.spcode.navauth:navauth-api:0.1.0-SNAPSHOT'
+  compileOnly 'pl.spcode.navauth:navauth-api:%NAVAUTH_VERSION%'
 }
 ```
 
@@ -61,8 +60,7 @@ repositories {
 }
 
 dependencies {
-  // check the latest version on github
-  compileOnly("pl.spcode.navauth:navauth-api:0.1.0-SNAPSHOT")
+  compileOnly("pl.spcode.navauth:navauth-api:%NAVAUTH_VERSION%")
 }
 ```
 

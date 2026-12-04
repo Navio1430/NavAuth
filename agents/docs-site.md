@@ -27,6 +27,9 @@ agent-facing knowledge lives in this wiki instead.
 - Regenerate `docs/docs/generated/` (`./gradlew :navauth-docs-gen:generate`) after changing
   commands, their descriptions or permissions, events or migration origins.
 - A new page appears in the sidebar by itself; its first heading is its title.
+- `%NAVAUTH_VERSION%` anywhere in a page, code blocks included, becomes the `version` of the root
+  `build.gradle.kts` whenever VitePress builds or serves the docs (`config.mts`). Use it instead of
+  writing a version by hand.
 - Keep `README.md` (repository root) feature lists in step with what the plugin does.
 - No security exploit details in user docs ([security.md](security.md)).
 - English.
