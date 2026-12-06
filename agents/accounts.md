@@ -61,7 +61,7 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | Path | `uuid` | `mojangUuid` | Where |
 | --- | --- | --- | --- |
 | New premium player | Mojang UUID authenticated by the session server | same | `LoginListeners.createAndStorePremiumUser` (PostLogin, online mode only) |
-| New cracked player | Velocity's offline UUID of the name as typed, `UUID.nameUUIDFromBytes("OfflinePlayer:<name>")`: no account exists, so the connection keeps its own profile | `null` | `RegisterCommand`: `User.nonPremium(UserUuid(sender.uniqueId), …)` |
+| New cracked player | Velocity's offline UUID of the name as typed, `UUID.nameUUIDFromBytes("OfflinePlayer:<name>")`: no account exists, so the connection keeps its own profile. When an account already has that UUID (registered under this name, renamed since): a fresh random version 3 UUID no account has, given at GameProfileRequest (a new one on every join until `/register` stores it) | `null` | `RegisterCommand`: `User.nonPremium(UserUuid(sender.uniqueId), …)` |
 | Premium/cracked switch, rename | unchanged | set / cleared / unchanged | `UserService` |
 | LibreLogin import | LibreLogin `uuid` (offline, random or Mojang, depending on LibreLogin's UUID creator) | `premium_uuid` | [migrators.md](migrators.md) |
 | `NAVAUTH` database copy | unchanged | unchanged | [migrators.md](migrators.md) |

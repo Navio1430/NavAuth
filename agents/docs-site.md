@@ -13,12 +13,13 @@ agent-facing knowledge lives in this wiki instead.
 | `docs/docs/general/` | commands overview, 2FA, user lookup, database |
 | `docs/docs/configuration/` | config topics (multification) |
 | `docs/docs/migration/` | migration from other plugins, database type migration |
-| `docs/docs/developers/` | API usage |
+| `docs/docs/developers/api/` | API: adding the dependency, events, pre-auth hold (with a flow chart) |
+| `docs/docs/developers/velocity/` | Velocity events NavAuth listens to |
 | `docs/docs/integrations/` | AjQueue |
 | `docs/docs/generated/` | **generated, do not edit by hand**: `velocity-commands.md`, `events-table.md`, `migrated-plugin-types.md` |
 | `docs/docs/public/` | images (`lookup/profile.webp`, logos) |
 | `navauth-docs-gen/` | generators for `generated/` (`CommandsGenerator` reads `@Command`, `@Execute`, `@Permission`, `@Description`; class and method permissions are both listed because both are required) |
-| `docs/package.json` | VitePress and pnpm versions (`pnpm docs:dev`, `pnpm docs:build`) |
+| `docs/package.json` | VitePress, `vitepress-plugin-mermaid` + `mermaid` and pnpm versions (`pnpm docs:dev`, `pnpm docs:build`) |
 
 ## Rules
 
@@ -26,10 +27,15 @@ agent-facing knowledge lives in this wiki instead.
   same change as the code.
 - Regenerate `docs/docs/generated/` (`./gradlew :navauth-docs-gen:generate`) after changing
   commands, their descriptions or permissions, events or migration origins.
-- A new page appears in the sidebar by itself; its first heading is its title.
+- A new page appears in the sidebar by itself; its first heading is its title. `vitepress-sidebar`
+  turns hyphens in titles into spaces, so a heading with a hyphen shows without it.
 - `%NAVAUTH_VERSION%` anywhere in a page, code blocks included, becomes the `version` of the root
-  `build.gradle.kts` whenever VitePress builds or serves the docs (`config.mts`). Use it instead of
-  writing a version by hand.
+  `build.gradle.kts` whenever VitePress builds or serves the docs (`config.mts`). Use it instead of writing a version by hand.
+- Diagrams are ` ```mermaid ` code blocks (`withMermaid` in `config.mts`), not images: they follow
+  the light and dark theme and stay editable as text. Keep `'mermaid'` in
+  `vite.optimizeDeps.include`: pnpm does not hoist mermaid's CommonJS dependencies (`dayjs`,
+  `fastdom`), and without pre-bundling the browser fails to import them (no page renders) and
+  `docs:build` fails to resolve `vue/server-renderer`.
 - Keep `README.md` (repository root) feature lists in step with what the plugin does.
 - No security exploit details in user docs ([security.md](security.md)).
 - English.

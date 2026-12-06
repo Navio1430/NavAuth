@@ -92,6 +92,20 @@ open class MessagesConfig : OkaeriConfig() {
   var registerTimeExceededError =
     TextComponent("<red>You've exceeded register time, please try again</red>")
 
+  var preAuthHoldTimeoutError =
+    TextComponent("<red>The verification took too long, please try again</red>")
+
+  @Comment("Shown when another plugin's check before login failed with an error.")
+  var preAuthHoldFailedError =
+    TextComponent("<red>The verification failed, please try again later</red>")
+
+  @Comment(
+    "Shown when a player who is not logged in can't reach the limbo server and Velocity tries",
+    "another server instead.",
+  )
+  var limboUnreachableError =
+    TextComponent("<red>Can't connect you to the login server, please try again later</red>")
+
   var loginTooManyAttemptsError =
     TextComponent("<red>Too many login attempts. Please try again later.")
 

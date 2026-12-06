@@ -122,21 +122,22 @@ without a restart:
 - `general.yml`, `commands.yml`, `migration.yml`: never reloaded. Values are also copied at
   construction: `UsernameValidator` compiles `usernamePattern` once, `CommandsListeners` computes its
   whitelist once, LiteCommands applies names and aliases at registration, login/register sessions
-  read their durations when they are created, and `/migration start` uses the `MigrationConfig`
+  read their durations when they start, and `/migration start` uses the `MigrationConfig`
   loaded at startup.
 - A notice captured when a session starts keeps its old text for that session
-  (`VelocityLoginAuthSession` picks the login instruction in `init`).
+  (`VelocityLoginAuthSession` picks the login instruction in `start()`).
 
 ## Notable keys
 
 | Key | Behaviour |
 | --- | --- |
 | `initialServers` (`[paper]`) | Least-connected of the names registered in Velocity; unknown names are skipped silently. None found: NavAuth does not set a server for an auto-logged-in player (Velocity decides) and a player who just logged in or registered stays on the limbo (warning logged). Plugins can override it ([api-and-events.md](api-and-events.md)). |
-| `limboServers` (`[limbo]`) | None found: the unauthenticated player is disconnected. |
+| `limboServers` (`[limbo]`) | None found: the unauthenticated player is disconnected. Found but not reachable (Velocity tries the next server of its list): disconnected with `limboUnreachableError`, unless that next server is a limbo too. |
 | `maxLoginAttempts` (3) | Per login session; then the `loginTooManyAttemptsError` kick. |
 | `maxLoginDuration` (20s), `maxRegistrationDuration` (30s) | Kick with `loginTimeExceededError` / `registerTimeExceededError`. |
 | `intervalBetweenLoginMultification`, `intervalBetweenRegisterMultification` (3s) | Repeat interval of the instruction notice; the first one is sent after 1 s. |
 | `premiumAuthMultificationDelay` (1s) | Delay before `premiumAuthSuccess`. |
+| `maxPreAuthHold` (60s) | Only used when another plugin holds a session through the API: a player still held after this time is kicked with `preAuthHoldTimeoutError` (there is no option to let them continue). A plugin's check that fails kicks with `preAuthHoldFailedError`. `cantUseThisCommandNowError` answers `/login`, `/2fa`, `/register` while held ([login-flow.md](login-flow.md#pre-auth-hold)). |
 | `usernamesConfig.usernamePattern` | Invalid regex: warning and fallback `^[a-zA-Z0-9_]{3,16}$`. It also decides whether a command argument is a username or a UUID ([commands-and-permissions.md](commands-and-permissions.md)). |
 | `passwordsConfig.*` | Rules for passwords a player or admin chooses (`PasswordValidator` in `/register`, `/changepassword`, `/forcesetpassword`, `/forcecracked <name> <password>`; whitespace is always rejected; with `BCRYPT` at most 72 bytes). `hashingAlgorithm` affects new hashes only ([accounts.md](accounts.md)). The `registerPasswordInvalidError` text is not generated from these rules: its default describes the default rules (5 characters, a lowercase letter, a digit, no spaces), so an admin who changes the rules changes the text too. |
 | `twoFactorAuthConfig.issuer`, `twoFactorAuthConfig.accountName` | Written into the 2FA QR code; each cut to 64 characters (a longer issuer logs a warning at startup). `accountName` takes `%USERNAME%`. |

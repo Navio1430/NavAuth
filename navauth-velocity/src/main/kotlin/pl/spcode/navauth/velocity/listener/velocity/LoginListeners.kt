@@ -28,6 +28,7 @@ import com.velocitypowered.api.event.connection.PreLoginEvent
 import com.velocitypowered.api.event.player.GameProfileRequestEvent
 import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.util.GameProfile
+import java.security.SecureRandom
 import java.util.UUID
 import net.kyori.adventure.text.Component
 import org.slf4j.Logger
@@ -50,6 +51,7 @@ import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.velocity.application.auth.InvalidSessionCacheService
+import pl.spcode.navauth.velocity.application.auth.session.PreAuthHoldService
 import pl.spcode.navauth.velocity.application.auth.session.VelocityAuthSessionFactory
 import pl.spcode.navauth.velocity.extension.PlayerDisconnectExtension.Companion.disconnectIfActive
 import pl.spcode.navauth.velocity.infra.auth.VelocityUniqueSessionId
@@ -63,11 +65,14 @@ constructor(
   val usernameResolutionService: UsernameResolutionService,
   val invalidSessionCacheService: InvalidSessionCacheService,
   val authSessionFactory: VelocityAuthSessionFactory,
+  val preAuthHoldService: PreAuthHoldService,
   val messagesConfig: MessagesConfig,
   val generalConfig: GeneralConfig,
 ) {
 
   val logger: Logger = LoggerFactory.getLogger(LoginListeners::class.java)
+
+  private val secureRandom = SecureRandom()
 
   @Subscribe(order = PostOrder.LAST)
   fun onPreLogin(event: PreLoginEvent) {
@@ -276,7 +281,20 @@ constructor(
       profile = GameProfile(user.uuid.value, user.username.value, event.originalProfile.properties)
     } else {
       val owner = userService.findUserByUuid(UserUuid(event.originalProfile.id))
-      if (owner != null) {
+      if (owner != null && session.requestedEncryptionType == EncryptionType.NONE) {
+        // A new cracked player whose name's offline UUID belongs to another account (registered
+        // under this name, renamed since). An account's UUID is never given to another player: this
+        // player gets a fresh UUID, the one /register stores for the new account.
+        val freshUuid = unusedOfflineStyleUuid()
+        logger.info(
+          "Offline UUID {} of new player {} belongs to user {}; using the new UUID {}",
+          event.originalProfile.id,
+          event.username,
+          owner.username.value,
+          freshUuid,
+        )
+        profile = GameProfile(freshUuid, event.username, event.originalProfile.properties)
+      } else if (owner != null) {
         // an account's UUID is never given to another player: LoginEvent denies the connection
         logger.warn(
           "Denied login of {}: its UUID {} already belongs to user {}",
@@ -355,6 +373,7 @@ constructor(
         if (user.credentialsRequired) {
           val session = authSessionFactory.createLoginAuthSession(player, uniqueSessionId, user)
           session.state = AuthSessionState.WAITING_FOR_ALLOCATION
+          preAuthHoldService.startOrHold(player, session)
           return
         }
       }
@@ -365,7 +384,9 @@ constructor(
       if (existingUser == null) {
         createAndStorePremiumUser(player)
       }
-      session.authenticate()
+      // Mojang verified the player: logged in now, or on the limbo once other plugins released
+      // their pre-auth holds (authenticated and UserAuthenticatedEvent only then)
+      preAuthHoldService.startOrHold(player, session)
       return
     } else if (handshakeSession.requestedEncryptionType == EncryptionType.NONE) {
       val session =
@@ -376,6 +397,7 @@ constructor(
         }
 
       session.state = AuthSessionState.WAITING_FOR_ALLOCATION
+      preAuthHoldService.startOrHold(player, session)
       return
     }
 
@@ -386,6 +408,20 @@ constructor(
       handshakeSession.toString(),
     )
     player.disconnectIfActive(Component.text("NavAuth: Bad auth state", TextColors.RED))
+  }
+
+  /**
+   * A random UUID no account has, in the form of an offline UUID (version 3, name-based), so
+   * backend plugins treat the player as an offline one, as they do with Velocity's offline UUIDs.
+   * Fails closed after a few attempts.
+   */
+  private fun unusedOfflineStyleUuid(): UUID {
+    repeat(5) {
+      val bytes = ByteArray(16).also { secureRandom.nextBytes(it) }
+      val candidate = UUID.nameUUIDFromBytes(bytes)
+      if (userService.findUserByUuid(UserUuid(candidate)) == null) return candidate
+    }
+    throw IllegalStateException("no unused UUID found")
   }
 
   // todo move this out of here

@@ -10,9 +10,10 @@ security fixes are handled.
   Mojang's session server authenticated during login proves who is connecting
   (`AuthHandshakeSession.verifyPremiumIdentity`); profile API answers are cached and can be stale.
   Never hand a connection a stored identity, auto-login or rename an account on anything weaker.
-- **UUIDs:** an account's UUID is never given to another player: a connection without an account
-  whose Velocity-assigned UUID belongs to an account is denied (`LoginListeners.applyGameProfile`,
-  [login-flow.md](login-flow.md)).
+- **UUIDs:** an account's UUID is never given to another player. A connection without an account
+  whose Velocity-assigned UUID belongs to an account gets a fresh UUID when it is offline (the
+  name's offline UUID was kept by a renamed account) and is denied when it is premium
+  (`LoginListeners.applyGameProfile`, [login-flow.md](login-flow.md)).
 - **Online mode:** only a connection Mojang authenticated completes an `ENFORCE_PREMIUM`
   handshake. An offline connection never gets a premium identity and never creates a premium
   account.

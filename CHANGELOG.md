@@ -24,20 +24,61 @@
 **API docs**
 ```diff
 + The dependency examples show the current NavAuth version instead of an old one
++ The developer API page is split into three pages under /developers/api/ (overview, events,
+  pre-auth hold); links to the old /developers/api page need updating
+```
+
+**Usernames**
+```diff
++ A new cracked player can take a name that a renamed cracked account used before. That account
+  kept the name's offline UUID, so the new player gets a new random UUID instead of being
+  refused. The renamed account and its data are unchanged
+```
+
+**Pre-auth hold**
+```diff
++ Other plugins (for example an antibot check on the limbo) can hold a player before NavAuth logs them
+  in. A held cracked player waits on the limbo without NavAuth's time limit and prompts, and
+  /login, /2fa and /register answer with cantUseThisCommandNowError; after the release the login or
+  registration starts with the full time limit. A held premium player, already verified by
+  Mojang, waits on the limbo and is logged in and sent on after the release. A player still held
+  after maxPreAuthHold is disconnected. Without such a plugin nothing changes
++ A plugin's check that fails with an error, or a listener that fails after holding a player,
+  disconnects the player with preAuthHoldFailedError instead of leaving them waiting
+```
+
+**Limbo**
+```diff
++ A player who is not logged in and whom a command or another plugin tries to move off the limbo
+  stays on the limbo instead of being disconnected
++ A player whose connection cannot reach the limbo is disconnected with limboUnreachableError
+  instead of a message about connecting to a different server
++ A player disconnected during login no longer causes warnings about choosing or connecting to a server
 ```
 
 ### Config
 **General** config:
 ```diff
 + twoFactorAuthConfig.accountName
++ maxPreAuthHold
 ```
 
 **Messages** config:
 ```diff
++ preAuthHoldTimeoutError
++ preAuthHoldFailedError
++ limboUnreachableError
 + twoFactorSetupScanMap
 + twoFactorSetupUnavailable
 + twoFactorQrMapRemoved
 - twoFactorSetupInstruction
+```
+
+### API
+```diff
++ PreAuthSessionEvent and AuthHold: hold a player's session before NavAuth starts it
++ PreAuthSessionEvent.holdUntil and AuthHoldResult: a hold that ends when the plugin's check
+  completes, also when the check fails
 ```
 
 ### Upgrade notes

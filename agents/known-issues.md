@@ -19,7 +19,6 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 | Where | Issue |
 | --- | --- |
 | `navauth-api/src/main/java/.../AuthSessionType.kt` | a Kotlin file in the Java API: the published artifact depends on the Kotlin standard library |
-| `docs/docs/developers/api.md` | example `register(NavAuthListeners())` is not valid Java |
 | `navauth-api-examples` | a comment says `setInitialServer(null)` disconnects the player; it does not |
 
 ## Configs and messages

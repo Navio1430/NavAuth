@@ -1,5 +1,6 @@
 import { withBase, defineConfig } from 'vitepress';
 import { withSidebar } from 'vitepress-sidebar';
+import { withMermaid } from 'vitepress-plugin-mermaid';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -27,6 +28,17 @@ const vitePressOptions = {
       md.core.ruler.before('normalize', 'navauth-version', (state) => {
         state.src = state.src.replaceAll('%NAVAUTH_VERSION%', navAuthVersion);
       });
+    },
+  },
+  mermaid: {
+    // SVG text labels: HTML labels are measured before the site font loads and get cut off
+    htmlLabels: false,
+  },
+  vite: {
+    optimizeDeps: {
+      // pnpm keeps mermaid's own dependencies (CommonJS ones such as dayjs) out of the top
+      // node_modules: pre-bundle mermaid as a whole, or the browser fails to import them
+      include: ['mermaid'],
     },
   },
   title: "NavAuth Docs",
@@ -61,4 +73,5 @@ const vitePressSidebarOptions = {
   excludeByGlobPattern: 'generated/**'
 };
 
-export default defineConfig(withSidebar(vitePressOptions, vitePressSidebarOptions));
+// withMermaid renders ```mermaid code blocks as diagrams
+export default withMermaid(defineConfig(withSidebar(vitePressOptions, vitePressSidebarOptions)));

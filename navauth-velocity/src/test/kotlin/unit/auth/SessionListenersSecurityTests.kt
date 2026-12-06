@@ -37,9 +37,11 @@ import io.mockk.mockk
 import io.mockk.verify
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.util.Optional
 import java.util.UUID
 import pl.spcode.navauth.common.application.auth.session.AuthSessionService
 import pl.spcode.navauth.common.config.GeneralConfig
+import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.domain.auth.session.AuthSession
 import pl.spcode.navauth.common.domain.auth.session.AuthSessionState
 import pl.spcode.navauth.velocity.infra.player.VelocityPlayerAdapter
@@ -65,7 +67,9 @@ class SessionListenersSecurityTests :
         authSessionService,
         mockk(relaxed = true),
         mockk(relaxed = true),
+        mockk(relaxed = true),
         GeneralConfig(),
+        MessagesConfig(),
       )
 
     test("player without an auth session cannot chat") {
@@ -83,6 +87,38 @@ class SessionListenersSecurityTests :
       connectionListeners(AuthSessionService()).onPlayerChooseInitialServer(event)
 
       event.initialServer.isPresent.shouldBeFalse()
+      verify(atLeast = 1) { player.disconnect(any()) }
+    }
+
+    test("a player already disconnected during login gets no initial server, quietly") {
+      val player = player()
+      every { player.isActive } returns false
+      val event = PlayerChooseInitialServerEvent(player, mockk<RegisteredServer>())
+
+      connectionListeners(AuthSessionService()).onPlayerChooseInitialServer(event)
+
+      event.initialServer.isPresent.shouldBeFalse()
+      verify(exactly = 0) { player.disconnect(any()) }
+    }
+
+    test("a player already disconnected during login cannot connect to a server, quietly") {
+      val player = player()
+      every { player.isActive } returns false
+      val event = ServerPreConnectEvent(player, mockk<RegisteredServer>(relaxed = true), null)
+
+      connectionListeners(AuthSessionService()).onServerPreConnect(event)
+
+      event.result.isAllowed.shouldBeFalse()
+      verify(exactly = 0) { player.disconnect(any()) }
+    }
+
+    test("a player without an auth session cannot connect to a server") {
+      val player = player()
+      val event = ServerPreConnectEvent(player, mockk<RegisteredServer>(relaxed = true), null)
+
+      connectionListeners(AuthSessionService()).onServerPreConnect(event)
+
+      event.result.isAllowed.shouldBeFalse()
       verify(atLeast = 1) { player.disconnect(any()) }
     }
 
@@ -117,7 +153,9 @@ class SessionListenersSecurityTests :
         authSessionService,
         mockk(relaxed = true),
         mockk(relaxed = true),
+        mockk(relaxed = true),
         generalConfig,
+        MessagesConfig(),
       )
     }
 
@@ -128,6 +166,30 @@ class SessionListenersSecurityTests :
       waitingForHandlerListeners("limbo").onServerPreConnect(event)
 
       event.result.isAllowed.shouldBeFalse()
+    }
+
+    test("a player on the limbo moved to another server stays on the limbo, not disconnected") {
+      val player = player()
+      val connection = mockk<com.velocitypowered.api.proxy.ServerConnection>(relaxed = true)
+      every { player.currentServer } returns Optional.of(connection)
+      val event = ServerPreConnectEvent(player, server("lobby"), server("limbo"))
+
+      waitingForHandlerListeners("limbo").onServerPreConnect(event)
+
+      event.result.isAllowed.shouldBeFalse()
+      verify(exactly = 0) { player.disconnect(any()) }
+    }
+
+    test("a player whose first connection did not reach the limbo is disconnected") {
+      // Velocity tries the next server of its list when the limbo cannot be reached
+      val player = player()
+      every { player.currentServer } returns Optional.empty()
+      val event = ServerPreConnectEvent(player, server("lobby"), null)
+
+      waitingForHandlerListeners("limbo").onServerPreConnect(event)
+
+      event.result.isAllowed.shouldBeFalse()
+      verify(exactly = 1) { player.disconnect(any()) }
     }
 
     test("a connection redirected by another plugin to another limbo server is allowed") {

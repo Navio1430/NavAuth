@@ -1,7 +1,7 @@
 # API and events
 
 `navauth-api` is the Java API other Velocity plugins compile against: `NavAuthAPI` (auth state and
-the event bus), `AuthUser`, `AuthPlayer` and six events. NavAuth implements it with its own small
+the event bus), `AuthUser`, `AuthPlayer` and seven events. NavAuth implements it with its own small
 reflection event bus (not Velocity's) and posts the events from services and listeners in
 `navauth-common` and `navauth-velocity`. It is a contract with third-party plugins and with the
 AjQueue integration, which ships as a separate plugin in `integration/ajqueue`.
@@ -38,6 +38,12 @@ Paths: `common/â€¦` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/â
 - `AuthPlayer`: `getIdentifier()`, the connected player's UUID. Implemented by `PlayerAdapter`
   (`common/domain/player/PlayerAdapter.kt`) and `VelocityPlayerAdapter`.
 - `AuthSessionType`: `LOGIN`, `REGISTER`, `PREMIUM`.
+- `event/velocity/AuthHold` (interface): `getReason()`, `isActive()`, `release()`,
+  `deny(Component)`; returned by `PreAuthSessionEvent.hold(String)` and `holdUntil(String,
+  CompletionStage<AuthHoldResult>)`. Implemented by `PreAuthSessionEventInternal.AuthHoldInternal`
+  over `PreAuthHolds.Hold`.
+- `event/velocity/AuthHoldResult` (final class): `release()`, `deny(Component)`,
+  `getDenyReason(): Optional<Component>`; the result of a `holdUntil` check.
 - `NavAuthEventBus`: `register(NavAuthEventListener)`, `unregister(NavAuthEventListener)`. Listener
   methods carry `pl.spcode.navauth.api.event.Subscribe` (`int priority()`, default
   `EventPriority.NORMAL` = 20; `LOWEST` 0, `LOW` 10, `HIGH` 30, `HIGHEST` 40, all `public`; higher
@@ -47,10 +53,11 @@ Paths: `common/â€¦` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/â
 
 | Event | Payload | Posted by | When |
 | --- | --- | --- | --- |
-| `user/UserAuthenticatedEvent` (abstract; NavAuth posts `UserAuthenticatedEventInternal`) | `getPlayer(): AuthPlayer`, `getSessionType()` | `AuthSession.authenticate()` (`common/domain/auth/session/AuthSession.kt`) | The session becomes authenticated while the player is online, before `onAuthenticated()` (success notice, transfer to the initial server). `PREMIUM`: `LoginListeners.createAuthSession` inside Velocity's `PostLoginEvent`. `LOGIN`: `LoginAuthSession.enqueueAuthTask` when the check succeeds (on the encryption queue thread after a password check, on the command's thread for a 2FA-only login). `REGISTER`: `RegisterCommand` after the hashed account is stored (encryption queue thread). |
+| `user/UserAuthenticatedEvent` (abstract; NavAuth posts `UserAuthenticatedEventInternal`) | `getPlayer(): AuthPlayer`, `getSessionType()` | `AuthSession.authenticate()` (`common/domain/auth/session/AuthSession.kt`) | The session becomes authenticated while the player is online, before `onAuthenticated()` (success notice, transfer to the initial server). `PREMIUM`: `VelocityAutoLoginAuthSession.start()`, from `PreAuthHoldService.startOrHold` inside Velocity's `PostLoginEvent`, or on a scheduler thread on the limbo after a pre-auth hold ended. `LOGIN`: `LoginAuthSession.enqueueAuthTask` when the check succeeds (on the encryption queue thread after a password check, on the command's thread for a 2FA-only login). `REGISTER`: `RegisterCommand` after the hashed account is stored (encryption queue thread). |
 | `user/UserPremiumMigrationEvent` | `getUser()` (after the change) | `UserService.migrateToPremium` (`common/application/user/`) | `/premium`, `/forcepremium` |
 | `user/UserNonPremiumMigrationEvent` | `getUser()` | `UserService.migrateToNonPremium` | `/forcecracked` |
 | `user/UserUsernameMigrationEvent` | `getUser()` (new name), `getOldUsername()` | `UserService.migrateUsername` | Username resolution in PreLogin (`UsernameResolutionService`): a stored premium player joins after renaming on Mojang, or the letter case of the name changed. `/migrateuser` (`UserService.migrateData`) does not post it. |
+| `velocity/PreAuthSessionEvent` (abstract; NavAuth posts `PreAuthSessionEventInternal`) | `getPlayer(): Player`, `getSessionType()`, `hold(String): AuthHold`, `holdUntil(String, CompletionStage<AuthHoldResult>): AuthHold` | `PreAuthHoldService.startOrHold` (`velocity/application/auth/session/`) | Inside NavAuth's `PostLoginEvent` listener (same thread), after the auth session is created and registered, before it starts. `hold` works only while the event is posted ([login-flow.md](login-flow.md#pre-auth-hold)). |
 | `velocity/AuthenticatedInitialServerEvent` | `getPlayer(): Player`, `getInitialServer()`, `setInitialServer(@Nullable RegisteredServer)` | `VelocityServerSelectionService.getInitialServer` | From `ConnectionListeners.setInitialServerAuthenticated` (Velocity's `PlayerChooseInitialServerEvent` of an auto-logged-in player) and `VelocityServerConnectService.sendPlayerToInitialServer` (after `/login` or `/register`). `null`: in the first case NavAuth leaves the choice to Velocity, in the second the player stays on the limbo and a warning is logged. |
 | `velocity/UnauthenticatedInitialLimboEvent` | `getPlayer(): Player`, `getInitialLimbo()`, `setInitialLimbo(@Nullable RegisteredServer)` | `VelocityServerSelectionService.getLimboServer` | From `ConnectionListeners.setInitialLimboUnauthenticated` (`PlayerChooseInitialServerEvent`). `null` disconnects the player. |
 
@@ -72,7 +79,9 @@ The server NavAuth pre-selects is the least-connected of `initialServers` / `lim
   listeners may register or unregister meanwhile. It walks the event's class and its
   superclasses (not interfaces): a subscriber to `UserAuthenticatedEvent` receives
   `UserAuthenticatedEventInternal`; a subscriber to `NavAuthEvent` receives nothing. An exception
-  in a listener is logged (`MethodInvocation` catches `Throwable`) and the next listener runs.
+  in a listener is logged by `post` (it catches `Throwable`, with the listener's class) and the
+  next listener runs. An event implementing `ListenerScopedEvent` (common `infra`) is told before
+  each listener and when it threw (`PreAuthSessionEventInternal` denies that listener's holds).
 - The API interface has no `post`; NavAuth code posts with `(eventBus as
   NavAuthEventBusInternal).post(...)`.
 
@@ -111,7 +120,7 @@ against `project(":navauth-api")` and is not shaded or released. Its comment say
 
 - NavAuth's API events have no generator: they are described by the `navauth-api` Javadoc
   (`./gradlew navauth-api:javadoc` â†’ `docs/dist/javadoc`, built and deployed by
-  `.github/workflows/deploy-docs.yml`) and by `docs/docs/developers/api.md`.
+  `.github/workflows/deploy-docs.yml`) and by `docs/docs/developers/api/` (`adding-the-api.md`, `events.md`, `pre-auth-hold.md`).
 - `EventsGenerator` in `navauth-docs-gen` writes `docs/docs/generated/events-table.md`: the
   **Velocity** events NavAuth itself listens to, with their order, read from the Velocity
   `@Subscribe` methods of `VelocityListenersRegistry.listenersClasses`. It is included by
@@ -148,6 +157,7 @@ declare `@Dependency(id = "navauth")`.
   are ignored, and Velocity's `@Subscribe` on a NavAuth listener registers nothing. Registering the
   same listener twice delivers every event twice.
 - Listeners run inside NavAuth's flow on NavAuth's threads: the premium `UserAuthenticatedEvent`
+  inside `PostLoginEvent` (on a scheduler thread after a pre-auth hold), `PreAuthSessionEvent`
   inside `PostLoginEvent`, the server-selection events inside `PlayerChooseInitialServerEvent`. A
   slow listener delays the login; its exceptions are only logged.
 - `AuthSessionType.kt` is Kotlin inside `src/main/java`; with the `kotlin("jvm")` plugin applied,

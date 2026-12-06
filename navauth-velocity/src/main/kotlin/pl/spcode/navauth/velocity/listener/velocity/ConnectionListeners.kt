@@ -22,6 +22,7 @@ import com.google.inject.Inject
 import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.player.PlayerChooseInitialServerEvent
+import com.velocitypowered.api.event.player.ServerPostConnectEvent
 import com.velocitypowered.api.event.player.ServerPreConnectEvent
 import com.velocitypowered.api.proxy.Player
 import net.kyori.adventure.text.Component
@@ -31,8 +32,10 @@ import pl.spcode.navauth.common.application.auth.session.AuthSessionService
 import pl.spcode.navauth.common.application.credentials.queue.EncryptionQueueService
 import pl.spcode.navauth.common.component.TextColors
 import pl.spcode.navauth.common.config.GeneralConfig
+import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.domain.auth.session.AuthSession
 import pl.spcode.navauth.common.domain.auth.session.AuthSessionState
+import pl.spcode.navauth.velocity.application.auth.session.PreAuthHoldService
 import pl.spcode.navauth.velocity.application.server.VelocityServerSelectionService
 import pl.spcode.navauth.velocity.extension.PlayerDisconnectExtension.Companion.disconnectIfActive
 import pl.spcode.navauth.velocity.infra.auth.VelocityUniqueSessionId
@@ -44,7 +47,9 @@ constructor(
   val authSessionService: AuthSessionService<VelocityPlayerAdapter>,
   val encryptionQueueService: EncryptionQueueService,
   val serverSelectionService: VelocityServerSelectionService,
+  val preAuthHoldService: PreAuthHoldService,
   val generalConfig: GeneralConfig,
+  val messagesConfig: MessagesConfig,
 ) {
 
   val logger: Logger = LoggerFactory.getLogger(ConnectionListeners::class.java)
@@ -53,6 +58,19 @@ constructor(
   fun onDisconnect(event: DisconnectEvent) {
     authSessionService.closeSession(VelocityUniqueSessionId(event.player))
     encryptionQueueService.dequeueTask(event.player.uniqueId)
+  }
+
+  /** A held session whose holds were released before the player reached the limbo starts now. */
+  @Subscribe
+  fun onServerPostConnect(event: ServerPostConnectEvent) {
+    val player = event.player
+    disconnectOnUnexpectedError(player, {}) {
+      val authSession =
+        authSessionService.findSession(VelocityUniqueSessionId(player))
+          ?: return@disconnectOnUnexpectedError
+      val server = player.currentServer.orElse(null) ?: return@disconnectOnUnexpectedError
+      preAuthHoldService.onServerConnected(authSession, server.serverInfo.name)
+    }
   }
 
   /** Priority is Short.MIN_VALUE to always have the final say */
@@ -69,6 +87,13 @@ constructor(
     ) {
       val uniqueSessionId = VelocityUniqueSessionId(player)
       val authSession = authSessionService.findSession(uniqueSessionId)
+
+      if (authSession == null && !player.isActive) {
+        // already disconnected during login (e.g. a pre-auth hold denied): Velocity still connects
+        logger.debug("OnServerConnect: {} already disconnected, connection denied", player.username)
+        event.result = ServerPreConnectEvent.ServerResult.denied()
+        return@disconnectOnUnexpectedError
+      }
 
       if (authSession == null) {
         logger.warn(
@@ -102,13 +127,23 @@ constructor(
         // Velocity connects to the result's server, which an earlier listener may have changed
         val targetServer = event.result.server.orElse(event.originalServer)
         if (!generalConfig.limboServers.contains(targetServer.serverInfo.name)) {
-          player.disconnectIfActive(
-            Component.text(
-              "NavAuth: Tried to connect into different server than limbo, while waiting for limbo handler.",
-              TextColors.RED,
-            )
-          )
           event.result = ServerPreConnectEvent.ServerResult.denied()
+          if (player.currentServer.isPresent) {
+            // already on the limbo: a command or plugin tried to move the player; stay there
+            logger.info(
+              "Refused to move {} (not logged in) to {}, the player stays on the limbo",
+              player.username,
+              targetServer.serverInfo.name,
+            )
+          } else {
+            // the first connection did not reach the limbo: Velocity tries another server instead
+            logger.warn(
+              "{} (not logged in) could not reach a limbo server, Velocity tried {}, disconnecting the player",
+              player.username,
+              targetServer.serverInfo.name,
+            )
+            player.disconnectIfActive(messagesConfig.limboUnreachableError.toComponent())
+          }
           return@disconnectOnUnexpectedError
         }
       }
@@ -122,6 +157,16 @@ constructor(
     disconnectOnUnexpectedError(player, { event.setInitialServer(null) }) {
       val uniqueSessionId = VelocityUniqueSessionId(event.player)
       val authSession = authSessionService.findSession(uniqueSessionId)
+
+      if (authSession == null && !player.isActive) {
+        // already disconnected during login (e.g. a pre-auth hold denied): Velocity still asks
+        logger.debug(
+          "PlayerChooseInitialServer: {} already disconnected, no initial server",
+          player.username,
+        )
+        event.setInitialServer(null)
+        return@disconnectOnUnexpectedError
+      }
 
       if (authSession == null) {
         logger.warn(

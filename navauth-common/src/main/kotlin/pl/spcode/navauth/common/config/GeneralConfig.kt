@@ -62,6 +62,13 @@ open class GeneralConfig : OkaeriConfig() {
   @Comment("Delay before sending multification on a successful premium authentication.")
   var premiumAuthMultificationDelay: Duration = Duration.ofSeconds(1)
 
+  @Comment(
+    "Longest time other plugins (e.g. an antibot check on the limbo) may hold a player",
+    "through NavAuth's API before the login or registration starts, or before a premium",
+    "player is marked as logged in. A player still held after this time is disconnected.",
+  )
+  var maxPreAuthHold: Duration = Duration.ofSeconds(60)
+
   @Comment("Usernames config") var usernamesConfig: UsernamesConfig = UsernamesConfig()
 
   @Comment("Two-factor (2FA) TOTP authentication config")

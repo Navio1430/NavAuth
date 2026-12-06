@@ -1,7 +1,8 @@
-# NavAuth API
+# Adding the API
 
-Here we will cover how to use the NavAuth API. These docs are for NavAuth `%NAVAUTH_VERSION%`, the
-version used in the examples below.
+How to add the NavAuth API to your Velocity plugin. These docs are for NavAuth
+`%NAVAUTH_VERSION%`, the version used in the examples below. Next: [Events](./events.md) and
+[Holding players before login](./pre-auth-hold.md).
 
 ## Adding the Dependency
 
@@ -78,33 +79,3 @@ public class Main implements NavAuthEventListener {
   // ...
 }
 ```
-
-## Registering Event Listeners
-
-Access the event bus via `NavAuthAPI.getInstance().getEventBus()` and register listener instances.
-
-```java
-public void registerListeners() {
-  // get the NavAuth API instance
-  var api = NavAuthAPI.getInstance();
-  // access the event bus and register your listener
-  api.getEventBus().register(NavAuthListeners());
-}
-```
-
-```java
-// make sure your class implements NavAuthEventListener
-public class UserAuthenticatedListener implements NavAuthEventListener {
-
-  // remember to use the pl.spcode.navauth.api.event.Subscribe annotation
-  @Subscribe
-  public void onUserAuthenticatedEvent(UserAuthenticatedEvent event) {
-    // ...
-  }
-}
-```
-
-## Check available events in the API javadoc
-
-If you want to check what events are available in the API,
-visit the [Javadoc](https://navio1430.github.io/NavAuth/javadoc/) for the `navauth-api` module.

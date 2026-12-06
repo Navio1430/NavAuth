@@ -52,7 +52,8 @@ committed files.
 - `./gradlew build` (everything), `./gradlew formatAll` before every commit.
 - `./gradlew :navauth-common:test` runs on H2, SQLite, MySQL, MariaDB and PostgreSQL (Docker classes
   skip without Docker); `./gradlew :navauth-velocity:test` covers the listeners.
-- A change in behaviour adds its rows and tests to [`TESTING.md`](TESTING.md). A new migration gets
+- A change in behaviour adds its rows and tests to [`TESTING.md`](TESTING.md). It lists scenarios
+  and how they are checked, never dates or results of a particular playtest. A new migration gets
   an upgrade test from the previous schema with data. A change to dependencies, shading or startup
   order is proven by starting the shaded jar on a real Velocity.
 - `./gradlew :navauth-velocity:shadowJar` → `target/`; `./gradlew :navauth-docs-gen:generate` after

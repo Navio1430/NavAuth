@@ -7,6 +7,7 @@
 | PlayerChatEvent                | FIRST                  |
 | DisconnectEvent                | NORMAL                 |
 | PlayerChooseInitialServerEvent | LAST (priority -32768) |
+| ServerPostConnectEvent         | NORMAL                 |
 | ServerPreConnectEvent          | LAST (priority -32768) |
 | GameProfileRequestEvent        | NORMAL                 |
 | LoginEvent                     | LAST (priority -32768) |

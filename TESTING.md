@@ -2,7 +2,8 @@
 
 Every edge case NavAuth must handle, where its test lives and how to run it. A change that adds a
 case adds a row here and a test; a case without an automated test says how it is checked by hand
-or what is missing.
+or what is missing. This file holds the scenarios and how they are checked, not a log of runs: no
+dates, versions or results of a particular playtest (🖐 only says a case is checked by hand).
 
 ## Running the tests
 
@@ -83,13 +84,16 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | L33 | … with a new premium name | refused; no account stored (never one with the offline UUID as Mojang UUID) | ✅ LoginScenarioTests, AuthHandshakeSessionTests, LoginListenersSecurityTests |
 | L34 | No handshake session at GameProfileRequest or LoginEvent | no exception; denied at `LoginEvent` ("Auth session expired") | ✅ LoginListenersSecurityTests |
 | L35 | Unexpected error at GameProfileRequest, LoginEvent or PostLogin | handshake session dropped, connection denied, player disconnected | ✅ LoginListenersSecurityTests |
-| L36 | Player without an auth session | cannot chat; gets no initial server | ✅ SessionListenersSecurityTests |
+| L36 | Player without an auth session; one already disconnected during login (e.g. a denied hold) | cannot chat; gets no initial server and cannot connect to any server; the disconnected one without a warning or a second kick | ✅ SessionListenersSecurityTests; 🖐 proxy playtest |
 | L37 | Unexpected error at PlayerChooseInitialServer or ServerPreConnect | no initial server, connection denied, player disconnected | ✅ SessionListenersSecurityTests |
 | L38 | Another plugin's `LoginEvent` listener would allow a connection NavAuth denied | NavAuth's `LoginEvent` listener runs last (`priority = Short.MIN_VALUE`) and only ever denies; a connection another plugin denied stays denied | ✅ LoginListenersSecurityTests (annotation and behaviour); 🖐 V08 |
 | L39 | Auth commands renamed, re-aliased or disabled in `commands.yml` | a player who is not logged in can run `login`, `register` and `2fa` only under their configured names and aliases (any letter case), not under replaced ones nor when disabled; the command list shows only those | ✅ CommandsListenersTests; 🖐 V08 |
 | L40 | A profile API answers with an error status or an unexpected body | the lookup fails (`ProfileApiFetchException`), never "not found"; Mojang's own "not found" decides even when another API fails | ✅ MojangProfileServiceImplTest, MineToolsProfileServiceTest, CompositeProfileServiceTest |
-| L41 | A cracked player registers a premium player's new name before the owner joins with it, while NavAuth still caches "not found" for the name | the cracked account keeps the name; the owner gets its password login (as L10) and cannot reach their own account until an admin acts | 🖐 proxy playtest 2026-12-01; ❌ no automatic resolution |
-| L42 | Three premium players rotate their names on Mojang | all three refused until one is resolved (as L19) | 🖐 proxy playtest 2026-12-01; ❌ automatic resolution |
+| L41 | A cracked player registers a premium player's new name before the owner joins with it, while NavAuth still caches "not found" for the name | the cracked account keeps the name; the owner gets its password login (as L10) and cannot reach their own account until an admin acts | 🖐 proxy playtest; ❌ no automatic resolution |
+| L42 | Three premium players rotate their names on Mojang | all three refused until one is resolved (as L19) | 🖐 proxy playtest; ❌ automatic resolution |
+| L43 | Cracked account registered as PlayerA, renamed to PlayerB (keeps PlayerA's offline UUID); a new cracked player joins as PlayerA | gets a fresh version 3 UUID no account has, never PlayerB's; registers and logs in with it; PlayerB's account, password and 2FA unchanged; `PreAuthSessionEvent` carries the fresh UUID | ✅ LoginListenersSecurityTests, LoginScenarioTests |
+| L44 | A new premium player whose Mojang UUID is an account's UUID (premium account forced cracked, renamed) | refused with `usernameUnavailableKickMessage`; until then a throwaway UUID; no auth session, no `PreAuthSessionEvent` | ✅ LoginListenersSecurityTests, LoginScenarioTests |
+| L45 | A player who is not logged in: on the limbo, a command or plugin moves them to another server; with no server yet, Velocity tries another server because the limbo cannot be reached | on the limbo: the move is refused and the player stays, not disconnected; no server yet: refused and disconnected with `limboUnreachableError` | ✅ SessionListenersSecurityTests; 🖐 proxy playtest |
 
 ### S — Account switches and account commands
 
@@ -158,7 +162,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | D22 | A fresh H2 database is used by 0.3.0 after a rollback, then by 0.4.0 again | V001 created OrmLite's upper-case tables, so 0.3.0 creates no second set (only its session log) and reads the accounts made on 0.4.0; 0.4.0 opens the file again | ✅ H2OrmLiteUpgradeTests (H2 only) |
 | D23 | MySQL 8.4 with `ssl: false`, first login of the user after a server start (no cached login) | connects: the URL allows public key retrieval without TLS; with TLS it requires TLS | ✅ JdbcUrlTests, MySqlWithoutTlsTests |
 | D24 | A fresh install rolled back to 0.3.0, which creates its session log, then started on 0.4.0 again | starts; version 1; the session log is left alone | ✅ SchemaMigrationTests |
-| D25 | Many players register at the same moment on an empty table (MySQL/MariaDB lock gaps on a DELETE that finds no row) | every registration succeeds, no deadlock | ✅ UserCredentialsRepositoryTests (all five databases); 🖐 300 bots, proxy stress test 2026-12-01 |
+| D25 | Many players register at the same moment on an empty table (MySQL/MariaDB lock gaps on a DELETE that finds no row) | every registration succeeds, no deadlock | ✅ UserCredentialsRepositoryTests (all five databases); 🖐 300 bots, proxy stress test |
 
 ### C — Configs
 
@@ -175,6 +179,16 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | # | Case | Expected | Test |
 | --- | --- | --- | --- |
 | A01 | API listeners with different `@Subscribe` priorities | higher priority runs first, equal priorities in registration order; `EventPriority` constants usable from other packages | ✅ EventBusPriorityTests |
+| A02 | No plugin holds the session (no listener, a listener without a hold, a hold released during the event, a listener that throws without holding) | the session starts at once, as before | ✅ PreAuthHoldServiceTests, PreAuthHoldsTests |
+| A03 | Login or register session held | no time limit, no prompts; `/login`, `/2fa`, `/register` answer `cantUseThisCommandNowError`; starts with the full time limit once every hold is released and the player is on a limbo, whichever comes last; exactly once, also when both happen at the same moment | ✅ PreAuthHoldServiceTests, PreAuthHoldsTests; 🖐 proxy playtest |
+| A04 | Several holds, released in any order; two holds with the same reason | starts after the last release; one hold released twice does not release the other | ✅ PreAuthHoldsTests |
+| A05 | Premium player held | verified by Mojang (new account stored) but not authenticated, sent to a limbo; after the release authenticated, `UserAuthenticatedEvent`, transfer to the initial server | ✅ PreAuthHoldServiceTests; 🖐 proxy playtest |
+| A06 | A hold denies the player, during the event or later | disconnected with the plugin's reason; nothing starts; the other holds end | ✅ PreAuthHoldServiceTests, PreAuthHoldsTests; 🖐 proxy playtest |
+| A07 | A hold is never released | after `maxPreAuthHold` kicked with `preAuthHoldTimeoutError`; nothing starts | ✅ PreAuthHoldServiceTests; 🖐 proxy playtest |
+| A08 | The player leaves while held; a hold taken after the event | nothing starts, the timeout does nothing; the late hold is refused (`IllegalStateException`) | ✅ PreAuthHoldServiceTests, PreAuthHoldsTests; 🖐 proxy playtest |
+| A09 | Identity of the player in `PreAuthSessionEvent` | an existing premium owner has the stored UUID; a refused connection (identity mismatch, offline premium handshake, UUID of another account with its throwaway UUID) gets no event | ✅ LoginListenersSecurityTests |
+| A10 | `holdUntil(reason, check)`: the check releases, denies with a reason, fails, is cancelled, completes with `null`, or completed before the call; the hold was released by hand first | release starts the session (at once if already complete); deny kicks with its reason; failure, cancel and `null` kick with `preAuthHoldFailedError` (logged); a hold that already ended ignores the check | ✅ PreAuthHoldServiceTests; 🖐 proxy playtest |
+| A11 | A listener takes a hold and then throws; another listener holds too | that listener's hold denies: kicked with `preAuthHoldFailedError`, the other holds end, nothing starts | ✅ PreAuthHoldServiceTests; 🖐 proxy playtest |
 
 ### M — Migrators
 
@@ -195,7 +209,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | M13 | LibreLogin `LOGIT-SHA-256` password (one SHA-256 of password + salt, a salt that is not hex) | password verifies after import (`LIBRELOGIN_LOGIT_SHA256`) | ✅ LibreLoginImportedHashesTests, LibreLoginSourceBackendTests |
 | M14 | LibreLogin `SHA-*` or `LOGIT-*` row with a NULL salt | password verifies after import | ✅ LibreLoginImportedHashesTests, LibreLoginSourceBackendTests |
 | M15 | `LOGIT-SHA-256` account imported by an earlier version (stored as PBKDF2 `SHA256`) | logs in with its password, no re-import | ✅ LibreLoginImportedHashesTests |
-| M16 | LibreLogin's own table on SQLite, MySQL, MariaDB, PostgreSQL with every hash form (BCrypt-2A, Argon-2ID, SHA-256 with a 31-digit salt, SHA-512 of a non-ASCII password, LOGIT), cracked with 2FA only, premium with password and 2FA | every account logs in with its password, the premium one keeps only 2FA | ✅ LibreLoginSourceBackendTests; 🖐 data written by LibreLogin 0.24.0 itself (SQLite, MySQL 8.4, PostgreSQL 16) imported and logged in, proxy playtest 2026-12-01 |
+| M16 | LibreLogin's own table on SQLite, MySQL, MariaDB, PostgreSQL with every hash form (BCrypt-2A, Argon-2ID, SHA-256 with a 31-digit salt, SHA-512 of a non-ASCII password, LOGIT), cracked with 2FA only, premium with password and 2FA | every account logs in with its password, the premium one keeps only 2FA | ✅ LibreLoginSourceBackendTests; 🖐 data written by LibreLogin 0.24.0 itself (SQLite, MySQL 8.4, PostgreSQL 16) imported and logged in, proxy playtest |
 | M17 | LibreLogin table without the `secret` column (before 2FA) | imported without 2FA secrets | ✅ LibreLoginSourceBackendTests |
 | M18 | Names that differ only in letter case (PostgreSQL, SQLite sources) | the row with the lower uuid is imported, the other skipped | ✅ LibreLoginSourceBackendTests |
 | M19 | 450 rows in chunks of 200 with a damaged row in the middle; the migration run again | 449 imported, 1 skipped; the second run imports nothing | ✅ LibreLoginSourceBackendTests |
@@ -221,3 +235,5 @@ any offline-mode client; premium checks need real Mojang accounts (L27 needs two
 | V09 | Upgrade from the released 0.3.0 jar on H2, SQLite, MySQL, MariaDB and PostgreSQL: accounts 0.3.0 created (BCRYPT, ARGON2, 2FA, premium) log in on 0.4.0; configs and the session log are kept; restart, rollback to 0.3.0 and upgrade again work; a fresh 0.4.0 database has exactly 0.3.0's `navauth_users` and `navauth_credentials` (and no session log) |
 | V10 | Database type migration on a proxy (`/migration start`, `NAVAUTH`): accounts 0.3.0 created on H2, upgraded, copied to PostgreSQL, then from PostgreSQL to MySQL: every account (password, ARGON2, 2FA, premium, one made on the middle database) logs in on the target; a second run adds no duplicates |
 | V11 | 2FA QR map (PacketEvents on the proxy): appears with the title in survival, creative and spectator on 1.21.x and a pre-1.20.5 client and scans; dropping, swapping, another hotbar slot, an inventory click, a server switch and the end of the setup give the backend's real item back |
+| V12 | A plugin holds sessions through `PreAuthSessionEvent`: register, login and premium sessions held (no prompts, no time limit, `cantUseThisCommandNowError` for `/login`, `/2fa` and `/register`) start after the release; a premium player waits on the limbo unauthenticated and is auto-logged in after it; a deny and the `maxPreAuthHold` timeout kick with their reasons; two holds start after the second release; leaving while held ends the hold |
+| V13 | L43 on a proxy: PlayerA registered and renamed to PlayerB with `/migrateuser`; a new PlayerA gets a fresh UUID, registers and logs in again with it; PlayerB still logs in with PlayerA's offline UUID and old password |

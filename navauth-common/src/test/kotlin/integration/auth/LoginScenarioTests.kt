@@ -100,8 +100,16 @@ class LoginScenarioTests {
     /** Offline connection without an account: the player must register. */
     data object Register : Outcome
 
-    /** A connection without an account whose UUID already belongs to an account; refused. */
+    /**
+     * A premium connection without an account whose UUID already belongs to an account; refused.
+     */
     data object UsernameUnavailable : Outcome
+
+    /**
+     * Offline connection without an account whose offline UUID belongs to another account (a
+     * renamed one): the player registers with a fresh UUID.
+     */
+    data object RegisterWithFreshUuid : Outcome
   }
 
   /**
@@ -161,7 +169,7 @@ class LoginScenarioTests {
       EncryptionType.NONE ->
         if (sessionUser != null) Outcome.PasswordLogin(sessionUser)
         else if (userService.findUserByUuid(UserUuid(offlineUuid(connUsername))) != null)
-          Outcome.UsernameUnavailable
+          Outcome.RegisterWithFreshUuid
         else Outcome.Register
     }
   }
@@ -214,7 +222,7 @@ class LoginScenarioTests {
   // ---------------------------------------------------------------------------------------------
 
   @Test
-  fun `a new cracked player never gets the uuid of an existing account`() {
+  fun `a new cracked player never gets the uuid of an existing account but can register`() {
     val oldName = newName()
     val renamedTo = newName()
     val original = User.nonPremium(UserUuid(offlineUuid(oldName)), Username(oldName))
@@ -223,7 +231,7 @@ class LoginScenarioTests {
     val renamed = userService.migrateUsername(original, Username(renamedTo))
     val credentialsBefore = credentialsRepository.findByUser(renamed)
 
-    assertEquals(Outcome.UsernameUnavailable, join(oldName, client = null))
+    assertEquals(Outcome.RegisterWithFreshUuid, join(oldName, client = null))
 
     val otherPassword = HashedPassword(PasswordHash("other-hash"), HashingAlgorithm.BCRYPT)
     assertFailsWith<UsernameAlreadyTakenException> {
@@ -233,10 +241,16 @@ class LoginScenarioTests {
       )
     }
 
+    // registering with the fresh UUID the proxy gives the connection works
+    val newcomer =
+      User.nonPremium(UserUuid(UUID.nameUUIDFromBytes(byteArrayOf(1, 2, 3))), Username(oldName))
+    userService.createAndStoreUserWithNewCredentials(newcomer, otherPassword)
+    assertEquals(newcomer, stored(oldName))
+    assertEquals(Outcome.PasswordLogin(newcomer), join(oldName, client = null))
+
     val after = assertNotNull(userService.findUserByUuid(original.uuid))
     assertEquals(renamed, after)
     assertEquals(renamedTo, after.username.value)
-    assertNull(stored(oldName))
     val credentialsAfter = assertNotNull(credentialsRepository.findByUser(after))
     assertEquals(credentialsBefore, credentialsAfter)
     assertEquals("password-hash", credentialsAfter.hashedPassword?.passwordHash?.value)

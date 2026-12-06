@@ -37,10 +37,10 @@ class VelocityLoginAuthSession(
   val player: Player,
   userCredentials: UserCredentials,
   userCredentialsService: UserCredentialsService,
-  scheduler: NavAuthScheduler,
+  private val scheduler: NavAuthScheduler,
   private val serverConnectService: VelocityServerConnectService,
   private val multification: VelocityMultification,
-  generalConfig: GeneralConfig,
+  private val generalConfig: GeneralConfig,
   private val messagesConfig: MessagesConfig,
   eventBus: NavAuthEventBus,
 ) :
@@ -52,37 +52,46 @@ class VelocityLoginAuthSession(
     eventBus,
   ) {
 
-  val notifyMessageTask: ScheduledTask
-  @Suppress("JoinDeclarationAndAssignment") val disconnectPlayerTask: ScheduledTask
+  private val tasksLock = Any()
+  private var notifyMessageTask: ScheduledTask? = null
+  private var disconnectPlayerTask: ScheduledTask? = null
 
-  init {
-    disconnectPlayerTask =
-      scheduler
-        .buildTask(
-          Runnable {
-            player.disconnectIfActive(messagesConfig.loginTimeExceededError.toComponent())
-          }
-        )
-        .delay(generalConfig.maxLoginDuration)
-        .schedule()
+  /**
+   * Starts the time limit and the repeating prompt. Does nothing once started, closed or
+   * authenticated.
+   */
+  override fun start() {
+    synchronized(tasksLock) {
+      if (isInvalidated || isAuthenticated || disconnectPlayerTask != null) return
 
-    val notification =
-      if (userCredentials.isPasswordRequired && !userCredentials.isTwoFactorEnabled) {
-        messagesConfig.multification.loginPasswordOnlyInstruction
-      } else if (!userCredentials.isPasswordRequired && userCredentials.isTwoFactorEnabled) {
-        messagesConfig.multification.loginTwoFactorOnlyInstruction
-      } else {
-        messagesConfig.multification.loginPasswordAndTwoFactorInstruction
-      }
+      disconnectPlayerTask =
+        scheduler
+          .buildTask(
+            Runnable {
+              player.disconnectIfActive(messagesConfig.loginTimeExceededError.toComponent())
+            }
+          )
+          .delay(generalConfig.maxLoginDuration)
+          .schedule()
 
-    notifyMessageTask =
-      scheduler
-        .buildTask(
-          Runnable { multification.create().notice(notification).player(player.uniqueId).send() }
-        )
-        .delay(Duration.ofSeconds(1))
-        .repeat(generalConfig.intervalBetweenLoginMultification)
-        .schedule()
+      val notification =
+        if (userCredentials.isPasswordRequired && !userCredentials.isTwoFactorEnabled) {
+          messagesConfig.multification.loginPasswordOnlyInstruction
+        } else if (!userCredentials.isPasswordRequired && userCredentials.isTwoFactorEnabled) {
+          messagesConfig.multification.loginTwoFactorOnlyInstruction
+        } else {
+          messagesConfig.multification.loginPasswordAndTwoFactorInstruction
+        }
+
+      notifyMessageTask =
+        scheduler
+          .buildTask(
+            Runnable { multification.create().notice(notification).player(player.uniqueId).send() }
+          )
+          .delay(Duration.ofSeconds(1))
+          .repeat(generalConfig.intervalBetweenLoginMultification)
+          .schedule()
+    }
   }
 
   override fun onAuthenticated() {
@@ -104,7 +113,9 @@ class VelocityLoginAuthSession(
   }
 
   fun cancelTasks() {
-    notifyMessageTask.cancel()
-    disconnectPlayerTask.cancel()
+    synchronized(tasksLock) {
+      notifyMessageTask?.cancel()
+      disconnectPlayerTask?.cancel()
+    }
   }
 }
