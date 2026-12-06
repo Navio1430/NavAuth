@@ -93,11 +93,15 @@ open class MessagesConfig : OkaeriConfig() {
     TextComponent("<red>You've exceeded register time, please try again</red>")
 
   var preAuthHoldTimeoutError =
-    TextComponent("<red>The verification took too long, please try again</red>")
+    TextComponent(
+      "<red>NavAuth: The pre-auth hold by another plugin took too long, please try again.</red>"
+    )
 
   @Comment("Shown when another plugin's check before login failed with an error.")
   var preAuthHoldFailedError =
-    TextComponent("<red>The verification failed, please try again later</red>")
+    TextComponent(
+      "<red>NavAuth: The pre-auth hold by another plugin failed, please try again later</red>"
+    )
 
   @Comment(
     "Shown when a player who is not logged in can't reach the limbo server and Velocity tries",
