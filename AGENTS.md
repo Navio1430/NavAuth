@@ -9,7 +9,8 @@ rule comes before every other rule here.
 
 [`agents/`](agents/README.md) describes what is where, how it works, the rules of each area and
 its traps. **Read the page of the area you change before changing it, and update it in the same
-change.** This file keeps only what every session needs.
+change** (a feature still in progress waits for its retirement, see [Planning](#planning)). This
+file keeps only what every session needs.
 
 | Module | What it is |
 | --- | --- |
@@ -66,7 +67,8 @@ committed files.
 - One version for all modules in the root `build.gradle.kts`; patch = fix, minor = new capability
   or an automatic schema/config migration, major = breaking.
 - Every change adds to `CHANGELOG.md` in the same commit ([build-and-release.md](agents/build-and-release.md)
-  lists the sections).
+  lists the sections), except for a feature still in progress: its entry waits for its retirement
+  ([Planning](#planning)).
 
 ## Code and docs
 
@@ -74,7 +76,8 @@ committed files.
   every new source file starts with the AGPL header of the existing files.
 - Code, configs, docs, PRDs and the wiki are English. No names of other projects, networks or test
   tooling anywhere in this repository.
-- User-facing behaviour is documented in `docs/docs/` in the same change ([docs-site.md](agents/docs-site.md)).
+- User-facing behaviour is documented in `docs/docs/` in the same change ([docs-site.md](agents/docs-site.md)),
+  except for a feature still in progress: its docs wait for its retirement ([Planning](#planning)).
 
 ## Planning
 
@@ -82,9 +85,23 @@ Features are planned in `roadmap/<feature>/PRD.md`, a local folder ignored by gi
 committed (code, wiki, `TESTING.md`, docs, changelog) links to or names a PRD: the wiki describes
 what exists, not what is planned. Every PRD starts with *In plain words* (a few sentences a player
 or admin understands, with an example, no class names), has an *Upgrade safety* section and marks
-the owner's decisions with ⛔. When a feature ships, its PRD is retired in the same change: how it
-works, its rules and traps move to `agents/`, its cases to `TESTING.md`, its user-facing behaviour
-to `docs/docs/`, the change to `CHANGELOG.md`; then its folder is deleted.
+the owner's decisions with ⛔. An approved PRD is sliced into `NN-<slug>.md` files next to it.
+
+**While a feature is not done, nothing is written to the docs about it:** no `agents/` page, no
+`docs/docs/` page, no `CHANGELOG.md` entry, even when a slice is finished and committed. Its code
+and tests land slice by slice, with their `TESTING.md` rows where a slice adds tests; what the docs
+and the changelog need waits in the PRD and its slices until the feature is retired.
+
+**Retiring a feature** (once every slice is done), in one change:
+
+1. Analyse the feature: read its PRD and slices, and every file the feature changed (`git log` /
+   `git diff` of its commits), and compare what was built with what was planned.
+2. Write what now exists: how it works, its rules and traps to `agents/` (new page or the page of
+   its area, plus the table in `agents/README.md`), its user-facing behaviour to `docs/docs/`, the
+   whole feature as one entry to `CHANGELOG.md`, and to `TESTING.md` only the cases the slices did
+   not add yet.
+3. Delete the done slices and the PRD, then the feature's folder; drop it from `roadmap/README.md`.
+   Open points that no page covers go to `roadmap/README.md` as leftovers.
 
 ## Reference skills
 

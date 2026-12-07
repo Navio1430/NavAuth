@@ -24,7 +24,8 @@ agent-facing knowledge lives in this wiki instead.
 ## Rules
 
 - User-facing behaviour, commands, permissions and config keys are documented in `docs/docs/` in the
-  same change as the code.
+  same change as the code; a feature still in progress is documented when it is retired
+  ([AGENTS.md → Planning](../AGENTS.md#planning)).
 - Regenerate `docs/docs/generated/` (`./gradlew :navauth-docs-gen:generate`) after changing
   commands, their descriptions or permissions, events or migration origins.
 - A new page appears in the sidebar by itself; its first heading is its title. `vitepress-sidebar`

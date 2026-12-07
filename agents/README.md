@@ -29,7 +29,8 @@ Paths are shortened: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/na
 ## Keeping the wiki true
 
 - A change that alters behaviour, a contract or a trap described here updates the page **in the
-  same change**. A wrong page is worse than none.
+  same change**. A wrong page is worse than none. A feature still in progress is not written here
+  until it is retired ([AGENTS.md → Planning](../AGENTS.md#planning)).
 - Describe what is, in the present tense: no dates, no history, no "used to", no session notes.
   Git keeps the history.
 - One fact lives in one place; elsewhere link to it. Rules every session needs go to `AGENTS.md`,

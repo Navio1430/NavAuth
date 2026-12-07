@@ -73,7 +73,8 @@ bundled library that is not relocated can clash with another plugin's copy.
 - Every change adds to `CHANGELOG.md` in the same commit, sections *Changes*, *Fixes*, *Config*
   (diff of keys), *Permissions*, *API*, *Database* (migrations, rollback possible or not),
   *Upgrade notes* (what an admin must know or do), *New contributors*. Security fixes are described
-  without details: [security.md](security.md).
+  without details: [security.md](security.md). A feature still in progress gets its entry when it
+  is retired ([AGENTS.md → Planning](../AGENTS.md#planning)).
 - `CHANGELOG.md` uses CRLF line endings.
 - **Changes are grouped by feature:** everything about one feature (for example 2FA: the setup,
   the QR code, its requirements) goes under one bold heading (`**2FA**`) with its own `diff` block,
