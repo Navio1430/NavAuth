@@ -3,6 +3,7 @@
 velocity-api = "4.1.2-SNAPSHOT"
 bstats = "3.2.1"
 tribufu-rcon = "1.2.0"
+floodgate = "2.2.4-SNAPSHOT"
 multification = "1.2.4"
 guice = "7.0.0"
 gson = "2.14.0"
@@ -35,6 +36,7 @@ velocitypowered-velocity-api = { module = "com.velocitypowered:velocity-api", ve
 litecommands-core = { module = "dev.rollczi:litecommands-core", version.ref = "litecommands" }
 litecommands-velocity = { module = "dev.rollczi:litecommands-velocity", version.ref = "litecommands" }
 bstats-velocity = { module = "org.bstats:bstats-velocity", version.ref = "bstats" }
+floodgate-api = { module = "org.geysermc.floodgate:api", version.ref = "floodgate" }
 tribufu-velocity-rcon = { module = "com.tribufu:Tribufu-VelocityRcon", version.ref = "tribufu-rcon" }
 multification-core = { module = "com.eternalcode:multification-core", version.ref = "multification" }
 multification-okaeri = { module = "com.eternalcode:multification-okaeri", version.ref = "multification" }

@@ -31,12 +31,14 @@ import pl.spcode.navauth.common.domain.user.User
  * @property requestedEncryptionType The type of encryption requested during the handshake.
  * @property postUsernameResolutionState Represents the state resulting from resolving the username
  *   during the handshake process.
+ * @property bedrockUuid UUID a Bedrock bridge assigned to the connection, or null for Java.
  */
 class AuthHandshakeSession(
   val existingUser: User?,
   val connUsername: String,
   val requestedEncryptionType: EncryptionType,
   val postUsernameResolutionState: PostUsernameResolutionState,
+  val bedrockUuid: UUID? = null,
 ) {
 
   /**

@@ -73,8 +73,12 @@ import pl.spcode.navauth.velocity.multification.VelocityViewerProvider
   description =
     "Minecraft login plugin built for speed, security, and seamless player authentication.",
   authors = ["Navio1430"],
-  // optional: dialogs (Minecraft 1.21.6+) are sent through it
-  dependencies = [Dependency(id = "packetevents", optional = true)],
+  // optional: dialogs (Minecraft 1.21.6+) are sent through packetevents; floodgate is for Bedrock
+  dependencies =
+    [
+      Dependency(id = "packetevents", optional = true),
+      Dependency(id = "floodgate", optional = true),
+    ],
 )
 @Singleton
 class NavAuthVelocity
@@ -133,7 +137,7 @@ constructor(
           HttpClientModule(),
           DataPersistenceModule(),
           ServicesModule(),
-          VelocityServicesModule(),
+          VelocityServicesModule(proxyServer),
           QrMapModule(packetEventsLoaded),
           MigrationModule(),
         )

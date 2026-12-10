@@ -53,6 +53,8 @@ import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.velocity.application.auth.InvalidSessionCacheService
 import pl.spcode.navauth.velocity.application.auth.session.PreAuthHoldService
 import pl.spcode.navauth.velocity.application.auth.session.VelocityAuthSessionFactory
+import pl.spcode.navauth.velocity.application.bedrock.BedrockPlayer
+import pl.spcode.navauth.velocity.application.bedrock.BedrockPlayerProvider
 import pl.spcode.navauth.velocity.extension.PlayerDisconnectExtension.Companion.disconnectIfActive
 import pl.spcode.navauth.velocity.infra.auth.VelocityUniqueSessionId
 
@@ -68,6 +70,7 @@ constructor(
   val preAuthHoldService: PreAuthHoldService,
   val messagesConfig: MessagesConfig,
   val generalConfig: GeneralConfig,
+  val bedrockPlayers: BedrockPlayerProvider,
 ) {
 
   val logger: Logger = LoggerFactory.getLogger(LoginListeners::class.java)
@@ -93,6 +96,16 @@ constructor(
     val sessionId = VelocityUniqueSessionId(connUsername, event.connection.remoteAddress)
     // a handshake session left by an earlier connection with the same id is never reused
     authHandshakeSessionService.closeSession(sessionId)
+
+    // Floodgate forces its connections offline before this listener runs. Java username rules and
+    // Mojang lookups do not apply to them, and must not turn them into an online-mode login.
+    if (event.result.isForceOfflineMode) {
+      val bedrock = bedrockPlayers.findByLoginName(connUsername)
+      if (bedrock != null) {
+        handleBedrockPreLogin(event, bedrock)
+        return
+      }
+    }
 
     if (usernameValidator.isValid(connUsername).not()) {
       val reason = messagesConfig.invalidUsernameError.toComponent()
@@ -173,6 +186,35 @@ constructor(
     authHandshakeSessionService.createSession(sessionId, sessionUser, connUsername, res)
   }
 
+  /**
+   * A Bedrock player logs in with a password, like a cracked player, under the name and UUID the
+   * bridge assigned. Accounts are matched by UUID, so a changed gamertag keeps its account.
+   */
+  private fun handleBedrockPreLogin(event: PreLoginEvent, bedrock: BedrockPlayer) {
+    val username = bedrock.username
+    var user = userService.findUserByUuid(UserUuid(bedrock.uuid))
+    val sameName = userService.findUserByUsernameIgnoreCase(username)
+
+    // A premium account is only ever proven by Mojang, which a Bedrock connection cannot do.
+    // A name held by another account is never shared.
+    if (user?.isPremium == true || (sameName != null && sameName.uuid.value != bedrock.uuid)) {
+      event.result = usernameConflictDeniedResult(username)
+      return
+    }
+    if (user != null && user.username.value != username) {
+      user = userService.migrateUsername(user, Username(username))
+    }
+
+    // keyed by the name the bridge gives the player, which later events see
+    authHandshakeSessionService.createSession(
+      VelocityUniqueSessionId(username, event.connection.remoteAddress),
+      user,
+      username,
+      UsernameResResult.Success(EncryptionType.NONE, PostUsernameResolutionState.NO_CHANGE),
+      bedrock.uuid,
+    )
+  }
+
   // event invoked after preLogin event for offline users and after preLogin + encryption protocol
   // completion for premium users
   @Subscribe(order = PostOrder.FIRST)
@@ -233,6 +275,9 @@ constructor(
   fun onGameProfile(event: GameProfileRequestEvent) {
     val sessionId = VelocityUniqueSessionId(event.username, event.connection.remoteAddress)
     try {
+      // the bridge already set the right profile; replacing it breaks the player's Bedrock session
+      if (isBedrockProfile(event)) return
+
       applyGameProfile(event, sessionId)
     } catch (e: Throwable) {
       // fail closed: without a handshake session LoginEvent denies the connection
@@ -243,6 +288,15 @@ constructor(
       )
       authHandshakeSessionService.closeSession(sessionId)
     }
+  }
+
+  private fun isBedrockProfile(event: GameProfileRequestEvent): Boolean {
+    val profile = event.gameProfile ?: return false
+    val session =
+      authHandshakeSessionService.findSession(
+        VelocityUniqueSessionId(profile.name, event.connection.remoteAddress)
+      )
+    return session?.bedrockUuid == profile.id
   }
 
   private fun applyGameProfile(event: GameProfileRequestEvent, sessionId: VelocityUniqueSessionId) {
@@ -329,6 +383,9 @@ constructor(
         )
       if (session == null) {
         event.result = ResultedEvent.ComponentResult.denied(authSessionExpiredComponent())
+      } else if (session.bedrockUuid != null && session.bedrockUuid != player.uniqueId) {
+        // not the identity the bridge announced: never hand it the Bedrock player's account
+        event.result = ResultedEvent.ComponentResult.denied(unexpectedLoginErrorComponent())
       } else if (session.premiumIdentityMismatch) {
         event.result =
           ResultedEvent.ComponentResult.denied(refusedPremiumLoginComponent(player, session))

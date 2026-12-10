@@ -47,6 +47,7 @@ repositories {
     url = uri("https://repo.codemc.io/repository/maven-releases/")
     content { includeGroup("com.github.retrooper") }
   }
+  maven { url = uri("https://repo.opencollab.dev/main/") }
 }
 
 dependencies {
@@ -65,6 +66,9 @@ dependencies {
 
   // Tribufu-Rcon used in itzg containers
   compileOnly(libs.tribufu.velocity.rcon)
+
+  // Bedrock players
+  compileOnly(libs.floodgate.api)
 
   // tests
   testImplementation(libs.velocitypowered.velocity.api)
