@@ -68,6 +68,9 @@ import pl.spcode.navauth.common.infra.NavAuthEventBusInternal
 import pl.spcode.navauth.velocity.application.auth.InvalidSessionCacheService
 import pl.spcode.navauth.velocity.application.auth.session.PreAuthHoldService
 import pl.spcode.navauth.velocity.application.auth.session.VelocityAuthSessionFactory
+import pl.spcode.navauth.velocity.application.bedrock.BedrockPlayer
+import pl.spcode.navauth.velocity.application.bedrock.BedrockPlayerProvider
+import pl.spcode.navauth.velocity.application.bedrock.NoBedrockPlayers
 import pl.spcode.navauth.velocity.infra.auth.VelocityAutoLoginAuthSession
 import pl.spcode.navauth.velocity.infra.auth.VelocityUniqueSessionId
 import pl.spcode.navauth.velocity.listener.velocity.LoginListeners
@@ -90,6 +93,7 @@ class LoginListenersSecurityTests :
 
     /** Players NavAuth posted a [PreAuthSessionEvent] for. */
     lateinit var preAuthPlayers: MutableList<Player>
+    var bedrockPlayers: BedrockPlayerProvider = NoBedrockPlayers
 
     val ipv4 = InetSocketAddress(InetAddress.getByName("192.0.2.1"), 54321)
     val ipv6 = InetSocketAddress(InetAddress.getByName("2001:db8::1"), 54321)
@@ -169,9 +173,11 @@ class LoginListenersSecurityTests :
         ),
         MessagesConfig(),
         GeneralConfig(),
+        bedrockPlayers,
       )
 
     beforeTest {
+      bedrockPlayers = NoBedrockPlayers
       userService = mockk(relaxed = true)
       every { userService.removeLeftoverPremiumPassword(any()) } answers { firstArg() }
       every { userService.findUserByUuid(any()) } returns null
@@ -192,6 +198,76 @@ class LoginListenersSecurityTests :
         }
       )
       listeners = loginListeners(authHandshakeSessionService)
+    }
+
+    // what the bridge's own PreLogin listener leaves behind for a Bedrock connection
+    fun bedrockJoin(bedrock: BedrockPlayer): PreLoginEvent {
+      bedrockPlayers = BedrockPlayerProvider { if (it == "Steve") bedrock else null }
+      listeners = loginListeners(authHandshakeSessionService)
+      every { userService.findUserByUsernameIgnoreCase(any()) } returns null
+      val event = PreLoginEvent(connection(ipv4), "Steve", null)
+      event.result = PreLoginEvent.PreLoginComponentResult.forceOfflineMode()
+      return event
+    }
+
+    val bedrock = BedrockPlayer(UUID(0L, 42L), ".Steve")
+
+    test("a Bedrock player keeps the name and UUID of the bridge and registers") {
+      val event = bedrockJoin(bedrock)
+      listeners.onPreLogin(event)
+      event.result.isForceOfflineMode.shouldBeTrue()
+
+      val profile = GameProfile(bedrock.uuid, bedrock.username, emptyList())
+      val profileEvent = GameProfileRequestEvent(connection(ipv4), profile, false)
+      profileEvent.gameProfile = profile
+      listeners.onGameProfile(profileEvent)
+      profileEvent.gameProfile shouldBe profile
+
+      val joined = player(ipv4, onlineMode = false, name = ".Steve", uuid = bedrock.uuid)
+      val loginEvent = LoginEvent(joined, null)
+      listeners.onLogin(loginEvent)
+      loginEvent.result.isAllowed.shouldBeTrue()
+      listeners.onPostLogin(PostLoginEvent(joined))
+      verify { authSessionFactory.createRegisterAuthSession(joined, any()) }
+    }
+
+    test("a connection without the announced Bedrock UUID is denied") {
+      listeners.onPreLogin(bedrockJoin(bedrock))
+
+      val impostor = player(ipv4, onlineMode = false, name = ".Steve")
+      val loginEvent = LoginEvent(impostor, null)
+      listeners.onLogin(loginEvent)
+
+      loginEvent.result.isAllowed.shouldBeFalse()
+    }
+
+    test("a Bedrock player never enters a premium account") {
+      val event = bedrockJoin(bedrock)
+      every { userService.findUserByUuid(UserUuid(bedrock.uuid)) } returns premiumUser(".Steve")
+
+      listeners.onPreLogin(event)
+
+      event.result.isAllowed.shouldBeFalse()
+    }
+
+    test("a Bedrock player never shares a name held by another account") {
+      val event = bedrockJoin(bedrock)
+      every { userService.findUserByUsernameIgnoreCase(".Steve") } returns premiumUser(".Steve")
+
+      listeners.onPreLogin(event)
+
+      event.result.isAllowed.shouldBeFalse()
+    }
+
+    test("a Java connection with a Bedrock player's name follows the Java rules") {
+      bedrockPlayers = BedrockPlayerProvider { bedrock }
+      listeners = loginListeners(authHandshakeSessionService)
+      premiumResolution(premiumUser())
+      val event = PreLoginEvent(connection(ipv4), "Admin", null)
+
+      listeners.onPreLogin(event)
+
+      event.result.isOnlineModeAllowed.shouldBeTrue()
     }
 
     test("session ids of the same name and source port differ by IP address and family") {

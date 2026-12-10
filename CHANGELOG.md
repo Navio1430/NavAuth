@@ -47,6 +47,13 @@
   disconnects the player with preAuthHoldFailedError instead of leaving them waiting
 ```
 
+**Bedrock**
+```diff
++ Bedrock players joining through Floodgate keep their Floodgate name and UUID and register or
+  log in with a password; before, they were disconnected with "Only Floodgate players can send
+  floodgate messages!"
+```
+
 **Limbo**
 ```diff
 + A player who is not logged in and whom a command or another plugin tries to move off the limbo
@@ -84,6 +91,8 @@
 ### Upgrade notes
 - Install [PacketEvents](https://modrinth.com/plugin/packetevents) on the proxy to keep `/setup2fa`
   working. Without it nothing else changes: players who have 2FA still log in with their codes.
+- Servers with Floodgate: Bedrock accounts stored under a name without the Floodgate prefix are
+  not used any more, so those players register again.
 - A changed `twoFactorSetupInstruction` text is not carried over: the new `twoFactorSetupScanMap`
   starts with its default text.
 

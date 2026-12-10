@@ -23,6 +23,7 @@ import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import com.google.inject.Singleton
 import java.time.Duration
+import java.util.UUID
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.application.auth.username.UsernameResResult
@@ -60,6 +61,7 @@ class AuthHandshakeSessionService(ticker: Ticker = Ticker.systemTicker()) {
     existingUser: User?,
     connUsername: String,
     usernameResResult: UsernameResResult,
+    bedrockUuid: UUID? = null,
   ): AuthHandshakeSession {
     require(usernameResResult is UsernameResResult.Success) {
       "username resolution must succeed to create handshake auth session"
@@ -71,6 +73,7 @@ class AuthHandshakeSessionService(ticker: Ticker = Ticker.systemTicker()) {
         connUsername,
         usernameResResult.requestedEncryption,
         usernameResResult.postResolutionState,
+        bedrockUuid,
       )
     sessionsCache.put(sessionId, session)
     logger.debug(

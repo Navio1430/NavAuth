@@ -94,6 +94,10 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | L43 | Cracked account registered as PlayerA, renamed to PlayerB (keeps PlayerA's offline UUID); a new cracked player joins as PlayerA | gets a fresh version 3 UUID no account has, never PlayerB's; registers and logs in with it; PlayerB's account, password and 2FA unchanged; `PreAuthSessionEvent` carries the fresh UUID | ✅ LoginListenersSecurityTests, LoginScenarioTests |
 | L44 | A new premium player whose Mojang UUID is an account's UUID (premium account forced cracked, renamed) | refused with `usernameUnavailableKickMessage`; until then a throwaway UUID; no auth session, no `PreAuthSessionEvent` | ✅ LoginListenersSecurityTests, LoginScenarioTests |
 | L45 | A player who is not logged in: on the limbo, a command or plugin moves them to another server; with no server yet, Velocity tries another server because the limbo cannot be reached | on the limbo: the move is refused and the player stays, not disconnected; no server yet: refused and disconnected with `limboUnreachableError` | ✅ SessionListenersSecurityTests; 🖐 proxy playtest |
+| L46 | A Bedrock (Floodgate) player joins | PreLogin skips the Java username rules and Mojang lookups; the proxy keeps Floodgate's name and UUID; register or login with a password | ✅ LoginListenersSecurityTests; 🖐 real proxy with Geyser and Floodgate |
+| L47 | A Bedrock player's name or UUID belongs to a premium account, or the name to another account | refused (`usernameConflictError`) | ✅ LoginListenersSecurityTests |
+| L48 | A Java client uses an online Bedrock player's name | Java rules apply; without the announced Floodgate UUID a Bedrock handshake is denied | ✅ LoginListenersSecurityTests |
+| L49 | A Bedrock player changed the gamertag | the account found by UUID is renamed | ❌ |
 
 ### S — Account switches and account commands
 

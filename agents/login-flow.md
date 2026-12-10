@@ -119,6 +119,17 @@ logged in:
 - A disconnect closes the holds (`AuthSession.markInvalidated`): nothing starts afterwards and the
   timeout task does nothing.
 
+## Bedrock players (Floodgate)
+
+Floodgate (optional dependency, `BedrockPlayerProvider`) forces its connections offline at
+`PostOrder.EARLY`, before NavAuth's PreLogin. NavAuth treats a connection as Bedrock only when the
+result is already forced offline **and** Floodgate knows a player with the login name. Such a
+connection skips username rules and Mojang lookups; the account is found by Floodgate's UUID (a new
+gamertag renames it), premium accounts and names held by other accounts are refused, and the
+handshake session is keyed by the Floodgate name and stores `bedrockUuid`. GameProfileRequest then
+leaves the profile alone, and LoginEvent denies a connection whose UUID is not `bedrockUuid`.
+Replacing Floodgate's profile makes Floodgate kick the player.
+
 ## Chat and commands before login
 
 `ChatListeners` and `CommandsListeners` deny the chat and the commands of a player who is not
