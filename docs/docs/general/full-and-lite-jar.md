@@ -18,10 +18,12 @@ NavAuth:
 
 ```
 [navauth]: Created libraries.properties (library download settings)
-[navauth]: Downloading libraries: 38 library files (48.9 MB) from https://repo.maven.apache.org/maven2/ ...
-[navauth]: Downloaded 38 library files in 0.9 s
-[navauth]: Preparing 38 library files for this NavAuth version ...
-[navauth]: Libraries ready: 38 files (48.9 MB) verified in 4.2 s
+[navauth]: Downloading libraries: 45 library files (54.0 MB) from https://repo.maven.apache.org/maven2/ ...
+[navauth]: Downloaded 45 library files in 1.1 s
+[navauth]: Downloading relocation tools: 3 library files (0.3 MB) from https://repo.maven.apache.org/maven2/ ...
+[navauth]: Downloaded 3 library files in 0.0 s
+[navauth]: Preparing 45 library files for this NavAuth version ...
+[navauth]: Libraries ready: 45 files (54.0 MB) verified in 5.1 s
 ```
 
 - **Every file is checked against a SHA-256 fingerprint built into the jar**, on every start,
