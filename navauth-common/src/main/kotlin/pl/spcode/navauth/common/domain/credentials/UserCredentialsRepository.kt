@@ -36,7 +36,10 @@ interface UserCredentialsRepository {
    */
   fun insert(userCredentials: UserCredentials)
 
-  fun findByUser(user: User): UserCredentials?
+  fun findByUser(user: User): UserCredentials? = findByUserUuid(user.uuid)
+
+  /** The credentials of the account [userUuid], read from the database (never a cache). */
+  fun findByUserUuid(userUuid: UserUuid): UserCredentials?
 
   /**
    * Whether [user] has a password and 2FA; may answer from the proxy's read cache. Only for showing

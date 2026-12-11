@@ -51,6 +51,7 @@ constructor(val config: MessagesConfig, val multification: VelocityMultification
         .placeholder("%NAME%", "messages")
         .placeholder("%CAUSE%", e.message)
         .send()
+      return
     }
     multification
       .create(sender) { it.multification.adminCmdConfigReloadSuccess }

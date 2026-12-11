@@ -77,6 +77,9 @@ constructor(
 
   override fun findByUser(user: User): UserCredentials? = delegate.findByUser(user)
 
+  override fun findByUserUuid(userUuid: UserUuid): UserCredentials? =
+    delegate.findByUserUuid(userUuid)
+
   override fun findSummaryByUserCached(user: User): CredentialsSummary? {
     if (!cache.enabled || TransactionManager.currentOrNull()?.db == database) {
       return delegate.findByUser(user)?.let(CredentialsSummary::of)

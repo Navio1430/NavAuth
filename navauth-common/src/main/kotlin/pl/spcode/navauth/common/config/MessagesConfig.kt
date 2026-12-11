@@ -114,6 +114,15 @@ open class MessagesConfig : OkaeriConfig() {
     TextComponent("<red>Too many login attempts. Please try again later.")
 
   @Comment(
+    "Shown when the player's password or 2FA was changed (by an admin or on another proxy) while",
+    "they were logging in.",
+  )
+  var loginCredentialsChangedError =
+    TextComponent(
+      "<red>Your account was changed while you were logging in. Please join again.</red>"
+    )
+
+  @Comment(
     "Offline encryption (offline-encryption.yml): a cracked player's game did not set up the",
     "encrypted connection. The game shows this text only if it has not switched to encryption",
     "yet; otherwise it shows a connection error.",

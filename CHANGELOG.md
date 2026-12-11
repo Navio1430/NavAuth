@@ -166,6 +166,12 @@
   joining (premium players the first). An empty notice is not sent
 ```
 
+### Fixes
+- **Security:** fixed an issue in the login flow. Every server should update.
+- `/navauth reload` reported success after it failed to read `messages.yml` (the old messages stay
+  in use, as the error says)
+- After a wrong 2FA code, "Logging in, please wait..." came after the error message
+
 ### Config
 **General** config (`general.yml`):
 ```diff
@@ -256,6 +262,7 @@
 + offlineEncryptionFailedKickMessage
 + connectionEncryptedInfo
 + connectionNotEncryptedInfo
++ loginCredentialsChangedError
 - twoFactorSetupInstruction
 ```
 

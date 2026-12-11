@@ -90,10 +90,10 @@ class UserCredentialsRepositoryImpl @Inject constructor(private val database: Da
     }
   }
 
-  override fun findByUser(user: User): UserCredentials? =
+  override fun findByUserUuid(userUuid: UserUuid): UserCredentials? =
     transaction(database) {
       CredentialsTable.selectAll()
-        .where { CredentialsTable.uuid eq user.uuid.value }
+        .where { CredentialsTable.uuid eq userUuid.value }
         .map { it.toUserCredentials() }
         .singleOrNull()
     }

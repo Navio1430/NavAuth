@@ -27,6 +27,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -288,6 +289,25 @@ abstract class PasswordRehashTests : AbstractRepositoryIntegrationTest() {
     assertEquals(PasswordRehashResult.NOT_NEEDED, rehash(user))
 
     assertEquals(before, storedPassword(user))
+  }
+
+  @Test
+  fun `a login session completes only with the credentials stored now`() {
+    val user = storeUser(Argon2CredentialsHasher(16, 128, 1, 1).hash(password))
+    val readBefore = loginSession(user)
+    service.updatePassword(user, "password2").get(30, TimeUnit.SECONDS)
+
+    assertEquals(
+      LoginAuthSession.AuthTaskResult.CredentialsChanged,
+      readBefore.enqueueAuthTask(password, null).get(30, TimeUnit.SECONDS),
+    )
+    assertFalse(readBefore.isAuthenticated)
+
+    val readAfter = loginSession(user)
+    assertEquals(
+      LoginAuthSession.AuthTaskResult.Success,
+      readAfter.enqueueAuthTask("password2", null).get(30, TimeUnit.SECONDS),
+    )
   }
 
   @Test

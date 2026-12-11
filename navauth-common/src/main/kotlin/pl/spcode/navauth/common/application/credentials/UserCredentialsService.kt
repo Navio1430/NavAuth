@@ -66,6 +66,21 @@ constructor(
   }
 
   /**
+   * Whether the database still holds exactly [credentials] for their account: false once the
+   * password or 2FA secret was changed or removed, or the account removed, after they were read (an
+   * admin command, another proxy). Reads the database on the `db` executor.
+   */
+  fun isStillStored(credentials: UserCredentials): CompletableFuture<Boolean> =
+    CompletableFuture.supplyAsync(
+      {
+        transactionService.inTransaction {
+          credentialsRepository.findByUserUuid(credentials.userUuid)
+        } == credentials
+      },
+      dbExecutor,
+    )
+
+  /**
    * Whether [user] has a password and 2FA; may answer from the proxy's read cache: only for showing
    * them (`/lookup`), never for checking a password or 2FA code.
    */

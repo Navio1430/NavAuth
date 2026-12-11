@@ -129,6 +129,7 @@ step.
 | L77 | A cracked connection encrypted by offline encryption | still offline for NavAuth: password login or register, never auto-login, a premium identity or a premium account; only offline encryption itself reads the cipher | ✅ CipherIsNotIdentityTests, OfflineEncryptionPolicyTests (premium handshakes never asked); L32, L33 |
 | L78 | ViaVersion on the proxy at PermissionsSetup (its connection list is still empty then): no ViaVersion handler in the pipeline; its handlers with equal versions; different versions; versions not set; a handler without a readable connection; an older release (numbers, connection in a private field); handlers under other names | read from ViaVersion's handlers in the connection's pipeline: none → the client speaks Velocity's version; equal → asked; different → not asked; not set or unreadable → not asked; older releases read the same way; renamed handlers found by class | ✅ ViaVersionProbeTests; 🖐 V33 |
 | L79 | NavAuth's RSA key over time | 1024 bits; the same key for an hour, then a new one; an exchange started with the old key still completes | ✅ RotatingKeyPairTests, OfflineEncryptionServiceTests |
+| L80 | A login (password, 2FA code or both) whose stored credentials were changed or removed after the login session read them (another proxy, an admin command) | not logged in; the player is kicked with `loginCredentialsChangedError` and checks a new session when joining again; a wrong password reads nothing more | ✅ LoginAuthSessionTests, PasswordRehashTests (H2, SQLite, MySQL, MariaDB, PostgreSQL); 🖐 proxy playtest |
 
 ### S — Account switches and account commands
 
@@ -185,6 +186,7 @@ step.
 | P27 | Rehashing fails to start, the new hash fails, or its write fails | the login succeeds; the old hash stays; the next login tries again | ✅ LoginAuthSessionTests, UserCredentialsServiceTests |
 | P28 | Proxy start | one console line with the stored passwords per algorithm, `hashingAlgorithm` and `rehashOnLogin`; counted in the background | ✅ UserCredentialsServiceTests, UserCredentialsRepositoryTests, PasswordRehashTests (all five databases) |
 | P29 | `BCRYPT` configured, a stored Argon2 or imported hash of a password longer than 72 bytes | the login succeeds; no rehash and no warning, the old hash stays and keeps verifying | ✅ PasswordRehashTests, BCryptCredentialsHasherTests |
+| P30 | A wrong 2FA code | the error comes alone, without the "logging in" line after it | 🖐 proxy playtest |
 
 ### D — Database and upgrades (each test runs on H2, SQLite, MySQL, MariaDB and PostgreSQL)
 
@@ -291,6 +293,7 @@ step.
 | C34 | A repository address without a trailing `/` | the library path is resolved below it | ✅ LoaderSettingsTests |
 | C40 | Files of the release before offline encryption (no `offline-encryption.yml`, `messages.yml` without its three keys, an admin text) | `offline-encryption.yml` created with `enabled: false`; `messages.yml` gets `offlineEncryptionFailedKickMessage`, `connectionEncryptedInfo` and `connectionNotEncryptedInfo` with their defaults and keeps the admin text; no other file changes | ✅ ConfigUpgradeTests |
 | C41 | `enabled: true` and an empty `connectionEncryptedInfo` set by the admin | both kept across restarts | ✅ ConfigUpgradeTests |
+| C42 | `/navauth reload` with a `messages.yml` that cannot be read | the error with its cause, no success line; the previous messages stay in use | 🖐 proxy playtest |
 
 ### A — API and events
 

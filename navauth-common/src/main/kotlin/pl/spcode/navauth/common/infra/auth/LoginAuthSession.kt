@@ -58,6 +58,11 @@ open class LoginAuthSession<T : PlayerAdapter>(
     playerAdapter.disconnect(DisconnectReason.TOO_MANY_LOGIN_ATTEMPTS)
   }
 
+  /** The stored credentials changed since this session read them: the player has to join again. */
+  open fun onCredentialsChanged() {
+    playerAdapter.disconnect(DisconnectReason.AUTH_SESSION_CLOSED)
+  }
+
   /**
    * Authenticates the session owner using a combination of password and two-factor authentication
    * code if required.
@@ -135,6 +140,11 @@ open class LoginAuthSession<T : PlayerAdapter>(
       AuthTaskResult.Success -> {
         authenticate()
       }
+      AuthTaskResult.CredentialsChanged -> {
+        // no further attempt is checked against the old copy
+        attemptsLeft.set(0)
+        onCredentialsChanged()
+      }
       else -> {}
     }
     return result
@@ -173,15 +183,30 @@ open class LoginAuthSession<T : PlayerAdapter>(
             future.completeExceptionally(throwable)
             return@whenComplete
           }
-          future.complete(if (isCorrect) useCode(codeStep) else AuthTaskResult.WrongCredentials)
+          if (!isCorrect) {
+            future.complete(AuthTaskResult.WrongCredentials)
+            return@whenComplete
+          }
+          completeVerified(codeStep).whenComplete { result, error ->
+            if (error != null) future.completeExceptionally(error) else future.complete(result)
+          }
         }
 
       return future
     }
 
     // 2fa was the only one required and it passed
-    return CompletableFuture.completedFuture(useCode(codeStep))
+    return completeVerified(codeStep)
   }
+
+  /**
+   * The password and code matched [userCredentials]; the login completes only while the database
+   * still holds them, so a change made after this session read them is never logged in with.
+   */
+  private fun completeVerified(codeStep: Long?): CompletableFuture<AuthTaskResult> =
+    userCredentialsService.isStillStored(userCredentials).thenApply { unchanged ->
+      if (unchanged) useCode(codeStep) else AuthTaskResult.CredentialsChanged
+    }
 
   /**
    * Moves the stored hash to the configured algorithm in the background
@@ -212,5 +237,8 @@ open class LoginAuthSession<T : PlayerAdapter>(
     object Success : AuthTaskResult()
 
     object FailedTooManyAttempts : AuthTaskResult()
+
+    /** The stored credentials changed since the session read them; see [onCredentialsChanged]. */
+    object CredentialsChanged : AuthTaskResult()
   }
 }

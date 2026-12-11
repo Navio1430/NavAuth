@@ -60,9 +60,14 @@ private class CountingLoginSession(credentials: UserCredentials, service: UserCr
     NavAuthEventBusInternal(),
   ) {
   val tooManyAttemptsCalls = AtomicInteger()
+  val credentialsChangedCalls = AtomicInteger()
 
   override fun onTooManyLoginAttempts() {
     tooManyAttemptsCalls.incrementAndGet()
+  }
+
+  override fun onCredentialsChanged() {
+    credentialsChangedCalls.incrementAndGet()
   }
 }
 
@@ -79,6 +84,7 @@ class LoginAuthSessionTests :
       val verifications = AtomicInteger()
       val service =
         mockk<UserCredentialsService> {
+          every { isStillStored(any()) } returns CompletableFuture.completedFuture(true)
           every { findUnusedCodeStep(credentials, any()) } answers
             {
               verifications.incrementAndGet()
@@ -126,6 +132,7 @@ class LoginAuthSessionTests :
       val release = CountDownLatch(1)
       val service =
         mockk<UserCredentialsService> {
+          every { isStillStored(any()) } returns CompletableFuture.completedFuture(true)
           every { findUnusedCodeStep(credentials, any()) } answers
             {
               entered.countDown()
@@ -154,6 +161,7 @@ class LoginAuthSessionTests :
       val verifications = AtomicInteger()
       val service =
         mockk<UserCredentialsService> {
+          every { isStillStored(any()) } returns CompletableFuture.completedFuture(true)
           every { findUnusedCodeStep(credentials, any()) } answers
             {
               verifications.incrementAndGet()
@@ -173,6 +181,7 @@ class LoginAuthSessionTests :
       val verifications = AtomicInteger()
       val service =
         mockk<UserCredentialsService> {
+          every { isStillStored(any()) } returns CompletableFuture.completedFuture(true)
           every { findUnusedCodeStep(credentials, any()) } answers
             {
               verifications.incrementAndGet()
@@ -202,6 +211,7 @@ class LoginAuthSessionTests :
       val loggedInAtRehash = AtomicReference<Boolean>()
       val service =
         mockk<UserCredentialsService> {
+          every { isStillStored(any()) } returns CompletableFuture.completedFuture(true)
           every { enqueueVerifyPassword(credentials, "wrong1", any()) } returns
             CompletableFuture.completedFuture(false)
           every { enqueueVerifyPassword(credentials, "right1", any()) } returns
@@ -227,6 +237,7 @@ class LoginAuthSessionTests :
       val credentials = passwordCredentials()
       val service =
         mockk<UserCredentialsService> {
+          every { isStillStored(any()) } returns CompletableFuture.completedFuture(true)
           every { enqueueVerifyPassword(credentials, any(), any()) } returns
             CompletableFuture.completedFuture(true)
           every { rehashAfterLogin(credentials, any()) } throws IllegalStateException("boom")
@@ -241,6 +252,7 @@ class LoginAuthSessionTests :
       val credentials = twoFactorOnlyCredentials()
       val service =
         mockk<UserCredentialsService> {
+          every { isStillStored(any()) } returns CompletableFuture.completedFuture(true)
           every { findUnusedCodeStep(credentials, any()) } returns 7L
           every { useCodeStep(credentials, 7L) } returns true
           every { rehashAfterLogin(any(), any()) } returns
@@ -257,6 +269,7 @@ class LoginAuthSessionTests :
       val credentials = passwordCredentials(twoFactor = true)
       val service =
         mockk<UserCredentialsService> {
+          every { isStillStored(any()) } returns CompletableFuture.completedFuture(true)
           every { findUnusedCodeStep(credentials, any()) } returns 7L
           every { enqueueVerifyPassword(credentials, any(), any()) } returns
             CompletableFuture.completedFuture(true)
@@ -273,5 +286,57 @@ class LoginAuthSessionTests :
       session.enqueueAuthTask("right1", "123456").get() shouldBe
         LoginAuthSession.AuthTaskResult.Success
       verify(exactly = 1) { service.rehashAfterLogin(credentials, "right1") }
+    }
+
+    test("a login completes only while the stored credentials are the ones the session read") {
+      val credentials = passwordCredentials(twoFactor = true)
+      val service =
+        mockk<UserCredentialsService> {
+          every { isStillStored(credentials) } returns CompletableFuture.completedFuture(false)
+          every { findUnusedCodeStep(credentials, any()) } returns 7L
+          every { enqueueVerifyPassword(credentials, any(), any()) } returns
+            CompletableFuture.completedFuture(true)
+        }
+      val session = CountingLoginSession(credentials, service)
+
+      session.enqueueAuthTask("right1", "123456").get() shouldBe
+        LoginAuthSession.AuthTaskResult.CredentialsChanged
+      session.isAuthenticated shouldBe false
+      session.credentialsChangedCalls.get() shouldBe 1
+      verify(exactly = 0) { service.useCodeStep(any(), any()) }
+      verify(exactly = 0) { service.rehashAfterLogin(any(), any()) }
+
+      session.enqueueAuthTask("right1", "123456").get() shouldBe
+        LoginAuthSession.AuthTaskResult.FailedTooManyAttempts
+      session.credentialsChangedCalls.get() shouldBe 1
+    }
+
+    test("a 2FA-only login completes only while the stored credentials are unchanged") {
+      val credentials = twoFactorOnlyCredentials()
+      val service =
+        mockk<UserCredentialsService> {
+          every { isStillStored(credentials) } returns CompletableFuture.completedFuture(false)
+          every { findUnusedCodeStep(credentials, any()) } returns 7L
+        }
+      val session = CountingLoginSession(credentials, service)
+
+      session.enqueueAuthTask(null, "123456").get() shouldBe
+        LoginAuthSession.AuthTaskResult.CredentialsChanged
+      session.isAuthenticated shouldBe false
+      verify(exactly = 0) { service.useCodeStep(any(), any()) }
+    }
+
+    test("a wrong password does not read the stored credentials") {
+      val credentials = passwordCredentials()
+      val service =
+        mockk<UserCredentialsService> {
+          every { enqueueVerifyPassword(credentials, any(), any()) } returns
+            CompletableFuture.completedFuture(false)
+        }
+      val session = CountingLoginSession(credentials, service)
+
+      session.enqueueAuthTask("wrong1", null).get() shouldBe
+        LoginAuthSession.AuthTaskResult.WrongCredentials
+      verify(exactly = 0) { service.isStillStored(any()) }
     }
   })
