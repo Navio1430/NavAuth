@@ -24,11 +24,14 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.jdbc.deleteAll
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -48,6 +51,7 @@ import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
 import pl.spcode.navauth.common.infra.persistence.exposed.UsersTable
 import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
 import pl.spcode.navauth.common.infra.persistence.impl.user.UserRepositoryImpl
+import pl.spcode.navauth.common.migrate.error.MigrationException
 import pl.spcode.navauth.common.migrate.migrator.navauth.NavAuthDatabaseMigrator
 import pl.spcode.navauth.common.shared.PluginDirectory
 import utils.generateRandomString
@@ -82,6 +86,15 @@ abstract class NavAuthDatabaseMigratorBackendTests {
   fun stop() {
     backendManager.closeConnections()
     testDatabase.close()
+  }
+
+  /** The copy only goes into an empty database. */
+  @BeforeEach
+  fun emptyBackend() {
+    transaction(backendManager.database) {
+      CredentialsTable.deleteAll()
+      UsersTable.deleteAll()
+    }
   }
 
   private fun newSqliteDatabase(): Pair<DatabaseConfig, DatabaseManager> {
@@ -162,7 +175,7 @@ abstract class NavAuthDatabaseMigratorBackendTests {
   }
 
   @Test
-  fun `copies every account from SQLite into this database, and a second run changes nothing`() {
+  fun `copies every account from SQLite into this database, and refuses a second run`() {
     val accounts = accounts()
     val (sqliteConfig, sqlite) = newSqliteDatabase()
     try {
@@ -172,7 +185,7 @@ abstract class NavAuthDatabaseMigratorBackendTests {
     }
 
     migrate(sqliteConfig, backendManager)
-    migrate(sqliteConfig, backendManager)
+    assertFailsWith<MigrationException> { migrate(sqliteConfig, backendManager) }
 
     assertCopied(accounts, backendManager)
   }

@@ -21,13 +21,12 @@ package pl.spcode.navauth.common.infra.persistence.impl.user
 import com.google.inject.Inject
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.core.statements.UpsertStatement
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
-import org.jetbrains.exposed.v1.jdbc.upsert
+import org.jetbrains.exposed.v1.jdbc.update
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.domain.user.MojangId
@@ -35,28 +34,28 @@ import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserRepository
 import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.infra.persistence.exposed.UsersTable
-import pl.spcode.navauth.common.infra.persistence.exposed.isMysqlFamily
 import pl.spcode.navauth.common.infra.persistence.mapper.toUser
 
 class UserRepositoryImpl @Inject constructor(private val database: Database) : UserRepository {
 
   private val logger: Logger = LoggerFactory.getLogger(UserRepositoryImpl::class.java)
 
-  override fun save(user: User) {
+  /**
+   * An `UPDATE` by uuid, never an upsert: MySQL/MariaDB run an upsert as `INSERT ... ON DUPLICATE
+   * KEY UPDATE`, which fires on any unique key, so saving an account under a name another account
+   * holds would change that other account's row.
+   */
+  override fun update(user: User) {
     transaction(database) {
-      val setValues: UsersTable.(UpsertStatement<Long>) -> Unit = { stmt ->
-        stmt[UsersTable.uuid] = user.uuid.value
-        stmt[UsersTable.mojangUuid] = user.mojangUuid?.value
-        stmt[UsersTable.username] = user.username.value
-        stmt[UsersTable.usernameLowercase] = user.username.value.lowercase()
-        stmt[UsersTable.credentialsRequired] = user.credentialsRequired
-      }
-
-      if (database.isMysqlFamily()) {
-        UsersTable.upsert(body = setValues)
-      } else {
-        UsersTable.upsert(UsersTable.uuid, body = setValues)
-      }
+      val matched =
+        UsersTable.update({ UsersTable.uuid eq user.uuid.value }) { stmt ->
+          stmt[UsersTable.mojangUuid] = user.mojangUuid?.value
+          stmt[UsersTable.username] = user.username.value
+          stmt[UsersTable.usernameLowercase] = user.username.value.lowercase()
+          stmt[UsersTable.credentialsRequired] = user.credentialsRequired
+        }
+      // MySQL's driver counts matched rows (not only changed ones), like the other databases
+      check(matched > 0) { "no NavAuth account has uuid ${user.uuid}" }
     }
   }
 

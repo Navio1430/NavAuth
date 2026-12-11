@@ -22,6 +22,11 @@ import pl.spcode.navauth.common.domain.user.User
 
 interface UserCredentialsRepository {
 
+  /**
+   * Changes the credentials stored under the account's uuid, or stores them when the account has
+   * none. Two saves of new credentials for one uuid at the same moment: the second fails on the
+   * primary key instead of overwriting the first.
+   */
   fun save(userCredentials: UserCredentials)
 
   /**

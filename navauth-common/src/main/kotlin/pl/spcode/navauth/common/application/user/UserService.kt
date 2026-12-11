@@ -123,7 +123,7 @@ constructor(
 
   private fun deleteUserCredentialsUpdateUserNoTx(user: User): User {
     val user = user.withCredentialsRequired(false)
-    userRepository.save(user)
+    userRepository.update(user)
     userCredentialsService.deleteUserCredentials(user)
     return user
   }
@@ -143,7 +143,7 @@ constructor(
       val requireCredentials = credentials.isTwoFactorEnabled
       val premiumUser = User.premium(user.uuid, user.username, mojangId, requireCredentials)
 
-      userRepository.save(premiumUser)
+      userRepository.update(premiumUser)
       if (requireCredentials) {
         val newCredentials = credentials.withoutPassword()
         userCredentialsService.storeUserCredentials(premiumUser, newCredentials)
@@ -176,7 +176,7 @@ constructor(
     val user = txService.inTransaction {
       // make sure the user has credentials required
       val nonPremiumUser = user.toNonPremium()
-      userRepository.save(nonPremiumUser)
+      userRepository.update(nonPremiumUser)
 
       val newCredentials =
         userCredentialsService.findCredentials(nonPremiumUser)?.withNewPassword(newPassword)
@@ -266,7 +266,7 @@ constructor(
       throw UsernameAlreadyTakenException("username already taken")
 
     val newUser = user.withNewUsername(newUsername)
-    userRepository.save(newUser)
+    userRepository.update(newUser)
     return newUser
   }
 
@@ -279,7 +279,7 @@ constructor(
       val userWithCredentials =
         if (!user.credentialsRequired) {
           val user = user.withCredentialsRequired()
-          userRepository.save(user)
+          userRepository.update(user)
           user
         } else {
           user
@@ -304,7 +304,7 @@ constructor(
       when {
         credentials == null -> {
           val repaired = user.withCredentialsRequired(false)
-          userRepository.save(repaired)
+          userRepository.update(repaired)
           repaired
         }
         !credentials.isPasswordRequired -> user

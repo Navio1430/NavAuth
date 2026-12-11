@@ -41,7 +41,7 @@ import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
 abstract class UserCredentialsRepositoryTests : AbstractRepositoryIntegrationTest() {
 
   private fun newUser(name: String): User =
-    User.nonPremium(UserUuid(UUID.randomUUID()), Username(name)).also { users.save(it) }
+    User.nonPremium(UserUuid(UUID.randomUUID()), Username(name)).also { users.insert(it) }
 
   @Test
   fun `save credentials and read hashing algorithm`() {
@@ -107,6 +107,68 @@ abstract class UserCredentialsRepositoryTests : AbstractRepositoryIntegrationTes
             }
           }
         }
+      start.countDown()
+      tasks.forEach { it.get(60, TimeUnit.SECONDS) }
+    } finally {
+      pool.shutdownNow()
+    }
+
+    assertEquals(count.toLong(), transaction(database) { CredentialsTable.selectAll().count() })
+  }
+
+  @Test
+  fun `save changes the credentials of the account and no other row`() {
+    val user = newUser("Changes")
+    val other = newUser("Untouched")
+    val otherCredentials =
+      UserCredentials.create(
+        other,
+        HashedPassword(PasswordHash("other-hash"), HashingAlgorithm.BCRYPT),
+        null,
+      )
+    credentials.save(otherCredentials)
+    credentials.save(
+      UserCredentials.create(
+        user,
+        HashedPassword(PasswordHash("old-hash"), HashingAlgorithm.BCRYPT),
+        TOTPSecret("0123456789abcdef"),
+      )
+    )
+
+    val changed =
+      UserCredentials.create(
+        user,
+        HashedPassword(PasswordHash("new-hash"), HashingAlgorithm.ARGON2),
+        null,
+      )
+    credentials.save(changed)
+
+    assertEquals(changed, credentials.findByUser(user))
+    assertEquals(otherCredentials, credentials.findByUser(other))
+    assertEquals(2L, transaction(database) { CredentialsTable.selectAll().count() })
+  }
+
+  @Test
+  fun `concurrent saves of new credentials into an empty table all succeed`() {
+    // save decides with a plain SELECT: an UPDATE that matched no row would lock the gap on
+    // MySQL/MariaDB, and the inserts that follow would deadlock
+    val count = 16
+    val accounts = (1..count).map { newUser("Saver$it") }
+    val pool = Executors.newFixedThreadPool(count)
+    val start = CountDownLatch(1)
+    try {
+      val tasks = accounts.mapIndexed { i, user ->
+        pool.submit {
+          start.await()
+          credentials.save(
+            UserCredentials.create(
+              user,
+              HashedPassword(PasswordHash("hash-$i"), HashingAlgorithm.BCRYPT),
+              null,
+            )
+          )
+        }
+      }
       start.countDown()
       tasks.forEach { it.get(60, TimeUnit.SECONDS) }
     } finally {

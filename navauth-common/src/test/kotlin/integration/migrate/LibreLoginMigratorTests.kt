@@ -195,7 +195,7 @@ class LibreLoginMigratorTests {
   @Test
   fun `a name that already exists in NavAuth in any letter case is skipped`() {
     val existing = User.nonPremium(UserUuid(UUID.randomUUID()), Username(name()))
-    users.save(existing)
+    users.insert(existing)
     val (hash, salt, algo) = libreLoginBCrypt("Secret123")
     val duplicate =
       Row(UUID.randomUUID(), existing.username.value.uppercase(), null, hash, salt, algo)
@@ -212,8 +212,8 @@ class LibreLoginMigratorTests {
     val existingCracked = User.nonPremium(UserUuid(UUID.randomUUID()), Username(name()))
     val mojangId = MojangId(UUID.randomUUID())
     val existingPremium = User.premium(UserUuid(mojangId.value), Username(name()), mojangId)
-    users.save(existingCracked)
-    users.save(existingPremium)
+    users.insert(existingCracked)
+    users.insert(existingPremium)
     val (hash, salt, algo) = libreLoginBCrypt("Secret123")
     val sameUuid = Row(existingCracked.uuid.value, name(), null, hash, salt, algo)
     val sameMojangUuid = Row(UUID.randomUUID(), name(), mojangId.value)

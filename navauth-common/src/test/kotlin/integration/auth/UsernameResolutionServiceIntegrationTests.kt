@@ -87,7 +87,7 @@ class UsernameResolutionServiceIntegrationTests {
     val username = Username(generateRandomString(10))
     val mojangId = MojangId(UUID.randomUUID())
     val userUuid = UserUuid(UUID.randomUUID())
-    userRepository.save(User.premium(userUuid, username, mojangId))
+    userRepository.insert(User.premium(userUuid, username, mojangId))
     fakeProfileService.addProfile(username, MojangProfile(mojangId, username))
 
     val existingUser = userService.findUserByUsernameIgnoreCase(username.value)!!
@@ -105,7 +105,7 @@ class UsernameResolutionServiceIntegrationTests {
   @Test
   fun `existing nonpremium user same connection username returns success none encryption`() {
     val username = Username(generateRandomString(10))
-    userRepository.save(User.nonPremium(UserUuid(UUID.randomUUID()), username))
+    userRepository.insert(User.nonPremium(UserUuid(UUID.randomUUID()), username))
 
     val existingUser = userService.findUserByUsernameIgnoreCase(username.value)!!
     val result = usernameResolutionService.resolveUsernameConflicts(username, existingUser)
@@ -122,7 +122,7 @@ class UsernameResolutionServiceIntegrationTests {
     val premiumUsername = Username(invertCase(username.value))
     val premiumProfile = MojangProfile(MojangId(UUID.randomUUID()), premiumUsername)
     fakeProfileService.addProfile(username, premiumProfile)
-    userRepository.save(User.nonPremium(UserUuid(UUID.randomUUID()), username))
+    userRepository.insert(User.nonPremium(UserUuid(UUID.randomUUID()), username))
 
     val existingUser = userService.findUserByUsernameIgnoreCase(username.value)!!
     val result = usernameResolutionService.resolveUsernameConflicts(username, existingUser)
@@ -139,7 +139,7 @@ class UsernameResolutionServiceIntegrationTests {
   fun `premium username with existing nonpremium user and same username returns success`() {
     val username = Username(generateRandomString(10))
     fakeProfileService.addProfile(username, MojangProfile(MojangId(UUID.randomUUID()), username))
-    userRepository.save(User.nonPremium(UserUuid(UUID.randomUUID()), username))
+    userRepository.insert(User.nonPremium(UserUuid(UUID.randomUUID()), username))
 
     val existingUser = userService.findUserByUsernameIgnoreCase(username.value)!!
     val result = usernameResolutionService.resolveUsernameConflicts(username, existingUser)
@@ -157,7 +157,7 @@ class UsernameResolutionServiceIntegrationTests {
   fun `existing nonpremium user different connection username failure`() {
     val username = Username(generateRandomString(10))
     val connUsername = Username(generateRandomString(10))
-    userRepository.save(User.nonPremium(UserUuid(UUID.randomUUID()), username))
+    userRepository.insert(User.nonPremium(UserUuid(UUID.randomUUID()), username))
 
     val existingUser = userService.findUserByUsernameIgnoreCase(username.value)!!
     val result = usernameResolutionService.resolveUsernameConflicts(connUsername, existingUser)
@@ -175,7 +175,7 @@ class UsernameResolutionServiceIntegrationTests {
     val username = Username(generateRandomString(10, withNumbers = false))
     val connUsername = Username(invertCase(username.value))
     val mojangId = MojangId(UUID.randomUUID())
-    userRepository.save(User.premium(UserUuid(UUID.randomUUID()), username, mojangId))
+    userRepository.insert(User.premium(UserUuid(UUID.randomUUID()), username, mojangId))
     fakeProfileService.addProfile(username, MojangProfile(mojangId, username))
 
     val existingUser = userService.findUserByUsernameIgnoreCase(username.value)!!
@@ -194,7 +194,7 @@ class UsernameResolutionServiceIntegrationTests {
     val mojangId = MojangId(UUID.randomUUID())
     val existingUsername = Username(generateRandomString(10))
     val newUsername = Username(generateRandomString(10))
-    userRepository.save(User.premium(UserUuid(UUID.randomUUID()), existingUsername, mojangId))
+    userRepository.insert(User.premium(UserUuid(UUID.randomUUID()), existingUsername, mojangId))
     fakeProfileService.addProfile(newUsername, MojangProfile(mojangId, newUsername))
 
     val result = usernameResolutionService.resolveUsernameConflicts(newUsername, null)
@@ -213,7 +213,7 @@ class UsernameResolutionServiceIntegrationTests {
     val mojangId = MojangId(UUID.randomUUID())
     val existingUsername = Username(generateRandomString(10))
     val newUsername = Username(invertCase(existingUsername.value))
-    userRepository.save(User.premium(UserUuid(UUID.randomUUID()), existingUsername, mojangId))
+    userRepository.insert(User.premium(UserUuid(UUID.randomUUID()), existingUsername, mojangId))
     fakeProfileService.addProfile(newUsername, MojangProfile(mojangId, newUsername))
 
     val result = usernameResolutionService.resolveUsernameConflicts(newUsername, null)
@@ -232,7 +232,7 @@ class UsernameResolutionServiceIntegrationTests {
     val nonPremiumUuid = UserUuid(UUID.randomUUID())
     val username = Username(generateRandomString(10))
     fakeProfileService.addProfile(username, MojangProfile(MojangId(UUID.randomUUID()), username))
-    userRepository.save(User.nonPremium(nonPremiumUuid, username))
+    userRepository.insert(User.nonPremium(nonPremiumUuid, username))
 
     val existingUser = userService.findUserByUsernameIgnoreCase(username.value)!!
     val result = usernameResolutionService.resolveUsernameConflicts(username, existingUser)
@@ -251,7 +251,7 @@ class UsernameResolutionServiceIntegrationTests {
     val mojangId = MojangId(UUID.randomUUID())
     val existingUsername = Username(generateRandomString(10))
     val newUsername = Username(invertCase(existingUsername.value))
-    userRepository.save(User.premium(UserUuid(UUID.randomUUID()), existingUsername, mojangId))
+    userRepository.insert(User.premium(UserUuid(UUID.randomUUID()), existingUsername, mojangId))
     fakeProfileService.addProfile(newUsername, MojangProfile(mojangId, newUsername))
 
     val existingUser = userService.findUserByUsernameIgnoreCase(newUsername.value)!!
@@ -273,7 +273,7 @@ class UsernameResolutionServiceIntegrationTests {
     val oldName = Username(generateRandomString(10))
     val newName = Username(generateRandomString(10))
     val stored = User.premium(UserUuid(UUID.randomUUID()), oldName, accountA)
-    userRepository.save(stored)
+    userRepository.insert(stored)
     fakeProfileService.addSharedAnswer(newName, MojangProfile(accountA, newName))
     val accountB = MojangProfile(MojangId(UUID.randomUUID()), newName)
     fakeProfileService.addProfile(accountB)
@@ -298,7 +298,7 @@ class UsernameResolutionServiceIntegrationTests {
     val oldName = Username(generateRandomString(10))
     val newName = Username(generateRandomString(10))
     val stored = User.premium(UserUuid(UUID.randomUUID()), oldName, mojangId)
-    userRepository.save(stored)
+    userRepository.insert(stored)
     fakeProfileService.addSharedAnswer(newName, MojangProfile(mojangId, newName))
     fakeProfileService.addProfile(MojangProfile(mojangId, newName))
 
@@ -341,7 +341,7 @@ class UsernameResolutionServiceIntegrationTests {
     val mojangId = MojangId(UUID.randomUUID())
     val storedName = Username(generateRandomString(10))
     val newCase = Username(invertCase(storedName.value))
-    userRepository.save(User.premium(UserUuid(UUID.randomUUID()), storedName, mojangId))
+    userRepository.insert(User.premium(UserUuid(UUID.randomUUID()), storedName, mojangId))
     fakeProfileService.addSharedAnswer(newCase, MojangProfile(mojangId, newCase))
     // the APIs still know the stored spelling
     fakeProfileService.addProfile(MojangProfile(mojangId, storedName))
@@ -365,7 +365,7 @@ class UsernameResolutionServiceIntegrationTests {
     val oldName = Username(generateRandomString(10))
     val newName = Username(generateRandomString(10))
     val stored = User.premium(UserUuid(UUID.randomUUID()), oldName, mojangId)
-    userRepository.save(stored)
+    userRepository.insert(stored)
     fakeProfileService.addSharedAnswer(newName, MojangProfile(mojangId, newName))
     fakeProfileService.failing = true
 

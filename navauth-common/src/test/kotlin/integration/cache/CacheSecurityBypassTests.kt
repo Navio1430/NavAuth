@@ -113,7 +113,7 @@ class CacheSecurityBypassTests {
     userService.findUserByUsernameIgnoreCaseCached(user.username.value)
     userService.findUserByUuidCached(user.uuid)
     val premium = User.premium(user.uuid, user.username, MojangId(UUID.randomUUID()))
-    usersBehindTheCache.save(premium)
+    usersBehindTheCache.update(premium)
 
     assertEquals(premium, userService.findUserByUsernameIgnoreCase(user.username.value))
     assertEquals(premium, userService.findUserByUuid(user.uuid))
@@ -127,7 +127,7 @@ class CacheSecurityBypassTests {
     val oldName = user.username.value
     userService.findUserByUsernameIgnoreCaseCached(oldName)
     val renamed = user.withNewUsername(Username("P" + generateRandomString(10)))
-    usersBehindTheCache.save(renamed)
+    usersBehindTheCache.update(renamed)
 
     assertNull(userService.findUserByUsernameIgnoreCase(oldName))
     assertFailsWith<UserResolveException.UsernameNotFound> {
@@ -142,7 +142,7 @@ class CacheSecurityBypassTests {
     val copy =
       assertNotNull(userService.findUserByUsernameIgnoreCaseCached(user.username.value).value)
     val switched = User.premium(user.uuid, user.username, MojangId(UUID.randomUUID()))
-    usersBehindTheCache.save(switched)
+    usersBehindTheCache.update(switched)
 
     assertFailsWith<UserChangedException> {
       userService.migrateUsername(copy, Username("P" + generateRandomString(10)))

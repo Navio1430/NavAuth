@@ -131,7 +131,7 @@ class DatabaseReadCacheTests {
     val steve = cracked("Steve").also { proxy.users.insert(it) }
 
     assertFalse(proxy.users.findByUsernameIgnoreCaseCached("steve").fromCache)
-    behindTheCache.save(steve.withNewUsername(Username("Alex")))
+    behindTheCache.update(steve.withNewUsername(Username("Alex")))
     val hit = proxy.users.findByUsernameIgnoreCaseCached("STEVE")
     assertTrue(hit.fromCache)
     assertEquals(steve, hit.value)
@@ -148,7 +148,7 @@ class DatabaseReadCacheTests {
     val steve = cracked("Steve").also { proxy.users.insert(it) }
     proxy.users.findByUsernameIgnoreCaseCached("steve")
     val premium = User.premium(steve.uuid, Username("Steve"), MojangId(UUID.randomUUID()))
-    behindTheCache.save(premium)
+    behindTheCache.update(premium)
 
     assertEquals(premium, proxy.users.findByUsernameIgnoreCase("steve"))
     assertEquals(premium, proxy.users.findByUsernameIgnoreCaseCached("steve").value)
@@ -167,10 +167,10 @@ class DatabaseReadCacheTests {
         UserUuid(UUID.fromString("ffffffff-0000-0000-0000-000000000001")),
         Username("TWIN"),
       )
-    proxy.users.save(high)
+    proxy.users.insert(high)
     assertEquals(high, proxy.users.findByUsernameIgnoreCaseCached("twin").value)
 
-    proxy.users.save(low)
+    proxy.users.insert(low)
 
     assertEquals(low, proxy.users.findByUsernameIgnoreCaseCached("twin").value)
     assertEquals(
@@ -187,7 +187,7 @@ class DatabaseReadCacheTests {
     // "no account named Alex", cached
     assertNull(proxy.users.findByUsernameIgnoreCaseCached("alex").value)
 
-    proxy.users.save(steve.withNewUsername(Username("Alex")))
+    proxy.users.update(steve.withNewUsername(Username("Alex")))
 
     assertNull(proxy.users.findByUsernameIgnoreCaseCached("steve").value)
     assertEquals("Alex", proxy.users.findByUsernameIgnoreCaseCached("alex").value?.username?.value)
@@ -201,10 +201,10 @@ class DatabaseReadCacheTests {
     proxy.users.findByUsernameIgnoreCaseCached("steve")
     val premium = User.premium(steve.uuid, steve.username, MojangId(UUID.randomUUID()))
 
-    proxy.users.save(premium)
+    proxy.users.update(premium)
     assertEquals(premium, proxy.users.findByUsernameIgnoreCaseCached("steve").value)
 
-    proxy.users.save(premium.toNonPremium())
+    proxy.users.update(premium.toNonPremium())
     assertEquals(premium.toNonPremium(), proxy.users.findByUsernameIgnoreCaseCached("steve").value)
   }
 
@@ -250,7 +250,7 @@ class DatabaseReadCacheTests {
 
     assertFailsWith<IllegalStateException> {
       transaction(database) {
-        proxy.users.save(renamed)
+        proxy.users.update(renamed)
         // inside the writing transaction: the database (uncommitted row), never the cache
         val inside = proxy.users.findByUserUuidCached(steve.uuid)
         assertFalse(inside.fromCache)
@@ -264,7 +264,7 @@ class DatabaseReadCacheTests {
     assertEquals(steve, after.value)
 
     transaction(database) {
-      proxy.users.save(renamed)
+      proxy.users.update(renamed)
       // not committed yet: another thread still gets the committed copy from the cache
       val other = Executors.newSingleThreadExecutor()
       try {
@@ -283,7 +283,7 @@ class DatabaseReadCacheTests {
     val steve = cracked("Steve").also { proxy.users.insert(it) }
     val ticket = proxy.cache.ticket()
     // a read that started before this commit answers the old row ...
-    proxy.users.save(steve.withNewUsername(Username("Alex")))
+    proxy.users.update(steve.withNewUsername(Username("Alex")))
     // ... and tries to cache it after the commit's invalidation
     proxy.cache.putUser(ticket, DatabaseReadCache.nameKey("steve"), steve)
 
@@ -328,7 +328,7 @@ class DatabaseReadCacheTests {
     val proxy = Stack(longTtl().apply { enabled = false })
     val steve = cracked("Steve").also { proxy.users.insert(it) }
     proxy.users.findByUsernameIgnoreCaseCached("steve")
-    behindTheCache.save(steve.withNewUsername(Username("Alex")))
+    behindTheCache.update(steve.withNewUsername(Username("Alex")))
 
     assertFalse(proxy.users.findByUsernameIgnoreCaseCached("steve").fromCache)
     assertNull(proxy.users.findByUsernameIgnoreCaseCached("steve").value)
@@ -346,7 +346,7 @@ class DatabaseReadCacheTests {
     b.credentials.findSummaryByUserCached(steve)
 
     a.credentials.insert(UserCredentials.create(steve, password("new"), secret))
-    a.users.save(steve.withNewUsername(Username("Alex")))
+    a.users.update(steve.withNewUsername(Username("Alex")))
 
     assertNull(b.users.findByUsernameIgnoreCaseCached("steve").value)
     assertEquals(withTwoFactor, b.credentials.findSummaryByUserCached(steve))
@@ -391,7 +391,7 @@ class DatabaseReadCacheTests {
 
     // A's circuit is open: the switch to cracked is not heard by B
     aRedis.setReachable(false)
-    a.users.save(bob.toNonPremium())
+    a.users.update(bob.toNonPremium())
     assertFalse(a.bus.coherent)
     assertTrue(b.users.findByUsernameIgnoreCaseCached("bob").value!!.isPremium)
     // A itself keeps entries only briefly meanwhile
@@ -414,7 +414,7 @@ class DatabaseReadCacheTests {
     b.users.findByUsernameIgnoreCaseCached("steve")
     b.users.findByUserUuidCached(steve.uuid)
     // renamed by hand in the database: no proxy heard of it
-    behindTheCache.save(steve.withNewUsername(Username("Alex")))
+    behindTheCache.update(steve.withNewUsername(Username("Alex")))
     assertEquals(steve, b.users.findByUsernameIgnoreCaseCached("steve").value)
 
     a.cache.changedName("STEVE")

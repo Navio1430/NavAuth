@@ -20,6 +20,7 @@ package integration.database
 
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import org.junit.jupiter.api.Test
@@ -31,7 +32,7 @@ import pl.spcode.navauth.common.domain.user.Username
 abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
 
   @Test
-  fun `save then find user by uuid`() {
+  fun `insert then find user by uuid`() {
     val user =
       User.premium(
         id = UserUuid(UUID.randomUUID()),
@@ -40,7 +41,7 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
         requiresCredentials = true,
       )
 
-    users.save(user)
+    users.insert(user)
 
     val found = users.findByUserUuid(user.uuid)
     assertNotNull(found)
@@ -51,7 +52,7 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
   fun `find user by case-insensitive username`() {
     val user = User.nonPremium(UserUuid(UUID.randomUUID()), Username("MixedCase"))
 
-    users.save(user)
+    users.insert(user)
 
     val found = users.findByUsernameIgnoreCase("mixedcase")
     assertNotNull(found)
@@ -74,7 +75,7 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
         requiresCredentials = false,
       )
 
-    users.save(user)
+    users.insert(user)
 
     val found = users.findByMojangUuid(mojangId)
     assertNotNull(found)
@@ -82,23 +83,49 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
   }
 
   @Test
-  fun `save is an upsert and does not duplicate`() {
+  fun `update changes the account with the same uuid and nothing else`() {
     val id = UserUuid(UUID.randomUUID())
-    users.save(User.nonPremium(id, Username("First")))
-    users.save(User.premium(id, Username("Second"), MojangId(UUID.randomUUID())))
+    val other = User.nonPremium(UserUuid(UUID.randomUUID()), Username("Other"))
+    users.insert(User.nonPremium(id, Username("First")))
+    users.insert(other)
+
+    users.update(User.premium(id, Username("Second"), MojangId(UUID.randomUUID())))
 
     val found = users.findByUserUuid(id)
     assertNotNull(found)
     assertEquals(Username("Second"), found.username)
     assertEquals(true, found.isPremium)
+    assertNull(users.findByUsernameIgnoreCase("first"))
+    assertEquals(other, users.findByUserUuid(other.uuid))
+  }
+
+  @Test
+  fun `update with unchanged values succeeds`() {
+    // MySQL/MariaDB report changed rows unless the driver counts matched ones
+    val user = User.nonPremium(UserUuid(UUID.randomUUID()), Username("Same"))
+    users.insert(user)
+
+    users.update(user)
+
+    assertEquals(user, users.findByUserUuid(user.uuid))
+  }
+
+  @Test
+  fun `update of an account that does not exist fails and creates nothing`() {
+    val user = User.nonPremium(UserUuid(UUID.randomUUID()), Username("Ghost"))
+
+    assertFailsWith<IllegalStateException> { users.update(user) }
+
+    assertNull(users.findByUserUuid(user.uuid))
+    assertNull(users.findByUsernameIgnoreCase("ghost"))
   }
 
   @Test
   fun `duplicate usernames resolve to the lowest uuid in any letter case`() {
     val low = UserUuid(UUID.fromString("00000000-0000-0000-0000-000000000001"))
     val high = UserUuid(UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"))
-    users.save(User.nonPremium(high, Username("Twin")))
-    users.save(User.nonPremium(low, Username("TWIN")))
+    users.insert(User.nonPremium(high, Username("Twin")))
+    users.insert(User.nonPremium(low, Username("TWIN")))
 
     assertEquals(low, users.findByUsernameIgnoreCase("twin")?.uuid)
     assertEquals(high, users.findByExactUsername("Twin")?.uuid)
@@ -109,8 +136,8 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
     val mojangId = MojangId(UUID.randomUUID())
     val low = UserUuid(UUID.fromString("00000000-0000-0000-0000-000000000002"))
     val high = UserUuid(UUID.fromString("ffffffff-ffff-ffff-ffff-fffffffffffe"))
-    users.save(User.premium(high, Username("Second"), mojangId))
-    users.save(User.premium(low, Username("First"), mojangId))
+    users.insert(User.premium(high, Username("Second"), mojangId))
+    users.insert(User.premium(low, Username("First"), mojangId))
 
     assertEquals(low, users.findByMojangUuid(mojangId)?.uuid)
   }
@@ -118,7 +145,7 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
   @Test
   fun `cracked accounts keep a null mojang uuid`() {
     val user = User.nonPremium(UserUuid(UUID.randomUUID()), Username("NoMojang"))
-    users.save(user)
+    users.insert(user)
 
     assertNull(users.findByUserUuid(user.uuid)?.mojangUuid)
   }

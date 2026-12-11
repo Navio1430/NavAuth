@@ -21,7 +21,12 @@ package pl.spcode.navauth.common.domain.user
 import pl.spcode.navauth.common.domain.common.CachedRead
 
 interface UserRepository {
-  fun save(user: User)
+  /**
+   * Changes the stored account that has [user]'s uuid to [user]. Never creates an account.
+   *
+   * @throws IllegalStateException when no account has that uuid
+   */
+  fun update(user: User)
 
   /** Stores a new user; fails when a user with the same uuid exists, which stays unchanged. */
   fun insert(user: User)

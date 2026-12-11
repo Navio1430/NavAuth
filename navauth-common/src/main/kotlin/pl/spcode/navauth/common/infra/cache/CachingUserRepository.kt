@@ -43,7 +43,7 @@ constructor(
   private val cache: DatabaseReadCache,
 ) : UserRepository {
 
-  override fun save(user: User) = write(user) { delegate.save(user) }
+  override fun update(user: User) = write(user) { delegate.update(user) }
 
   override fun insert(user: User) = write(user) { delegate.insert(user) }
 

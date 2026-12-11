@@ -130,7 +130,7 @@ class RedisDatabaseCacheTests {
       )
     )
     val renamed = steve.withNewUsername(Username("Alex${UUID.randomUUID().toString().take(6)}"))
-    a.users.save(renamed)
+    a.users.update(renamed)
 
     waitUntil { !b.users.findByUsernameIgnoreCaseCached(steve.username.value).fromCache }
     waitUntil { b.credentials.findSummaryByUserCached(steve)?.isTwoFactorEnabled == true }

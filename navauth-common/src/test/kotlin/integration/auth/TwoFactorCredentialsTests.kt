@@ -48,7 +48,7 @@ class TwoFactorCredentialsTests {
   @Test
   fun `cracked account with only 2FA cannot disable it and keeps its credentials`() {
     val user = Factory.createNonPremiumUser()
-    userRepository.save(user)
+    userRepository.insert(user)
     val secret: TOTPSecret = TOTP2FA().generateSecret()
     credentialsRepository.save(UserCredentials.create(user, null, secret))
 
@@ -62,7 +62,7 @@ class TwoFactorCredentialsTests {
   @Test
   fun `forcesetpassword creates credentials for a cracked account without them`() {
     val user = Factory.createNonPremiumUser()
-    userRepository.save(user)
+    userRepository.insert(user)
     assertNull(credentialsRepository.findByUser(user))
 
     credentialsService.updatePassword(user, "newpassword1").get(30, TimeUnit.SECONDS)

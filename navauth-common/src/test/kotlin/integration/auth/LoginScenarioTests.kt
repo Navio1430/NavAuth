@@ -585,7 +585,7 @@ class LoginScenarioTests {
 
     // switched to cracked where this proxy did not hear of it (another proxy without Redis)
     val cracked = premium.toNonPremium()
-    behindTheCache().save(cracked)
+    behindTheCache().update(cracked)
 
     assertEquals(Outcome.JoinAgain, join(name, id))
     assertEquals(Outcome.PasswordLogin(cracked), join(name, id))
@@ -598,7 +598,7 @@ class LoginScenarioTests {
     assertEquals(Outcome.PasswordLogin(account), join(name, null))
     val id = mojangAccount(name)
     val premium = User.premium(account.uuid, account.username, id)
-    behindTheCache().save(premium)
+    behindTheCache().update(premium)
 
     // the copy said cracked, the database says premium: online mode, never a password login
     assertEquals(Outcome.MojangAuthFailed, join(name, null))
@@ -612,7 +612,7 @@ class LoginScenarioTests {
     val account = premiumLogin(name, id)
     assertEquals(Outcome.PremiumLogin(account), join(name, id))
     // another proxy switched the account to cracked; this proxy still caches it as premium
-    behindTheCache().save(account.toNonPremium())
+    behindTheCache().update(account.toNonPremium())
     val newCase = invertCase(name)
     mojangRename(id, name, newCase)
 
@@ -844,8 +844,8 @@ class LoginScenarioTests {
     val id = mojangAccount(name)
     val low = UserUuid(UUID.fromString("00000000-0000-0000-0000-${randomHex(12)}"))
     val high = UserUuid(UUID.fromString("ffffffff-ffff-ffff-ffff-${randomHex(12)}"))
-    userRepository.save(User.premium(high, Username(name), MojangId(UUID.randomUUID())))
-    userRepository.save(User.premium(low, Username(name), id))
+    userRepository.insert(User.premium(high, Username(name), MojangId(UUID.randomUUID())))
+    userRepository.insert(User.premium(low, Username(name), id))
 
     assertEquals(low, stored(name)!!.uuid)
     assertEquals(low, premiumLogin(name, id).uuid)
@@ -942,7 +942,7 @@ class LoginScenarioTests {
   /** A premium account as an older LibreLogin import stored it: password and credentials. */
   private fun importedPremiumWithPassword(name: String, id: MojangId, totp: String?): User {
     val user = User.premium(UserUuid(UUID.randomUUID()), Username(name), id, true)
-    userRepository.save(user)
+    userRepository.insert(user)
     credentialsRepository.save(
       UserCredentials.create(user, password(), totp?.let { TOTPSecret(it) })
     )

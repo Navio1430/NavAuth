@@ -21,26 +21,20 @@ package pl.spcode.navauth.common.migrate.migrator.navauth
 import com.google.inject.Inject
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.Table
-import org.jetbrains.exposed.v1.core.statements.BatchUpsertStatement
-import org.jetbrains.exposed.v1.core.vendors.H2Dialect
 import org.jetbrains.exposed.v1.jdbc.Database
-import org.jetbrains.exposed.v1.jdbc.batchUpsert
+import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.config.MigrationConfig
-import pl.spcode.navauth.common.domain.credentials.UserCredentials
-import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
 import pl.spcode.navauth.common.infra.persistence.exposed.UsersTable
-import pl.spcode.navauth.common.infra.persistence.exposed.isMysqlFamily
-import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
-import pl.spcode.navauth.common.infra.persistence.impl.user.UserRepositoryImpl
 import pl.spcode.navauth.common.infra.persistence.mapper.toUser
 import pl.spcode.navauth.common.infra.persistence.mapper.toUserCredentials
 import pl.spcode.navauth.common.migrate.MigrationManager
+import pl.spcode.navauth.common.migrate.error.MigrationException
 import pl.spcode.navauth.common.migrate.error.SourceDatabaseConnectException
 import pl.spcode.navauth.common.migrate.error.SourceTableNotFoundException
 import pl.spcode.navauth.common.shared.PluginDirectory
@@ -62,15 +56,6 @@ constructor(
   private val targetDatabase: Database
     get() = databaseManager.database
 
-  // H2 runs a batch upsert as MERGE ... USING (VALUES (?, ...)) and types the VALUES columns from
-  // the first row of the batch: a NULL there (a cracked user's Mojang UUID, a 2FA-only password)
-  // turns that column into NULL for every later row of the batch. H2 targets therefore upsert
-  // row by row, like the repositories do.
-  private val targetUsers by lazy { UserRepositoryImpl(targetDatabase) }
-  private val targetCredentials by lazy { UserCredentialsRepositoryImpl(targetDatabase) }
-
-  private fun Database.isH2(): Boolean = dialect is H2Dialect
-
   fun init() {
     try {
       sourceDatabaseManager.configureDataSource(MigrationManager.MIGRATION_SOURCE_POOL_NAME)
@@ -89,12 +74,37 @@ constructor(
     sourceDatabaseManager.closeConnections()
   }
 
+  /**
+   * Copies both tables into the target in one target transaction: a failure leaves the target
+   * empty, so the copy can simply run again.
+   *
+   * @throws MigrationException when the target already has accounts or credentials
+   */
   fun migrateAll() {
-    migrateTable("navauth_users", { countRows(UsersTable) }) { offset, limit ->
-      copyUsers(offset, limit)
+    transaction(targetDatabase) {
+      refuseNonEmptyTarget()
+      migrateTable("navauth_users", { countRows(UsersTable) }) { offset, limit ->
+        copyUsers(offset, limit)
+      }
+      migrateTable("navauth_credentials", { countRows(CredentialsTable) }) { offset, limit ->
+        copyCredentials(offset, limit)
+      }
     }
-    migrateTable("navauth_credentials", { countRows(CredentialsTable) }) { offset, limit ->
-      copyCredentials(offset, limit)
+  }
+
+  /**
+   * The copy only adds rows. Into a database that players already used it would mix two account
+   * sets (a name or uuid in both), so it is refused before anything is written.
+   */
+  private fun refuseNonEmptyTarget() {
+    val hasRows =
+      !UsersTable.selectAll().limit(1).empty() || !CredentialsTable.selectAll().limit(1).empty()
+    if (hasRows) {
+      throw MigrationException(
+        "The database in database.yml already has NavAuth accounts. The NAVAUTH migration copies " +
+          "only into an empty database: point database.yml at a new, empty database (or empty " +
+          "navauth_users and navauth_credentials there) and run it again."
+      )
     }
   }
 
@@ -141,20 +151,13 @@ constructor(
       }
     if (users.isEmpty()) return 0
 
-    transaction(targetDatabase) {
-      val setValues: BatchUpsertStatement.(User) -> Unit = { user ->
-        this[UsersTable.uuid] = user.uuid.value
-        this[UsersTable.mojangUuid] = user.mojangUuid?.value
-        this[UsersTable.username] = user.username.value
-        this[UsersTable.usernameLowercase] = user.username.value.lowercase()
-        this[UsersTable.credentialsRequired] = user.credentialsRequired
-      }
-
-      when {
-        targetDatabase.isH2() -> users.forEach { targetUsers.save(it) }
-        targetDatabase.isMysqlFamily() -> UsersTable.batchUpsert(users, body = setValues)
-        else -> UsersTable.batchUpsert(users, UsersTable.uuid, body = setValues)
-      }
+    // inside migrateAll's target transaction
+    UsersTable.batchInsert(users, shouldReturnGeneratedValues = false) { user ->
+      this[UsersTable.uuid] = user.uuid.value
+      this[UsersTable.mojangUuid] = user.mojangUuid?.value
+      this[UsersTable.username] = user.username.value
+      this[UsersTable.usernameLowercase] = user.username.value.lowercase()
+      this[UsersTable.credentialsRequired] = user.credentialsRequired
     }
 
     return users.size.toLong()
@@ -171,20 +174,11 @@ constructor(
       }
     if (credentials.isEmpty()) return 0
 
-    transaction(targetDatabase) {
-      val setValues: BatchUpsertStatement.(UserCredentials) -> Unit = { credentialsRow ->
-        this[CredentialsTable.uuid] = credentialsRow.userUuid.value
-        this[CredentialsTable.passwordHash] = credentialsRow.hashedPassword?.passwordHash?.value
-        this[CredentialsTable.algo] = credentialsRow.hashedPassword?.algo
-        this[CredentialsTable.twoFactorSecret] = credentialsRow.totpSecret?.value
-      }
-
-      when {
-        targetDatabase.isH2() -> credentials.forEach { targetCredentials.save(it) }
-        targetDatabase.isMysqlFamily() ->
-          CredentialsTable.batchUpsert(credentials, body = setValues)
-        else -> CredentialsTable.batchUpsert(credentials, CredentialsTable.uuid, body = setValues)
-      }
+    CredentialsTable.batchInsert(credentials, shouldReturnGeneratedValues = false) { row ->
+      this[CredentialsTable.uuid] = row.userUuid.value
+      this[CredentialsTable.passwordHash] = row.hashedPassword?.passwordHash?.value
+      this[CredentialsTable.algo] = row.hashedPassword?.algo
+      this[CredentialsTable.twoFactorSecret] = row.totpSecret?.value
     }
 
     return credentials.size.toLong()
