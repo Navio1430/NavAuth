@@ -41,21 +41,24 @@ import org.yaml.snakeyaml.reader.UnicodeReader
  */
 internal object ConfigYaml {
 
-  /** Parses [path]; null when the file is empty. */
+  /**
+   * Parses [path]; null when the file is empty.
+   *
+   * @throws ConfigMigrationException without a cause: SnakeYAML's exceptions quote the line, which
+   *   may hold a password, and the startup logs the whole chain
+   */
   fun read(path: Path): Node? {
     try {
       return Files.newInputStream(path).use { input ->
         Yaml(LoaderOptions()).compose(UnicodeReader(input))
       }
     } catch (e: MarkedYAMLException) {
-      // the message of SnakeYAML quotes the line, which may hold a password: only the position
       val mark = e.problemMark
       val where = if (mark != null) " at line ${mark.line + 1}, column ${mark.column + 1}" else ""
-      throw ConfigMigrationException("${path.fileName} is not valid YAML: ${e.problem}$where", e)
+      throw ConfigMigrationException("${path.fileName} is not valid YAML: ${e.problem}$where")
     } catch (e: YAMLException) {
       throw ConfigMigrationException(
-        "${path.fileName} is not valid YAML (${e.javaClass.simpleName})",
-        e,
+        "${path.fileName} is not valid YAML (${e.javaClass.simpleName})"
       )
     }
   }

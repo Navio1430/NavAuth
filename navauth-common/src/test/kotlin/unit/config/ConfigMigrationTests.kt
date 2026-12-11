@@ -242,7 +242,8 @@ class ConfigMigrationTests :
       val e = shouldThrow<ConfigMigrationException> { migrator(folder).migrate() }
 
       e.message shouldContain "general.yml"
-      e.message shouldNotContain "secret-value"
+      // the startup logs the whole exception chain
+      e.stackTraceToString() shouldNotContain "secret-value"
       snapshot(folder) shouldBe before
     }
 

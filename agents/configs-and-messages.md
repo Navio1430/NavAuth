@@ -103,8 +103,9 @@ Every write goes through `ConfigFileStore` (`AtomicConfigFileStore`: `<name>.tmp
 target, `force`, then an atomic move over the target), so a reader or a restart finds the old file
 or the new one, never a part. A new file gets the POSIX permissions of `general.yml` (it may hold
 the database password). A `ConfigMigrationException` (or any other error) stops the startup: the
-proxy shuts down, as for any config error. Its message names the file and never quotes a line
-(SnakeYAML's own message would show the line, which may hold a password).
+proxy shuts down, as for any config error. Its message names the file and never quotes a line,
+and it has no cause: SnakeYAML's exceptions show the line, which may hold a password, and the
+startup logs the whole exception chain.
 
 **Version 1, `SplitGeneralConfigMigration`:** the sections `databaseConfig`, `passwordsConfig` +
 `encryptionQueueConfig`, `twoFactorAuthConfig`, `usernamesConfig`, `mojangAPIConfig` of
