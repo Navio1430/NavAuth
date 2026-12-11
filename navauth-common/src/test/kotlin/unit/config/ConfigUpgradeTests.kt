@@ -29,6 +29,8 @@ import java.nio.file.Files
 import kotlin.reflect.KClass
 import pl.spcode.navauth.common.config.GeneralConfig
 import pl.spcode.navauth.common.config.MessagesConfig
+import pl.spcode.navauth.common.config.MojangAPIConfig
+import pl.spcode.navauth.common.domain.mojang.MojangProfileApi
 import pl.spcode.navauth.common.module.YamlConfigModule
 
 /**
@@ -73,6 +75,30 @@ class ConfigUpgradeTests :
 
         file.readText() shouldContain "configVersion: 0"
       }
+    }
+
+    test("general.yml from 0.4.0 keeps its apiOrder without PLAYERDB and gets the cooldowns") {
+      val file = tempFile()
+      load(GeneralConfig::class, file)
+      val before050 =
+        file
+          .readLines()
+          .filterNot {
+            it.trim() == "- PLAYERDB" ||
+              it.trimStart().startsWith("rateLimitCooldown:") ||
+              it.trimStart().startsWith("failureCooldown:")
+          }
+          .joinToString(System.lineSeparator())
+      file.writeText(before050)
+      file.readText() shouldNotContain "PLAYERDB\n"
+
+      val config = load(GeneralConfig::class, file).mojangAPIConfig
+
+      config.apiOrder shouldBe listOf(MojangProfileApi.MINETOOLS, MojangProfileApi.MOJANG)
+      config.rateLimitCooldown shouldBe MojangAPIConfig().rateLimitCooldown
+      config.failureCooldown shouldBe MojangAPIConfig().failureCooldown
+      file.readText() shouldContain "rateLimitCooldown:"
+      file.readText() shouldContain "failureCooldown:"
     }
 
     test("messages.yml without a key added in 0.4.0 gets its default and keeps the rest") {

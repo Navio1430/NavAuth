@@ -34,7 +34,9 @@ constructor(
   private val config: MojangAPIConfig,
   private val mojangProfileService: MojangProfileServiceImpl,
   private val mineToolsProfileService: MineToolsProfileService,
+  private val playerDbProfileService: PlayerDbProfileService,
   private val profileCache: ProfileCache,
+  private val cooldowns: ProfileApiCooldowns,
 ) : ProfileService {
 
   override fun fetchProfileInfo(
@@ -57,14 +59,20 @@ constructor(
     // Mojang's own "not found" is the authoritative answer; another API's failure cannot override
     // it
     var mojangNotFound = false
-    for (api in config.apiOrder) {
+    // an API that failed or was skipped for a rate limit: the lookup cannot say "not found"
+    var undecided = false
+    val plan = cooldowns.plan(config.apiOrder)
+    for (api in plan.ask) {
       try {
         val profile =
           when (api) {
+            MojangProfileApi.PLAYERDB ->
+              playerDbProfileService.fetchProfileInfo(usernameCaseIgnored)
             MojangProfileApi.MINETOOLS ->
               mineToolsProfileService.fetchProfileInfo(usernameCaseIgnored)
             MojangProfileApi.MOJANG -> mojangProfileService.fetchProfileInfo(usernameCaseIgnored)
           }
+        cooldowns.onAnswer(api)
         if (profile != null) {
           profileCache.putFound(username, profile)
           return profile
@@ -73,13 +81,30 @@ constructor(
           mojangNotFound = true
         }
         outcomes.add("$api: not found")
-      } catch (ex: Exception) {
+      } catch (ex: ProfileApiNoAnswerException) {
+        // the API works: no cooldown, but its missing answer is not "not found"
+        cooldowns.onAnswer(api)
         exceptions.add(ex)
+        undecided = true
+        outcomes.add("$api: no answer")
+      } catch (ex: ProfileApiRateLimitedException) {
+        cooldowns.onRateLimited(api, ex.retryAfter)
+        exceptions.add(ex)
+        undecided = true
+        outcomes.add("$api: rate limited")
+      } catch (ex: Exception) {
+        cooldowns.onFailure(api, ex)
+        exceptions.add(ex)
+        undecided = true
         outcomes.add("$api: failed")
       }
     }
+    for ((api, left) in plan.rateLimited) {
+      undecided = true
+      outcomes.add("$api: rate limited, not asked for ${left.toSeconds()} s")
+    }
 
-    if (exceptions.isNotEmpty() && !mojangNotFound) {
+    if (undecided && !mojangNotFound) {
       throw ProfileApiFetchException(usernameCaseIgnored, exceptions, outcomes.joinToString(", "))
     }
     if (useNotFoundCache) {

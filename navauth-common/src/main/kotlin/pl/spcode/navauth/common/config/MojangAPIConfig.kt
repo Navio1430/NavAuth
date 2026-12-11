@@ -30,10 +30,25 @@ class MojangAPIConfig : OkaeriConfig() {
 
   @Comment(
     "Order of API providers to use when resolving a Mojang profile.",
-    "Available providers: MINETOOLS, MOJANG",
+    "Available providers: PLAYERDB, MINETOOLS, MOJANG",
     "The first provider in this list that returns a result will be used.",
+    "A provider that is rate limited or recently failed is skipped or asked last (see below).",
   )
-  var apiOrder: List<MojangProfileApi> = listOf(MojangProfileApi.MINETOOLS, MojangProfileApi.MOJANG)
+  var apiOrder: List<MojangProfileApi> =
+    listOf(MojangProfileApi.PLAYERDB, MojangProfileApi.MINETOOLS, MojangProfileApi.MOJANG)
 
   @Comment("Timeout for each individual API call") var apiTimeout: Duration = Duration.ofSeconds(5)
+
+  @Comment(
+    "A provider that answers HTTP 429 (too many requests) is not asked until the time in its",
+    "Retry-After header has passed (at most 1 hour). Without that header (Mojang sends none) it is",
+    "not asked for this long; every further 429 in a row doubles it, up to 10 minutes.",
+  )
+  var rateLimitCooldown: Duration = Duration.ofSeconds(60)
+
+  @Comment(
+    "A provider that failed (timeout, server error, unreadable answer) is asked after the others",
+    "for this long. 0s keeps asking it in its place in apiOrder.",
+  )
+  var failureCooldown: Duration = Duration.ofSeconds(30)
 }

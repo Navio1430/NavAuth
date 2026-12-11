@@ -56,11 +56,23 @@
 + A player disconnected during login no longer causes warnings about choosing or connecting to a server
 ```
 
+**Premium name lookups**
+```diff
++ PlayerDB (playerdb.co) as a new profile API; new installs ask it first (PLAYERDB, MINETOOLS, MOJANG)
++ A profile API that answers "too many requests" is not asked again until the time it gives has
+  passed; Mojang, which gives none, waits rateLimitCooldown, doubled while it keeps refusing
++ A profile API that failed is asked after the others for failureCooldown, so one slow API does not
+  slow down every join
++ Profile API requests identify NavAuth in their User-Agent header
+```
+
 ### Config
 **General** config:
 ```diff
 + twoFactorAuthConfig.accountName
 + maxPreAuthHold
++ mojangAPIConfig.rateLimitCooldown
++ mojangAPIConfig.failureCooldown
 ```
 
 **Messages** config:
@@ -86,6 +98,8 @@
   working. Without it nothing else changes: players who have 2FA still log in with their codes.
 - A changed `twoFactorSetupInstruction` text is not carried over: the new `twoFactorSetupScanMap`
   starts with its default text.
+- `mojangAPIConfig.apiOrder` in an existing `general.yml` stays as it is. Add `- PLAYERDB` to the
+  list (first, to ask it first) to use PlayerDB.
 
 
 ## 0.4.0

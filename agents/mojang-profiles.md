@@ -14,8 +14,11 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | --- | --- |
 | `common/application/mojang/ProfileService.kt` | `fetchProfileInfo(usernameCaseIgnored, useNotFoundCache = false): MojangProfile?` |
 | `common/application/mojang/ProfileApiFetchException.kt` | "could not decide"; carries `causes` |
-| `common/domain/mojang/MojangProfile.kt` | `MojangProfile(uuid: MojangId, name: Username)`, enum `MojangProfileApi { MINETOOLS, MOJANG }` |
+| `common/domain/mojang/MojangProfile.kt` | `MojangProfile(uuid: MojangId, name: Username)`, enum `MojangProfileApi { PLAYERDB, MINETOOLS, MOJANG }` |
 | `common/infra/mojang/CompositeProfileService.kt` | the bound `ProfileService`: cache, API order, error handling |
+| `common/infra/mojang/ProfileApiCooldowns.kt` | which APIs to ask now: rate limits (429) and failures |
+| `common/infra/mojang/ProfileApiHttp.kt` | shared request (user agent), 429 → `ProfileApiRateLimitedException` |
+| `common/infra/mojang/PlayerDbProfileService.kt` | `GET https://playerdb.co/api/player/minecraft/<name>` |
 | `common/infra/mojang/MojangProfileServiceImpl.kt` | `GET https://api.minecraftservices.com/minecraft/profile/lookup/name/<name>` |
 | `common/infra/mojang/MineToolsProfileService.kt` | `GET https://api.minetools.eu/uuid/<name>` |
 | `common/infra/mojang/ProfileCache.kt` | found / not-found cache |
@@ -35,16 +38,27 @@ name: every API said so, or Mojang did (its answer is authoritative, see below).
 1. The cache key is `name.lowercase()`. A cached `Found` is returned to every caller. A cached
    `NotFound` is returned (as `null`) only when `useNotFoundCache` is true; otherwise it is ignored
    and the APIs are asked.
-2. The APIs run in `apiOrder` (default `[MINETOOLS, MOJANG]`), each request bounded by `apiTimeout`
-   (default 5 s). The first API that returns a profile wins: it is cached and returned, even when
-   an earlier API threw.
+2. `ProfileApiCooldowns.plan(apiOrder)` decides which APIs to ask (below); default order
+   `[PLAYERDB, MINETOOLS, MOJANG]` (new installs; existing files keep theirs). Each request is
+   bounded by `apiTimeout` (default 5 s). The first API that returns a profile wins: it is cached
+   and returned, even when an earlier API threw.
 3. An API that returns `null` passes to the next; one that throws is remembered and the next is
-   asked.
+   asked. Every answer (profile or `null`) clears the API's cooldown; a 429 starts a rate limit,
+   `ProfileApiNoAnswerException` (the API works but cannot tell about this name) starts none, any
+   other exception a failure cooldown. All three leave the lookup undecided.
 4. No profile found: when Mojang answered "not found", the result is `null` even if another API
-   threw; otherwise, if any API threw, `ProfileApiFetchException` (nothing cached). A `null` result
+   threw or was skipped; otherwise, if any API threw or was skipped for a rate limit,
+   `ProfileApiFetchException` (nothing cached). A `null` result
    is cached as `NotFound` only when `useNotFoundCache` is true.
 
-**What each API calls "not found":**
+**What each API calls "not found":** (HTTP 429 from any of them throws
+`ProfileApiRateLimitedException` before the body is read)
+
+- PlayerDB: HTTP 400 with `code` `minecraft.invalid_username` → not found; 2xx with `code`
+  `player.found`, `data.player.raw_id` and `data.player.username` → a profile; HTTP 500 with
+  `code` `minecraft.api_failure` (PlayerDB could not ask Mojang; it answers so for many unknown
+  names, the same way every time) → `ProfileApiNoAnswerException`; anything else, also another 400
+  `code`, is an error.
 
 - Mojang: HTTP 404 → not found; 2xx → a profile (a missing `id` or `name` is an error); anything
   else is an error.
@@ -56,8 +70,20 @@ name: every API said so, or Mojang did (its answer is authoritative, see below).
 startup), no size limit, entries `Found(profile)` or `NotFound`. `invalidate` exists; nothing in the
 plugin calls it.
 
-**HTTP:** blocking `HttpClient.send`; worst case for one lookup is about `apiTimeout` × number of
-APIs (10 s by default). `ProfileApiFetchException` logs itself when constructed: one error line for
+**Cooldowns (`ProfileApiCooldowns`, in memory, per proxy):**
+
+- **Rate limited** (429): not asked until `Retry-After` (seconds or HTTP date, 1 s to 1 h) has
+  passed; without the header (Mojang sends none) `rateLimitCooldown` (default 60 s), doubled per
+  429 in a row up to 10 min (`MAX_BACKOFF`). An answer resets the doubling. 429s of requests sent
+  before the first one arrived do not double it; a later `Retry-After` extends it. A skipped API is
+  listed in the outcome as `rate limited, not asked for N s` and counts as a failure.
+- **Failed** (any other exception): asked after the APIs without a cooldown for `failureCooldown`
+  (default 30 s; `0s` turns it off), never skipped. A failure never shortens a running rate limit.
+- Entering a cooldown logs one warning; requests already in flight do not log again.
+
+**HTTP:** blocking `HttpClient.send` with the `User-Agent` `ProfileApiHttp.USER_AGENT` (PlayerDB
+asks for an identifying one); worst case for one lookup is about `apiTimeout` × number of APIs
+(15 s by default). `ProfileApiFetchException` logs itself when constructed: one error line for
 the name plus one per cause with its stack trace.
 
 ## Where lookups happen
@@ -101,7 +127,11 @@ PreLogin can refuse a login or demand online mode; it never hands out a stored i
 - Lookups are blocking HTTP: never on Velocity network threads, never inside a database
   transaction.
 - A new API gets a `MojangProfileApi` constant (admins list them in `apiOrder`, so the names are a
-  config contract) and returns `null` only for a definite "not found"; anything else throws.
+  config contract), builds its request with `ProfileApiHttp.get`, calls
+  `ProfileApiHttp.throwIfRateLimited` first and returns `null` only for a definite "not found";
+  anything else throws.
+- **Never ask a rate-limited API before its wait has passed.** The wait comes from the API
+  (`Retry-After`) or from `rateLimitCooldown`; an admin's `apiOrder` never overrides it.
 - Mojang's "not found" is authoritative: another API's error never turns it into a failure. Without
   it, any API error fails the lookup.
 
@@ -115,6 +145,18 @@ PreLogin can refuse a login or demand online mode; it never hands out a stored i
 - `ProfileApiFetchException` already logs at error level; do not log it again with its stack trace.
 - `HttpClientModule` is unscoped: each injection gets a new `HttpClient`.
 - `integration/service/MojangProfileServiceTests` calls the real Mojang API and needs network.
+- PlayerDB serves found players from a cache: its answers carry `Cache-Control: max-age=2678400`
+  (31 days) and `meta.cached_at`, which was 4 to 10 days old for well-known names. A renamed or
+  reclaimed name can map to its old owner for days (MineTools caches for 24 h, Mojang 5 min). Like
+  every stale answer it can refuse a login or trigger a PreLogin rename, never hand out an identity
+  ([login-flow.md](login-flow.md#traps)).
+- Cooldowns live in memory: a proxy restart forgets them and asks a rate-limited API again.
+- PlayerDB's `minecraft.api_failure` must stay a no-answer, not a failure: unknown (cracked)
+  names cause it often, and a failure cooldown would keep PlayerDB last most of the time.
+- With `MOJANG` rate limited, a cracked name gets no authoritative "not found": unless another
+  API finds it, the lookup fails (`ProfileAPIFailure` at PreLogin) until Mojang is asked again.
+- Changing the default `apiOrder` reaches only new installs; existing `general.yml` files keep
+  their list (`ConfigUpgradeTests`).
 
 ## Related
 

@@ -94,6 +94,9 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | L43 | Cracked account registered as PlayerA, renamed to PlayerB (keeps PlayerA's offline UUID); a new cracked player joins as PlayerA | gets a fresh version 3 UUID no account has, never PlayerB's; registers and logs in with it; PlayerB's account, password and 2FA unchanged; `PreAuthSessionEvent` carries the fresh UUID | ✅ LoginListenersSecurityTests, LoginScenarioTests |
 | L44 | A new premium player whose Mojang UUID is an account's UUID (premium account forced cracked, renamed) | refused with `usernameUnavailableKickMessage`; until then a throwaway UUID; no auth session, no `PreAuthSessionEvent` | ✅ LoginListenersSecurityTests, LoginScenarioTests |
 | L45 | A player who is not logged in: on the limbo, a command or plugin moves them to another server; with no server yet, Velocity tries another server because the limbo cannot be reached | on the limbo: the move is refused and the player stays, not disconnected; no server yet: refused and disconnected with `limboUnreachableError` | ✅ SessionListenersSecurityTests; 🖐 proxy playtest |
+| L46 | Default `apiOrder` asks PlayerDB first: it finds the name; it answers HTTP 400 `minecraft.invalid_username`; it answers HTTP 500 `minecraft.api_failure` (it could not ask Mojang); it answers another 400, 404, 5xx or an unreadable body | found: its profile with Mojang's spelling, the others not asked; unknown name: not found, MineTools and Mojang asked next; `minecraft.api_failure`: no answer, the next APIs decide, PlayerDB stays first; error: a failure, never "not found" | ✅ PlayerDbProfileServiceTest, CompositeProfileServiceTest; 🖐 proxy playtest |
+| L47 | A profile API answers HTTP 429 with `Retry-After` (PlayerDB) or without it (Mojang) | not asked until the header's time passed (1 s to 1 h), or for `rateLimitCooldown`, doubled per 429 in a row up to 10 min; the next API answers meanwhile; an answer ends the doubling; every API rate limited: the lookup fails at once without requests | ✅ ProfileApiCooldownsTest, CompositeProfileServiceTest, MojangProfileServiceImplTest, MineToolsProfileServiceTest; 🖐 proxy playtest |
+| L48 | A profile API times out or fails | asked after the others for `failureCooldown` (`0s`: in its place), then in its place again; a rate-limited Mojang that was skipped gives no "not found" | ✅ ProfileApiCooldownsTest, CompositeProfileServiceTest; 🖐 proxy playtest |
 
 ### S — Account switches and account commands
 
@@ -173,6 +176,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | C03 | Invalid `usernamePattern` | falls back to the Minecraft pattern | ✅ ValidatorTests |
 | C04 | `general.yml` or `messages.yml` from 0.3.0 with `configVersion` | loads; the leftover line stays and is ignored | ✅ ConfigUpgradeTests |
 | C05 | Message with placeholders and a literal `%`, or a `%NAME%` the code does not fill | renders; both stay as written; values are inserted literally | ✅ PlaceholdersTests |
+| C06 | `general.yml` from 0.4.0 (`apiOrder: [MINETOOLS, MOJANG]`, no cooldown keys) | keeps its `apiOrder` without PLAYERDB; `rateLimitCooldown` and `failureCooldown` added with their defaults | ✅ ConfigUpgradeTests |
 
 ### A — API and events
 
