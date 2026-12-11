@@ -24,7 +24,16 @@ Every account is copied with its password, 2FA secret and premium status, so pla
 before. The old player session log (`navauth_users_sessions`) is not copied. The old database is
 not changed: keep it as a backup.
 
+The new database refuses two accounts with one name or one Mojang UUID, and broken credentials
+rows ([Rules the database enforces](/general/database#rules-the-database-enforces)). If the old
+database has such rows, the copy resolves them on the way exactly as the
+[account check](/general/database#account-check) does and logs each change; the old database keeps
+them as they are.
+
 > [!WARNING]
-> Run the migration once, into an empty database. Running it again copies every account of the old
-> database over the new one, so changes made in the new database since (a new password, a premium
-> switch) are reverted. Accounts that exist only in the new database are kept.
+> The migration copies only into an empty database. If the new database already has NavAuth
+> accounts (a second run, or players joined it), `/migration start` stops with
+> `Migration failed: The database in database.yml already has NavAuth accounts...` and changes
+> nothing. Empty `navauth_users` and `navauth_credentials` there, or point `database.yml` at a new
+> database, and run it again. If a copy fails half way, nothing is written to the new database:
+> fix the cause and run it again.

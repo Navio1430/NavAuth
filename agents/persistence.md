@@ -9,13 +9,17 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 | Path | What |
 | --- | --- |
 | `common/infra/database/DatabaseManager.kt` | Hikari pool (`configureDataSource`, opens no connection), migrations (`migrate`), Exposed `Database` (`connectAndInit`); `connectExposed` / `exposedDatabaseConfig` (silent `sqlLogger`) in its companion |
-| `common/infra/database/SchemaMigrations.kt` | Flyway setup and baseline rules, `schemaVersion`, `tableExists`; used by the plugin and the tests |
+| `common/infra/database/SchemaMigrations.kt` | Flyway setup and baseline rules, Java migrations (`javaMigrations`), the re-run of a failed version 3 or 4, `schemaVersion`, `tableExists`; used by the plugin and the tests |
 | `common/infra/database/DatabaseDriverType.kt` | driver class, JDBC URL format, migration directory per driver |
 | `common/infra/database/DatabaseConfig.kt` | `database.yml` (driver, pool, credentials, SSL) |
-| `navauth-common/src/main/resources/migration/<h2\|mysql\|mariadb\|postgresql\|sqlite>/` | Flyway scripts, `V001_initial.sql` (the statements 0.3.0/OrmLite ran, verbatim) |
-| `common/infra/persistence/exposed/UsersTable.kt`, `CredentialsTable.kt` | table objects |
-| `common/infra/persistence/exposed/UuidVarchar.kt`, `DialectSupport.kt` | UUIDs as `VARCHAR(48)` text; `isMysqlFamily()` for upserts |
+| `navauth-common/src/main/resources/migration/<h2\|mysql\|mariadb\|postgresql\|sqlite>/` | Flyway scripts: `V001_initial.sql` (the statements 0.3.0/OrmLite ran, verbatim), `V003_credentials_orphans.sql` |
+| `common/infra/database/migration/V004SchemaConstraints.kt` | version 4, a Java migration for all five databases: account cleanup, then the constraints |
+| `common/infra/database/integrity/` | `AccountIntegrity` (finds and resolves rows the constraints refuse), `IntegrityModel.kt` (counts, plan), `SchemaConstraints` (adds the constraints, `missing`), `Jdbc` (plain JDBC with backticks, for migrations and the check) |
+| `common/application/database/DatabaseIntegrityService.kt` | the startup warning and `/navauth db check\|fix` ([commands-and-permissions.md](commands-and-permissions.md)) |
+| `common/infra/persistence/exposed/UsersTable.kt`, `CredentialsTable.kt`, `CredentialsBackupTable.kt` | table objects (`CredentialsBackupTable` = `navauth_credentials_orphans`, written only) |
+| `common/infra/persistence/exposed/UuidVarchar.kt` | UUIDs as `VARCHAR(48)` text |
 | `common/infra/persistence/impl/user/UserRepositoryImpl.kt`, `impl/credentials/UserCredentialsRepositoryImpl.kt` | repositories |
+| `common/infra/persistence/impl/AccountKeyViolations.kt` | a refused duplicate name or Mojang UUID → domain error |
 | `common/infra/persistence/impl/common/TransactionServiceImpl.kt` | `TransactionService.inTransaction` |
 | `common/infra/persistence/mapper/*` | `ResultRow` → domain mapping |
 | `common/module/DataPersistenceModule.kt` | Guice bindings (`UserRepository` and `UserCredentialsRepository` → the caching repositories); provides the Exposed `Database` |
@@ -25,15 +29,28 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 
 | Table | Columns |
 | --- | --- |
-| `navauth_users` | `uuid` PK, `mojang_uuid` (null = cracked), `username`, `username_lowercase`, `credentials_required` |
-| `navauth_credentials` | `uuid` PK (the user's), `passwordHash`, `algo` (`HashingAlgorithm` name), `twoFactorSecret` |
+| `navauth_users` | `uuid` PK, `mojang_uuid` (null = cracked; `UNIQUE`), `username`, `username_lowercase` (`UNIQUE`), `credentials_required` |
+| `navauth_credentials` | `uuid` PK (the user's; foreign key to `navauth_users.uuid`, `ON DELETE CASCADE`), `passwordHash`, `algo` (`HashingAlgorithm` name), `twoFactorSecret` |
+| `navauth_credentials_orphans` | credentials rows the account cleanup took out (V003): `id`, `uuid`, `passwordHash`, `algo`, `twoFactorSecret` (as they were), `reason`, `moved_at` (epoch ms); NavAuth never reads it |
 | `navauth_users_sessions` | only on installs from 0.3.0 or older: the player session log (`uuid`, `joined_at`, `left_at`, `ip`; no PK); unused |
 | `navauth_flyway_schema_history` | Flyway's history |
 
 V001 is, per dialect, **exactly the statements 0.3.0 (OrmLite 6.1) ran** on an empty database for
 `navauth_users` and `navauth_credentials`, so these tables are the same on fresh and upgraded
-installs, down to key and index names. There are no `UNIQUE` constraints on `username_lowercase` or
-`mojang_uuid` and no foreign key from credentials to users (inherited from OrmLite).
+installs, down to key and index names. OrmLite enforced nothing beyond the primary keys; version 4
+adds the rules the code relies on:
+
+| Constraint | Name |
+| --- | --- |
+| unique `username_lowercase` (replaces the plain index) | `navauth_users_username_lowercase_idx` |
+| unique `mojang_uuid`, several NULLs allowed on all five databases (replaces the plain index) | `navauth_users_mojang_uuid_idx` |
+| foreign key credentials → account, `ON DELETE CASCADE` | `navauth_credentials_user_fk` |
+| `CHECK`: a password has its algorithm and the reverse | `navauth_credentials_password_algo_chk` |
+| `CHECK`: a row holds a password or a 2FA secret | `navauth_credentials_not_empty_chk` |
+
+Version 2 is not used, and **no V002 can be added once a database has applied version 3**: Flyway
+refuses to start on a database that has a higher version applied and a lower one missing. A new
+migration takes the next number above the highest one.
 
 V001 does not create 0.3.0's player session log `navauth_users_sessions` (owner's decision).
 Installs from 0.3.0 keep it with its rows (IP addresses); NavAuth never reads or writes it, and
@@ -49,7 +66,10 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
   from `information_schema`, laid out differently on MariaDB 11.4+; the tests pass on MariaDB 11.4
   without it). All five are names only Connector/J knows (PostgreSQL's driver has its own statement
   cache), so other driver types do not get them. A MariaDB server may be configured as `MYSQL`, so
-  never limit them to `MARIADB`.
+  never limit them to `MARIADB`. `DatabaseManager.connectionProperties` adds per driver:
+  SQLite `foreign_keys=true` (SQLite enforces foreign keys only on connections that turn them on),
+  PostgreSQL `logServerErrorDetail=false` (otherwise a refused row's error message, and so the log,
+  carries the whole row, hash and 2FA secret included). The test pools use the same map.
   `DatabaseManager.migrate` runs Flyway; then the Exposed `Database` is created. Repositories may be
   resolved only after that.
 - **Flyway connections:** Flyway holds two connections at once on H2 and PostgreSQL, and
@@ -60,32 +80,98 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
   migration pool.
 - **Baseline:** without a history table, a schema that has `navauth_users` is an OrmLite install
   and is baselined at version 1 (V001 skipped, nothing changed); any other schema, empty or shared
-  with other plugins, is baselined at 0 so V001 runs. After migrating, `navauth_users` and
-  `navauth_credentials` must exist or startup fails.
+  with other plugins, is baselined at 0 so V001 runs. A schema with `navauth_users` but without
+  `navauth_credentials` stops the startup before anything is migrated; after migrating, both must
+  exist or startup fails.
+- **Java migrations:** version 4 is a Kotlin class registered with `javaMigrations(...)` (no
+  classpath scanning, so the shaded jar needs nothing extra). Its history row stores the class
+  name, and Flyway compares its description and checksum (a constant in the class) at every start:
+  never rename or move `V004SchemaConstraints` or change those values. It shares the cleanup with
+  `/navauth db fix`; a database that ran version 4 never runs it again, so a later change to the
+  cleanup reaches only databases that have not run it yet.
+- **A failed version 3 or 4 runs again:** MySQL, MariaDB and H2 commit each DDL statement, so a
+  start that fails half way leaves part of the migration applied and Flyway records it as failed
+  (it then refuses to start). `SchemaMigrations.resumeFailedMigrations` deletes the failed history
+  rows of these versions (`RESUMABLE_VERSIONS`) before migrating, with a warning; every step of
+  both checks what exists first. PostgreSQL and SQLite roll the whole migration back instead.
+- **Version 4 (`SchemaConstraints.apply`):** the account cleanup below, then the unique indexes
+  (MySQL/MariaDB: one `ALTER TABLE` drops and adds both, one table copy), then the foreign key and
+  the `CHECK`s (MySQL/MariaDB: one `ALTER TABLE`; H2 and PostgreSQL: one per constraint; SQLite:
+  `navauth_credentials` is created again with them, filled with `INSERT ... SELECT`, the old table
+  dropped and the new one renamed). MySQL before 8.0.16 and MariaDB before 10.2.1 accept `CHECK`
+  and ignore it: there only the foreign key is added, with a warning.
+- **Startup check:** after the migrations, `DatabaseIntegrityService.warnOnStartup` counts the four
+  problems of the account cleanup and logs one warning when any is non-zero (after version 4 only
+  rows written past the constraints: SQLite without `foreign_keys`, MySQL without `CHECK`). It never
+  stops the startup.
 - **Flyway class loader:** `Flyway.configure(SchemaMigrations::class.java.classLoader)`. Velocity's
   context class loader cannot see the plugin jar; with it Flyway finds no scripts.
 - **Transactions:** repositories open `transaction(database)` themselves; work spanning
   repositories goes through `TransactionService.inTransaction` (nested Exposed transactions join
   the outer one). Exposed retries are off (`defaultMaxAttempts = 1`): a block never runs twice.
 - **Lookups:** `findByUsernameIgnoreCase` compares `username_lowercase` with
-  `username.lowercase()`. Duplicates are expected: every lookup orders by `uuid` and takes the first
-  row, logging a warning that names the duplicates. `findByExactUsername` queries the lowercase
-  column and filters the exact spelling in Kotlin.
+  `username.lowercase()`. The unique keys make duplicates impossible from version 4 on, but every
+  lookup still orders by `uuid` and takes the first row, logging a warning that names the
+  duplicates (an older NavAuth after a rollback, a MySQL that ignores `CHECK`). `findByExactUsername`
+  queries the lowercase column and filters the exact spelling in Kotlin.
 - **Read cache:** the bound repositories are `CachingUserRepository` and
   `CachingUserCredentialsRepository`. Only their `...Cached` reads may answer from memory; every
   other read queries the database, and every write reports the account after commit
   ([caching-and-redis.md](caching-and-redis.md#database-read-cache)).
-- **Writes:** `save` is an upsert by `uuid` (MySQL/MariaDB `ON DUPLICATE KEY UPDATE` without key
-  columns, others `ON CONFLICT (uuid)`) and serves changes to existing accounts. `insert`
-  (`UserRepository`, `UserCredentialsRepository`) creates a row and fails when the uuid exists; it
-  never changes an existing row.
+- **Writes, no upsert:** MySQL/MariaDB run an upsert as `INSERT ... ON DUPLICATE KEY UPDATE`, which
+  fires on **any** unique key: with the unique name index, saving account B under a name A holds
+  would overwrite A's row. So:
+  - `UserRepository.insert` creates an account and fails when the uuid exists;
+    `UserRepository.update` changes the account with that uuid and fails
+    (`IllegalStateException`) when there is none. Neither ever touches another row.
+  - `UserCredentialsRepository.insert` creates a row; `save` updates the row of that uuid and
+    inserts it when none matched, in one transaction; a concurrent insert fails on the primary key.
+    On MySQL/MariaDB it reads first (a plain `SELECT`): an `UPDATE` that finds nothing takes a gap
+    lock (see Traps). Elsewhere it updates first: on SQLite a read before a write in a transaction
+    fails at once with `SQLITE_BUSY` when another connection holds a read.
+  - Both user writes turn a violated unique key into the error of the check before the write:
+    `UsernameAlreadyTakenException` (name in any letter case) or
+    `MojangAccountAlreadyLinkedException` (`mapAccountKeyViolations`, by constraint name in the
+    driver's message, by column on SQLite). `/premium` and `/forcepremium` answer the latter with
+    their "already linked" message. Credentials violations (no account, `CHECK`) stay database
+    errors: the domain model cannot build such a row.
+
+## Account cleanup (`AccountIntegrity`)
+
+One rule set, used by `/navauth db check|fix`, by version 4 before it adds the constraints, and by
+the `NAVAUTH` copy on the way ([migrators.md](migrators.md)). `plan` only reads; `apply` changes the
+rows in the caller's transaction.
+
+- **Mojang UUID on several accounts** (resolved first): the lowest `uuid` keeps it; the others become
+  cracked accounts (`mojang_uuid` NULL, `credentials_required` true) on a placeholder name.
+- **Name on several accounts** (`username_lowercase`, among the rows left): the lowest `uuid` keeps
+  it; the others move to a placeholder name and keep their Mojang UUID.
+- **Placeholder names:** `~` + the first 15 hex digits of the account uuid (16 characters, a valid
+  Minecraft name length; `~` cannot be a Minecraft name, so no player owns it). Taken → `~` + all 32
+  hex digits, then `~<32 hex>~<n>`. Checked against the database and against the plan.
+- **Credentials:** a row without an account is moved (reason `orphan`); a password without its
+  algorithm loses the password (`password_without_algorithm`; the whole row goes when nothing is
+  left); an algorithm without a password loses the algorithm (`algorithm_without_password`); a row
+  with neither password nor 2FA is moved (`empty`). **Every row touched is first copied, byte for
+  byte, to `navauth_credentials_orphans`** with the reason. Nothing is deleted without a copy.
+- **Premium accounts left without credentials** that still require them log in automatically again
+  (`credentials_required` false), as `/premium` leaves them.
+- **Accounts nobody can log in to** (cracked, no usable password or 2FA, also those the cleanup made
+  cracked) are listed for the admin (`/forcesetpassword`), never changed.
+- `apply` guards every statement with the values the plan saw (`WHERE uuid = ? AND username = ?`,
+  the credentials conditions again), so a row that changed in between is skipped with a warning
+  instead of being overwritten. Each change is logged (`Account fix: ...`) with uuids and names,
+  never hashes or secrets; the SQL never reads them either (only `IS NULL` flags).
+- The fix runs in one transaction and then calls `DatabaseReadCache.changedAll()`; version 4 runs
+  before the cache exists.
 
 ## Rules
 
 - **Flyway owns the schema.** Nothing creates or alters tables outside Flyway (`SchemaUtils` only in
   tests).
 - A schema change adds the same version to **all five** dialect directories
-  (`V002_<description>.sql`, separator `_`).
+  (`V005_<description>.sql`, separator `_`), or one Java migration for all of them, registered in
+  `SchemaMigrations.flyway`. A new version is higher than every released one (no V002, see Schema).
 - **`mysql/` and `mariadb/` hold identical scripts**, comments included: an install may switch
   between the `MYSQL` and `MARIADB` driver types (both talk to the same server), and Flyway refuses
   to start when an applied script's checksum differs. SQL that must differ between the two goes into
@@ -98,8 +184,13 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
 - **Expand, then contract:** add in one release, drop or rename only in a later one, once no
   released code reads it. Never drop or rewrite data (`DROP`, destructive `UPDATE`, new
   `UNIQUE`/`NOT NULL` on existing columns) without the owner's decision and an upgrade note.
-- Migrations must succeed on real, imperfect data (duplicates exist). Set-based SQL only, never a
-  loop over users; networks have hundreds of thousands of rows.
+- Migrations must succeed on real, imperfect data (an older NavAuth may have written rows the
+  constraints refuse). Set-based SQL only, never a loop over users; networks have hundreds of
+  thousands of rows (the account cleanup loops only over the rows it changes).
+- **Every write respects the constraints:** create the account before its credentials, never
+  write a credentials row that has neither password nor 2FA (delete it instead), never a password
+  without its algorithm. A data migration that would leave such rows (for example taking passwords
+  away) must remove the row, not null its columns.
 - A new table or column declares `NOT NULL`, `UNIQUE`, foreign keys and `CHECK` from its first
   migration. Tightening an existing column takes two releases: report and clean up offending rows,
   then add the constraint in a migration that resolves leftovers without deleting rows.
@@ -112,7 +203,9 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
 - `exposedDatabaseConfig` sets a silent `sqlLogger`: Exposed never logs statements, because its
   default logger prints every bound value. Do not add Exposed's default or stdout logger.
 - Keep lookups tolerant of duplicate rows and keep `username_lowercase` normalisation identical
-  (`String.lowercase()`, locale-independent).
+  (`String.lowercase()`, locale-independent): the unique index compares exactly that column.
+- Constraint and index names are fixed (`SchemaConstraints`): the error mapping, `missing()` and the
+  re-run find them by name.
 - **Account writes go through `UserRepository` / `UserCredentialsRepository`** (the bound ones),
   so the read caches of every proxy drop the old copy. Code that writes the tables another way
   calls `DatabaseReadCache.changedAll()` when it is done (`MigrationManager` does).
@@ -134,10 +227,29 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
   `PRIMARY`; H2 `CONSTRAINT_<n>` (generated, differs per database: never name it); indexes
   `navauth_users_<column>_idx`. On SQLite `uuid` is nullable (text primary key without `NOT NULL`).
 - **H2 `batchUpsert`:** Exposed's `MERGE ... USING (VALUES ...)` types each column from the batch's
-  first row; a NULL there nulls that column for every later row. Upsert row by row on H2.
+  first row; a NULL there nulls that column for every later row. NavAuth no longer upserts;
+  `batchInsert` (plain `INSERT` batches) is not affected.
+- **SQLite foreign keys** are enforced only on connections with `foreign_keys` on. NavAuth's pool
+  turns it on; another tool (an SQLite browser, a web panel) can still write credentials without an
+  account. The startup check and `/navauth db check` find them. `CHECK`s are always enforced.
+- **SQLite account rows with a NULL `uuid`** (possible: the text primary key is nullable) are not
+  resolved by the cleanup; the foreign key ignores NULL child keys and `navauth_credentials.uuid`
+  is `NOT NULL` since version 4.
+- **MySQL/MariaDB `ALTER TABLE`** copies the table and blocks writes to it while it runs (the unique
+  indexes on `navauth_users`, the foreign key and `CHECK`s on `navauth_credentials`): seconds per
+  hundred thousand rows. The foreign key also needs the `REFERENCES` privilege and identical column
+  types and character sets on both tables (true for NavAuth's own tables; a hand-made copy may
+  differ).
+- **H2 in the shaded jar** is relocated (`pl.spcode.navauth.lib.org.h2`), and H2 files store class
+  names of that package: a file written by a plain H2 (a tool, a test) cannot be opened by the
+  plugin and the reverse (`ClassNotFoundException: org.h2.mvstore.db...`). Its error messages show
+  only the code (`(Message 90030 not found) [90030-240]`): the relocated driver does not find its
+  message file; look the code up in H2's `ErrorCode`.
 - **MySQL/MariaDB collation** is case-insensitive: `username = ?` also matches other letter cases.
-- **MySQL/MariaDB DDL auto-commits:** a failed script leaves half its changes; keep each statement
-  safe to re-run or one change per script. **SQLite** has limited `ALTER TABLE`: create-copy-swap.
+- **MySQL/MariaDB DDL auto-commits** (H2 too): a failed script leaves half its changes; keep each
+  statement safe to re-run or one change per script, and add the version to `RESUMABLE_VERSIONS`
+  only when every step checks what exists first. **SQLite** has limited `ALTER TABLE`:
+  create-copy-swap.
 - **MySQL/MariaDB updates** cannot subquery the table being updated; subquery the other table.
 - **MySQL/MariaDB gap locks:** under REPEATABLE READ (InnoDB's default; READ COMMITTED mostly
   skips them) a `DELETE` or locking read that finds no row locks the gap where the row would be
@@ -145,10 +257,10 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
   the gap needs an insert-intention lock, which conflicts with the other transaction's gap lock:
   two transactions that each delete a missing row and then insert deadlock, and one is rolled back
   (NavAuth does not retry: `defaultMaxAttempts = 1`). `UserCredentialsRepositoryImpl.deleteByUser`
-  (used when registering) therefore checks with a plain `SELECT` (a non-locking read) and deletes
-  only an existing row, which on the primary key takes only a record lock. Two registrations of
-  the same uuid cannot race there: the `navauth_users` primary key fails the second one first.
-  Test: D25.
+  (used when registering) and `save` therefore check with a plain `SELECT` (a non-locking read)
+  first and change only an existing row, which on the primary key takes only a record lock. Two
+  registrations of the same uuid cannot race there: the `navauth_users` primary key fails the second
+  one first. Tests: D25, D61.
 - **MySQL 8 without TLS** needs the server's public key on a user's first login after a server
   start (`caching_sha2_password`); `ssl: false` therefore adds `allowPublicKeyRetrieval=true`
   (`DatabaseDriverType.mysqlUrlParams`). Tests only see the failure after `FLUSH PRIVILEGES`: the
@@ -163,10 +275,15 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
 Repository and schema tests run on all five backends: one subclass per backend in
 `integration/database/RepositoryIntegrationTestBackends.kt` (Docker classes skip without Docker).
 The `Cached…RepositoryTests` classes run the repository tests again behind the read cache, with
-reads through the `...Cached` methods (`CachedReadRepositories.kt`).
+reads through the `...Cached` methods (`CachedReadRepositories.kt`); the `Upgraded…RepositoryTests`
+run them on a database upgraded from the 0.3.0 schema with problem rows
+(`AbstractRepositoryIntegrationTest.prepareSchema`).
 A new migration gets an upgrade test from the previous schema with data, the OrmLite schema
-included (`SchemaMigrationTests`, `H2OrmLiteUpgradeTests`). See [../TESTING.md](../TESTING.md)
-section D.
+included (`SchemaMigrationTests`, `H2OrmLiteUpgradeTests`, `SchemaConstraintsTests`).
+`ProblemRows` seeds every kind of row the constraints refuse and asserts how the cleanup resolves
+them (`AccountIntegrityTests`, `SchemaConstraintsTests`, the `NAVAUTH` copy tests);
+`SchemaMigrations.migrate(..., target = "3")` builds an older release's schema. See
+[../TESTING.md](../TESTING.md) section D.
 
 ## Related
 

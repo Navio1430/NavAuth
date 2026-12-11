@@ -79,7 +79,7 @@ step.
 | L22 | Cracked account, premium name in another case | refused, `NonPremiumWithPremiumConflict` | ✅ LoginScenarioTests |
 | L23 | Cracked account, wrong letter case | refused, `NonPremiumUsernameNotIdentical` | ✅ LoginScenarioTests |
 | L24 | Name not matching `usernamePattern` | refused before resolution | ✅ ValidatorTests (pattern); 🖐 kick message |
-| L25 | Two connections register the same new name at once | one account | ❌ both can be stored (no `UNIQUE`) |
+| L25 | Two connections register the same new name at once | one account: the database refuses the second (`UsernameAlreadyTakenException`) | ✅ UserRepositoryTests, SchemaConstraintsTests (the second insert, any letter case) |
 | L26 | Mojang auth takes longer than the 15 s handshake session | session expires 15 s after PreLogin; "Auth session expired" kick at `LoginEvent` | ✅ AuthHandshakeSessionServiceTests (fake clock), LoginListenersSecurityTests |
 | L27 | Identity mismatch reaches Velocity | denied in `LoginEvent`, never reaches a backend | ✅ LoginListenersSecurityTests (mocked Velocity); 🖐 V06 needs two real Mojang accounts |
 | L28 | Two connections with the same name at the same time | separate handshake and auth sessions | ✅ LoginListenersSecurityTests |
@@ -130,11 +130,13 @@ step.
 | S10 | Premium player switches themself to cracked | — | ❌ not supported |
 | S11 | `/setup2fa` for a premium account (no password) | the setup starts without a password step | ✅ TwoFactorCommandsTests |
 | S12 | Cracked account with only a 2FA secret | `/disable2fa` is refused (`twoFactorDisablePasswordRequiredError`) and the credentials stay; `/forcesetpassword` creates a credentials row when the account has none | ✅ TwoFactorCommandsTests, TwoFactorCredentialsTests |
-| S13 | Registering a uuid under which a credentials row without a user exists | the row is replaced by the new credentials | ✅ LoginScenarioTests |
+| S13 | Credentials without an account | refused by the database (foreign key), through the repositories and by plain SQL; registering stores the account, then its credentials; deleting an account by hand deletes its credentials | ✅ LoginScenarioTests, SchemaConstraintsTests |
 | S20 | `/navauth cache clear` without a name, with a name, with a name no account has (also one renamed by hand in the database) | every premium answer and account dropped on every proxy, the others told only once Redis holds no old answer / the name's answer, whatever account a proxy holds under the name, and the account that holds the name now / the answer and whatever a proxy holds under the name | ✅ CacheAdminCommandTests, DatabaseReadCacheTests, ProfileCacheTest, RedisProfileCacheTests; 🖐 console on the shaded jar |
 | S21 | `/navauth cache stats` | entries, hits and misses of both caches, the Redis state; the Redis address without user name or password | ✅ CacheAdminCommandTests; 🖐 console on the shaded jar |
 | S22 | Account commands and `/lookup` while the cache holds an outdated copy | `/forcecracked`, `/forcepremium`, `/forcesetpassword`, `/migrateuser`, `/premium` resolve the account from the database; `/lookup` may show the copy | ✅ CacheSecurityBypassTests |
 | S23 | Account switched to cracked (`/forcecracked`) on proxy A while A's messages do not reach Redis (circuit open, refused); the player joins proxy B with a cracked client | B may still force online mode on its premium copy (the cracked client fails Mojang) until Redis takes A's messages again; then every proxy drops every cached account and the player gets the password login; A keeps entries only `ttlWithoutRedis` meanwhile | ✅ DatabaseReadCacheTests, CacheInvalidationBusTest, RedisProfileCacheTests |
+| S30 | `/navauth db check`, `/navauth db fix --dry-run`, `/navauth db fix`; nothing to fix; the check fails | check and dry run change nothing (the dry run logs each planned change), fix changes and reports; counts, at most 10 change lines, accounts nobody can log in to, names escaped; "Nothing to fix."; an error answers "The database check failed, see the console." | ✅ DatabaseAdminCommandTests; 🖐 console on the shaded jar (H2, SQLite, `--dry-run` parsed) |
+| S31 | `/premium` or `/forcepremium` while another account takes the same Mojang account (between the check and the write) | the database refuses it; `mojangAccountAlreadyLinkedError` / `adminCmdMojangAccountAlreadyLinkedError`, no success message | ✅ PremiumMigrationCommandsTests, UserRepositoryTests, SchemaConstraintsTests |
 
 ### P — Passwords, 2FA, hashing
 
@@ -166,17 +168,17 @@ step.
 | D03 | OrmLite install with users, credentials and session log | baselined at 1; every row readable; session log untouched | ✅ SchemaMigrationTests |
 | D04 | Migrating an up-to-date schema again | no change | ✅ SchemaMigrationTests |
 | D05 | History table without the NavAuth tables | startup stops | ✅ SchemaMigrationTests |
-| D06 | OrmLite install missing `navauth_credentials` | startup stops | ✅ SchemaMigrationTests |
-| D07 | Duplicate names (any letter case) | lowest `uuid` wins, warning | ✅ UserRepositoryTests, LoginScenarioTests |
-| D08 | Duplicate Mojang UUIDs | lowest `uuid` wins, warning | ✅ UserRepositoryTests |
+| D06 | OrmLite install missing `navauth_credentials` | startup stops before anything is migrated | ✅ SchemaMigrationTests |
+| D07 | Duplicate names (any letter case) | the database refuses the second account (`insert` and `update`: `UsernameAlreadyTakenException`), the first stays; on a schema without the constraints (an older NavAuth wrote to it) lookups take the lowest `uuid` with a warning | ✅ UserRepositoryTests, LoginScenarioTests, SchemaConstraintsTests |
+| D08 | Duplicate Mojang UUIDs | the database refuses the second account (`MojangAccountAlreadyLinkedException`); cracked accounts (NULL) are not limited; without the constraints lookups take the lowest `uuid` | ✅ UserRepositoryTests, SchemaConstraintsTests |
 | D09 | Exact-name lookup on MySQL/MariaDB (case-insensitive collation) | still exact | ✅ UserRepositoryTests |
-| D10 | Saving an existing user | upsert by `uuid`, no duplicate | ✅ UserRepositoryTests |
+| D10 | Changing an existing account (`update`, credentials `save`); the same values again; an account that does not exist | only the row with that uuid changes, no other row (no upsert); unchanged values succeed; `update` of a missing account fails and creates nothing, `save` of new credentials inserts them | ✅ UserRepositoryTests, UserCredentialsRepositoryTests |
 | D11 | Dialect types (TINYINT/BOOLEAN, VARCHAR UUIDs, null Mojang UUID) | round-trip | ✅ UserRepositoryTests, UserCredentialsRepositoryTests |
 | D12 | Credentials with only a 2FA secret; delete by user | | ✅ UserCredentialsRepositoryTests |
 | D13 | UUIDs typed in upper case by hand in old rows | not found on PostgreSQL/H2/SQLite | ❌ untested, rare |
 | D14 | MySQL accent-insensitive collation with a non-ASCII `usernamePattern` | names like `zolw`/`żółw` collide | ❌ note for admins; ASCII by default |
-| D15 | `UNIQUE`, foreign key, `CHECK` constraints | | ❌ not implemented |
-| D16 | Database type migration (`NAVAUTH` origin, e.g. H2 → MySQL), in chunks | every user and credentials row copied with all its values, also when a chunk starts with a NULL (H2 targets upsert row by row: an H2 batch `MERGE` turns later values of that column into NULL); a second run adds or changes nothing | ✅ NavAuthDatabaseMigratorTests (SQLite → H2), NavAuthDatabaseMigratorBackendTests (into and out of every database) |
+| D15 | `UNIQUE`, foreign key, `CHECK` constraints (version 4) | fresh install has all of them; refused: a second name in any letter case, a second Mojang UUID, credentials without an account, a password without its algorithm (also with 2FA), an algorithm without a password, a row without password and 2FA; a refused row's error shows no hash or 2FA secret (PostgreSQL `logServerErrorDetail=false`) | ✅ SchemaConstraintsTests |
+| D16 | Database type migration (`NAVAUTH` origin, e.g. H2 → MySQL), in chunks | every user and credentials row copied with all its values, also when a chunk starts with a NULL; a second run into the filled database is refused and changes nothing (M31) | ✅ NavAuthDatabaseMigratorTests (SQLite → H2), NavAuthDatabaseMigratorBackendTests (into and out of every database) |
 | D17 | A transaction fails (e.g. the connection is lost) | the error surfaces once; the block never runs twice (Exposed `defaultMaxAttempts = 1`) | ✅ ExposedConfigTests |
 | D18 | Migrations started on a thread whose context class loader cannot see NavAuth (Velocity's) | Flyway still finds its plugins and the scripts (it is given NavAuth's class loader) | ✅ SchemaMigrationTests |
 | D19 | H2 file created by OrmLite: upper-case table and column names (`NAVAUTH_USERS.PASSWORDHASH`) | baselined at 1; every row readable (the H2 URL sets `CASE_INSENSITIVE_IDENTIFIERS=TRUE`) | ✅ H2OrmLiteUpgradeTests (H2 only) |
@@ -189,7 +191,7 @@ step.
 | D26 | Database settings split from `general.yml` (H2 file with its own name) | `database.yml` opens the same database file; no `default` file is created | ✅ ConfigMigrationTests (H2) |
 | D40 | Every repository test again behind the read cache, reads through the cached methods | the same results as without the cache | ✅ Cached…RepositoryTests (all five databases) |
 | D41 | Cached read: hit, expiry; plain reads | memory until the entry expires (5 s without Redis); plain reads always ask the database and refresh the cache | ✅ DatabaseReadCacheTests |
-| D42 | Duplicate rows for one name | the cache answers the same row as the database (lowest uuid) | ✅ DatabaseReadCacheTests |
+| D42 | A second account for a cached name is refused by the database | the cache keeps answering the database's row | ✅ DatabaseReadCacheTests |
 | D43 | Rename, premium switch, cracked switch | the old and the new name are dropped; the next cached read sees the change | ✅ DatabaseReadCacheTests |
 | D44 | Credentials inserted, password changed, 2FA changed, credentials deleted | the cached summary (has a password, has 2FA) is dropped each time; the cache never holds the hash or the 2FA secret | ✅ DatabaseReadCacheTests |
 | D45 | A write in a transaction that rolls back / commits | rollback: the cache is untouched and nothing is published; commit: dropped only after the commit; reads inside the transaction never use or fill the cache | ✅ DatabaseReadCacheTests |
@@ -202,6 +204,18 @@ step.
 | D52 | An import writes more than 256 accounts in one transaction; an import ends, also with an error | one "drop everything" message instead of one per account; every proxy drops every cached account | ✅ DatabaseReadCacheTests, MigrationManagerTests |
 | D53 | Password check, 2FA state, premium state and name lookups while the cache holds an outdated copy (changed behind it) | each reads the database: the old password fails, disabled 2FA is not asked, the switch is seen, a freed name is free | ✅ CacheSecurityBypassTests |
 | D54 | An invalidation of proxy A that Redis drops or refuses (circuit open, not connected, no permission), then Redis takes A's messages again | A counts as not coherent (entries live `ttlWithoutRedis`, one warning); the next health check that gets an answer makes A publish "drop every account" and "drop every premium answer"; every proxy drops its copies | ✅ DatabaseReadCacheTests, CacheInvalidationBusTest, RedisProfileCacheTests |
+| D60 | Upgrade from 0.3.0 (OrmLite), 0.4.0 (V001) and version 3, seeded with every kind of problem row: one name in three letter cases, one Mojang UUID on three accounts, a Mojang UUID and a name colliding, credentials without an account, a password without algorithm (with and without 2FA), an algorithm without password, rows with neither password nor 2FA (premium and cracked), valid accounts | version 4, every constraint present; every account reachable by uuid; the lowest uuid keeps a name or Mojang UUID, the others get `~` + 15 hex digits of their uuid (all 32 when taken), shared Mojang UUIDs become cracked; credentials moved or corrected with a byte-identical copy and the reason in `navauth_credentials_orphans`; the premium account left without credentials logs in automatically; a real BCrypt password verifies and 2FA secrets are unchanged | ✅ SchemaConstraintsTests; 🖐 shaded jar on a real Velocity (H2 and SQLite databases with 0.3.0's tables and these rows) |
+| D61 | Many first credentials saves at the same moment on an empty table (MySQL/MariaDB gap locks, SQLite `SQLITE_BUSY`) | every save succeeds | ✅ UserCredentialsRepositoryTests (all five databases) |
+| D62 | Every repository test on a database upgraded from 0.3.0 with the problem rows | the same results as on a fresh one | ✅ Upgraded…RepositoryTests (all five databases) |
+| D63 | Upgrade of a database without problem rows | no row changed, no backup row | ✅ SchemaConstraintsTests |
+| D64 | A start stops in the middle of version 4 (MySQL, MariaDB and H2 commit each DDL statement: cleanup and unique indexes done, the foreign key failed) | the next start removes the failed history row, runs version 4 again and finishes it; the cleanup is not repeated (every backup row exists once) | ✅ SchemaConstraintsTests (H2, MySQL, MariaDB) |
+| D65 | Version 4 fails on PostgreSQL or SQLite | everything is rolled back (version 3, rows unchanged, no backup row); the next start runs it | ✅ SchemaConstraintsTests (PostgreSQL, SQLite) |
+| D66 | Rollback: a NavAuth that knows only V001 on a database at version 4 | starts (Flyway warns that the schema is newer), reads and writes accounts | ✅ SchemaConstraintsTests |
+| D67 | Account check on the problem rows (`/navauth db check`) | counts 3 / 3 / 1 / 5; the exact renames, credentials changes, automatic logins and accounts nobody can log in to; no hash or secret in any line; nothing changed; a clean database has nothing to fix | ✅ AccountIntegrityTests (all five databases) |
+| D68 | Account fix, then again | the same result as the upgrade (D60), counts 0, every proxy drops its cached accounts once; the second fix changes nothing | ✅ AccountIntegrityTests |
+| D69 | Rows change between the plan and the fix | those rows are skipped with a warning, the rest applied | ✅ AccountIntegrityTests |
+| D70 | Names in other letter cases on MySQL/MariaDB (case-insensitive collation); SQLite credentials with a NULL uuid | found and resolved like on the other databases; the NULL-uuid rows are moved as orphans | ✅ AccountIntegrityTests |
+| D71 | Startup with rows that break the rules (SQLite credentials written by another tool without foreign keys) | one warning with the four counts; the proxy starts; `/navauth db fix` moves the row | 🖐 shaded jar on a real Velocity (SQLite) |
 
 ### C — Configs
 
@@ -275,6 +289,8 @@ step.
 | M19 | 450 rows in chunks of 200 with a damaged row in the middle; the migration run again | 449 imported, 1 skipped; the second run imports nothing | ✅ LibreLoginSourceBackendTests |
 | M20 | Unknown algorithm with a 2FA secret, `LOGIT-SHA-512`, BCrypt without salt, SHA hash that is not hex, empty `premium_uuid`, short secret | each row skipped, the rest imported | ✅ LibreLoginSourceBackendTests |
 | M21 | A migration ends, normally or with an error | the source database's connection pool is closed (no idle connections left, a SQLite source file is released) | ✅ MigrationManagerTests, LibreLoginMigratorTests |
+| M30 | `NAVAUTH` copy of a 0.3.0 SQLite database with the problem rows (D60) into every database | resolved on the way exactly as the upgrade resolves them (backup rows in the target); the source unchanged | ✅ NavAuthDatabaseMigratorBackendTests |
+| M31 | `NAVAUTH` copy into a database that already has accounts (a second run) | refused with a message, nothing written | ✅ NavAuthDatabaseMigratorTests, NavAuthDatabaseMigratorBackendTests |
 
 ### Velocity runtime checks
 
@@ -293,7 +309,7 @@ any offline-mode client; premium checks need real Mojang accounts (L27 needs two
 | V07 | Premium auto-login and cracked login work over IPv6 like over IPv4 |
 | V08 | With `login` renamed in `commands.yml`, a player who is not logged in logs in with the new name and alias; a plugin allowing every `LoginEvent` does not let a denied connection in |
 | V09 | Upgrade from the released 0.3.0 jar on H2, SQLite, MySQL, MariaDB and PostgreSQL: accounts 0.3.0 created (BCRYPT, ARGON2, 2FA, premium) log in on 0.4.0; configs and the session log are kept; restart, rollback to 0.3.0 and upgrade again work; a fresh 0.4.0 database has exactly 0.3.0's `navauth_users` and `navauth_credentials` (and no session log) |
-| V10 | Database type migration on a proxy (`/migration start`, `NAVAUTH`): accounts 0.3.0 created on H2, upgraded, copied to PostgreSQL, then from PostgreSQL to MySQL: every account (password, ARGON2, 2FA, premium, one made on the middle database) logs in on the target; a second run adds no duplicates |
+| V10 | Database type migration on a proxy (`/migration start`, `NAVAUTH`): accounts 0.3.0 created on H2, upgraded, copied to PostgreSQL, then from PostgreSQL to MySQL: every account (password, ARGON2, 2FA, premium, one made on the middle database) logs in on the target; a second run is refused |
 | V11 | 2FA QR map (PacketEvents on the proxy): appears with the title in survival, creative and spectator on 1.21.x and a pre-1.20.5 client and scans; dropping, swapping, another hotbar slot, an inventory click, a server switch and the end of the setup give the backend's real item back |
 | V12 | A plugin holds sessions through `PreAuthSessionEvent`: register, login and premium sessions held (no prompts, no time limit, `cantUseThisCommandNowError` for `/login`, `/2fa` and `/register`) start after the release; a premium player waits on the limbo unauthenticated and is auto-logged in after it; a deny and the `maxPreAuthHold` timeout kick with their reasons; two holds start after the second release; leaving while held ends the hold |
 | V13 | L43 on a proxy: PlayerA registered and renamed to PlayerB with `/migrateuser`; a new PlayerA gets a fresh UUID, registers and logs in again with it; PlayerB still logs in with PlayerA's offline UUID and old password |

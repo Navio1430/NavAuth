@@ -37,8 +37,10 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 - `uuid` — primary key and the identity backends see (at login the connection's profile gets the
   stored `uuid` and `username`, skin properties kept).
 - `username` — stored spelling. `username_lowercase` is `username.lowercase()` (Kotlin,
-  locale-independent), written by `UserRepositoryImpl.save`; every case-insensitive lookup
-  lower-cases its input the same way. Duplicate rows are tolerated, see [persistence.md](persistence.md).
+  locale-independent), written by `UserRepositoryImpl.insert` / `update`; every case-insensitive
+  lookup lower-cases its input the same way. The database refuses a second account for a name in
+  any letter case or for a Mojang UUID; lookups still tolerate duplicate rows, see
+  [persistence.md](persistence.md).
 - `mojangUuid` — `null` = cracked (non-premium); set = premium, owned by that Mojang account.
   `isPremium` is `mojangUuid != null`. It often differs from `uuid`.
 - `credentialsRequired` — the player must log in with NavAuth credentials. Cracked: always `true`
@@ -73,8 +75,9 @@ cracked keeps its Mojang UUID as `uuid`.
 
 Changes that write more than one row run in one `TransactionService.inTransaction`; events are
 posted after it commits. Account creation only inserts (`UserRepository.insert` and
-`UserCredentialsRepository.insert` fail on an existing uuid and never change a row); `save` is an
-upsert and serves changes to existing accounts.
+`UserCredentialsRepository.insert` fail on an existing uuid and never change a row); changes use
+`UserRepository.update` (fails when the account does not exist) and `UserCredentialsRepository.save`
+(update, else insert). The credentials of an account are written after the account.
 
 | Method | What it does | Called by |
 | --- | --- | --- |

@@ -33,7 +33,7 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 | Where | Issue |
 | --- | --- |
 | LibreLogin | a database error on one row rolls back its whole chunk |
-| `NavAuthDatabaseMigrator` (`NAVAUTH`) | overwrites target rows with the same uuid; one damaged row (password without algorithm, 2FA secret under 16 characters) stops the run |
+| `NavAuthDatabaseMigrator` (`NAVAUTH`) | a credentials row whose `algo` is not a `HashingAlgorithm` name stops the copy (the target stays empty) |
 | both migrators | never close their source connection pool |
 
 ## Build and docs

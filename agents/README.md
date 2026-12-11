@@ -14,7 +14,7 @@ Paths are shortened: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/na
 | [architecture.md](architecture.md) | modules, layers, Guice modules, plugin startup and shutdown |
 | [login-flow.md](login-flow.md) | PreLogin → GameProfileRequest → LoginEvent → PostLogin, username resolution, handshake and auth sessions, limbo and initial server, chat and command blocking |
 | [accounts.md](accounts.md) | users, premium/cracked accounts, UUIDs, credentials, hashing, encryption queue, 2FA, account commands |
-| [persistence.md](persistence.md) | Exposed tables and repositories, transactions, `DatabaseManager`, Flyway migrations, dialect traps, database rules |
+| [persistence.md](persistence.md) | Exposed tables and repositories, transactions, `DatabaseManager`, Flyway migrations, schema constraints and the account cleanup (`/navauth db`), dialect traps, database rules |
 | [configs-and-messages.md](configs-and-messages.md) | the config files (`general.yml`, `database.yml`, `passwords.yml`, …, `messages.yml`), config versions and migrations, messages and multification |
 | [commands-and-permissions.md](commands-and-permissions.md) | LiteCommands, every command and permission, commands allowed before login |
 | [mojang-profiles.md](mojang-profiles.md) | Profile lookups (PlayerDB, MineTools, Mojang), their cache and rate limits |

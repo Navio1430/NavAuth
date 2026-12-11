@@ -71,6 +71,7 @@ handlers above.
 | `admin/PlayerLookupAdminCommand` | `/lookup profile <username\|uuid>` | class `navauth.admin.playerlookup` | player only |
 | `admin/ReloadConfigAdminCommand` | `/navauth reload` | method `navauth.admin.reload` | any |
 | `admin/CacheAdminCommand` | `/navauth cache clear [username]`, `/navauth cache stats` | method `navauth.admin.cache` (both) | any |
+| `admin/DatabaseAdminCommand` | `/navauth db check`, `/navauth db fix [--dry-run]` | method `navauth.admin.database` (both) | any |
 | `root/MigrationRootCommand` | `/migration start` | class `navauth.root` (a literal, not in `Permissions.kt`) | console or RCON only |
 
 - Default `commands.yml` entries: `navauth` (alias `na`), `login` (alias `l`), `register` (alias
@@ -85,9 +86,17 @@ handlers above.
 - `/navauth cache clear` drops the cached premium answers and accounts on every proxy (with Redis);
   with a name, its premium answer and the account that holds the name now in the database
   ([caching-and-redis.md](caching-and-redis.md)). `/navauth cache stats` reads counters only.
-- `/navauth reload` and `/navauth cache …` are separate classes with `@Command(name = "navauth")`;
-  LiteCommands merges them under one root, and `@Execute(name = "cache clear")` splits into
-  subcommands. Renaming `navauth` in `commands.yml` renames all of them.
+- `/navauth db check` lists what the account cleanup would change
+  ([persistence.md](persistence.md#account-cleanup-accountintegrity)) and changes nothing;
+  `/navauth db fix --dry-run` does the same and logs every planned change to the console;
+  `/navauth db fix` makes the changes in one transaction (`DatabaseIntegrityService.fix`,
+  synchronized), logs each one and drops every cached account on every proxy. The reports show the
+  counts, at most 10 change lines and the accounts nobody can log in to; they are fixed English
+  MiniMessage text (like `/navauth cache`), not `messages.yml` entries. Both are `@Async`.
+- `/navauth reload`, `/navauth cache …` and `/navauth db …` are separate classes with
+  `@Command(name = "navauth")`; LiteCommands merges them under one root, and
+  `@Execute(name = "cache clear")` splits into subcommands. Renaming `navauth` in `commands.yml`
+  renames all of them. `--dry-run` is a LiteCommands `@Flag`.
 - `/lookup` reads the account and credentials through the read cache (up to `ttlWithoutRedis` old
   on several proxies without Redis); every command that changes an account reads the database.
 

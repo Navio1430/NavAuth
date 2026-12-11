@@ -143,7 +143,8 @@ start: a proxy ignores its own messages, messages of another `v` and malformed o
   review: it never decides a password, a 2FA code, a premium switch, a registration, a rename or
   an admin change. When unsure, read the database.
 - **Every write goes through the repository interface**, so `AfterCommit` sees it. A write that
-  bypasses it (a migrator, raw SQL) must end with `DatabaseReadCache.changedAll()`.
+  bypasses it (a migrator, raw SQL, `/navauth db fix`) must end with
+  `DatabaseReadCache.changedAll()`. Flyway migrations run before the cache exists.
 - **Invalidate after commit, never before**; a rollback publishes nothing.
 - **Invalidate every key an account had and has.** A new cached key (another index) goes into
   `DatabaseReadCache.keysOf` and must be derivable from the row.

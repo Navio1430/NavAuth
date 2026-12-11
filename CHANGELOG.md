@@ -99,6 +99,28 @@
 + The Redis client (Lettuce) and its Netty are bundled and relocated like every other library
 ```
 
+**Account check and database rules**
+```diff
++ The database refuses a second account for a name (in any letter case) or for a Mojang UUID,
+  credentials without an account, a password without its hashing algorithm and credentials with
+  neither password nor 2FA. A bug or a race can no longer store such rows; two players
+  registering the same name at the same moment get one account
++ The upgrade resolves rows that break these rules first: the account with the lowest uuid keeps a
+  shared name or Mojang UUID, the others keep their data under a placeholder name (~ and the start
+  of their uuid; those that shared a Mojang UUID become cracked accounts), and broken credentials
+  rows are copied to the new navauth_credentials_orphans table before they are removed or
+  corrected. No account is deleted; every change is logged without password hashes or 2FA secrets
++ On start NavAuth warns when the database has such rows (for example written by another tool);
+  /navauth db check lists them, /navauth db fix --dry-run lists every change, /navauth db fix makes
+  them. Both also list cracked accounts nobody can log in to (no usable password or 2FA)
++ /migration start with NAVAUTH copies only into an empty database (before: a second run copied the
+  old accounts over the new ones), in one transaction (a failed copy leaves the new database
+  empty), and resolves such rows of the old database on the way
++ /premium and /forcepremium answer mojangAccountAlreadyLinkedError also when another account took
+  the Mojang account at the same moment
++ PostgreSQL errors in the log no longer include the values of the refused row
+```
+
 ### Config
 **General** config (`general.yml`):
 ```diff
@@ -180,6 +202,7 @@
 ### Permissions
 ```diff
 + navauth.admin.cache (/navauth cache clear, /navauth cache stats)
++ navauth.admin.database (/navauth db check, /navauth db fix)
 ```
 
 ### API
@@ -189,7 +212,44 @@
   completes, also when the check fails
 ```
 
+### Database
+- New table `navauth_credentials_orphans` (version 3): copies of credentials rows NavAuth removed
+  or corrected, with the reason and the time. It holds password hashes and 2FA secrets: protect it
+  like `navauth_credentials`.
+- Version 4 (all five databases): first resolves the rows that break the new rules (see *Changes*),
+  then adds `UNIQUE` on `navauth_users.username_lowercase` and `navauth_users.mojang_uuid`
+  (replacing their plain indexes), a foreign key from `navauth_credentials.uuid` to
+  `navauth_users.uuid` (`ON DELETE CASCADE`) and two `CHECK` constraints on `navauth_credentials`.
+  SQLite rebuilds `navauth_credentials` and turns foreign keys on for NavAuth's connections. MySQL
+  before 8.0.16 and MariaDB before 10.2.1 ignore `CHECK`: there only the other rules are added, with
+  a warning. If a start stops in the middle of version 3 or 4, the next start runs it again.
+- Rollback: possible. 0.4.0 and 0.3.0 start on the upgraded database (0.4.0 logs that the schema is
+  newer than it knows) and use it as before, but the database now refuses what they would write
+  wrong: an older NavAuth that tries to store a second account for a name or a Mojang UUID gets a
+  database error instead of a duplicate. Placeholder names, the backup table and the constraints
+  stay; upgrading again changes nothing more. On MySQL and MariaDB, 0.4.0 writes account changes
+  as an upsert, which these databases apply to the row that already holds the name or Mojang UUID:
+  in the rare race that 0.4.0's own checks cannot see, it could change the other account. Do not
+  keep 0.4.0 running on an upgraded MySQL or MariaDB database longer than needed.
+
 ### Upgrade notes
+- **Back up the database before upgrading.** The upgrade may rename accounts and move credentials
+  rows (see *Database*); the log lists every change, `/navauth db check` shows the result.
+  Accounts on a placeholder name (`~...`) are listed there; rename cracked ones with `/migrateuser`
+  or set a password with `/forcesetpassword`.
+- MySQL and MariaDB copy `navauth_users` and `navauth_credentials` once while adding the rules,
+  blocking writes to them meanwhile: a few seconds per hundred thousand accounts. Large networks
+  should upgrade at a quiet time. The database user needs the `ALTER`, `INDEX` and `REFERENCES`
+  privileges (as it needed `CREATE` for the first start).
+- Several proxies on one database: update all of them together. A proxy still on 0.4.0 keeps
+  working, but its writes that break the rules now fail.
+- `/migration start` with `NAVAUTH` stops with an error when `database.yml` points at a database
+  that already has NavAuth accounts; empty `navauth_users` and `navauth_credentials` there or use a
+  new database.
+- Scripts and web panels that write `navauth_users` or `navauth_credentials` must respect the new
+  rules (create the account before its credentials, no second account for a name or Mojang UUID).
+- On SQLite, tools other than NavAuth do not check the account rule of `navauth_credentials` unless
+  they turn foreign keys on; NavAuth warns about such rows on its next start.
 - On the first start, `general.yml` is split: `databaseConfig` moves to `database.yml`,
   `passwordsConfig` and `encryptionQueueConfig` to `passwords.yml`, `twoFactorAuthConfig` to
   `two-factor.yml`, `usernamesConfig` to `usernames.yml`, `mojangAPIConfig` to

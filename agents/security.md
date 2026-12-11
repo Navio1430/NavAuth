@@ -45,6 +45,12 @@ Details of each: [login-flow.md](login-flow.md), [accounts.md](accounts.md).
 ## Privacy
 
 - Never log passwords, hashes, TOTP secrets or session tokens; log IP addresses only at debug level.
+- Database errors are logged: they must not carry row values. PostgreSQL's driver adds the
+  refused row to its message unless `logServerErrorDetail=false` (`DatabaseManager.connectionProperties`);
+  Exposed's error text holds the statement with `?`, never the bound values. Code that reads
+  credentials for a report or a log (the account cleanup) selects only `IS NULL` flags.
+- `navauth_credentials_orphans` keeps hashes and 2FA secrets of removed credentials rows, as
+  sensitive as `navauth_credentials`; NavAuth never reads it.
 - Nothing about accounts goes to Redis but uuids and names: no rows, hashes, secrets or IP
   addresses. The Redis password and URI user info are never logged.
 - Store no personal data without a clear purpose, a config switch and a docs note for privacy
