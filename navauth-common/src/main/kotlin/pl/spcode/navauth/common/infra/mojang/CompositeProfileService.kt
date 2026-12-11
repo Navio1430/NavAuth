@@ -21,6 +21,7 @@ package pl.spcode.navauth.common.infra.mojang
 import com.google.inject.Inject
 import com.google.inject.Singleton
 import pl.spcode.navauth.common.application.mojang.ProfileApiFetchException
+import pl.spcode.navauth.common.application.mojang.ProfileLookup
 import pl.spcode.navauth.common.application.mojang.ProfileService
 import pl.spcode.navauth.common.config.MojangAPIConfig
 import pl.spcode.navauth.common.domain.mojang.MojangProfile
@@ -42,13 +43,28 @@ constructor(
   override fun fetchProfileInfo(
     usernameCaseIgnored: Username,
     useNotFoundCache: Boolean,
-  ): MojangProfile? {
+  ): MojangProfile? =
+    lookupProfile(usernameCaseIgnored, useNotFoundCache, sharedAnswers = false).profile
+
+  override fun forget(username: Username) {
+    profileCache.invalidate(username)
+  }
+
+  override fun rememberVerified(profile: MojangProfile) {
+    profileCache.putVerified(profile)
+  }
+
+  override fun lookupProfile(
+    usernameCaseIgnored: Username,
+    useNotFoundCache: Boolean,
+    sharedAnswers: Boolean,
+  ): ProfileLookup {
     val username = Username(usernameCaseIgnored.value.lowercase())
-    when (val cached = profileCache.get(username)) {
-      is CachedProfile.Found -> return cached.profile
+    when (val cached = profileCache.get(username, sharedAnswers)) {
+      is CachedProfile.Found -> return ProfileLookup(cached.profile, cached.trustedForRename)
       is CachedProfile.NotFound ->
         if (useNotFoundCache) {
-          return null
+          return ProfileLookup(null, true)
         }
       null -> {}
     }
@@ -74,8 +90,8 @@ constructor(
           }
         cooldowns.onAnswer(api)
         if (profile != null) {
-          profileCache.putFound(username, profile)
-          return profile
+          profileCache.putFound(username, profile, ProfileSource.of(api))
+          return ProfileLookup(profile, true)
         }
         if (api == MojangProfileApi.MOJANG) {
           mojangNotFound = true
@@ -110,6 +126,6 @@ constructor(
     if (useNotFoundCache) {
       profileCache.putNotFound(username)
     }
-    return null
+    return ProfileLookup(null, true)
   }
 }

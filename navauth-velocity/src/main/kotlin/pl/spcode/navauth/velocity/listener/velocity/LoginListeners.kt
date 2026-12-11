@@ -38,6 +38,7 @@ import pl.spcode.navauth.common.application.auth.username.PostUsernameResolution
 import pl.spcode.navauth.common.application.auth.username.UsernameResFailureReason
 import pl.spcode.navauth.common.application.auth.username.UsernameResResult
 import pl.spcode.navauth.common.application.auth.username.UsernameResolutionService
+import pl.spcode.navauth.common.application.mojang.ProfileService
 import pl.spcode.navauth.common.application.user.UserService
 import pl.spcode.navauth.common.application.validator.UsernameValidator
 import pl.spcode.navauth.common.component.TextColors
@@ -46,6 +47,7 @@ import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.domain.auth.handshake.AuthHandshakeSession
 import pl.spcode.navauth.common.domain.auth.handshake.EncryptionType
 import pl.spcode.navauth.common.domain.auth.session.AuthSessionState
+import pl.spcode.navauth.common.domain.mojang.MojangProfile
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserUuid
@@ -63,6 +65,7 @@ constructor(
   val usernameValidator: UsernameValidator,
   val authHandshakeSessionService: AuthHandshakeSessionService,
   val usernameResolutionService: UsernameResolutionService,
+  val profileService: ProfileService,
   val invalidSessionCacheService: InvalidSessionCacheService,
   val authSessionFactory: VelocityAuthSessionFactory,
   val preAuthHoldService: PreAuthHoldService,
@@ -258,7 +261,14 @@ constructor(
 
     val profile: GameProfile
     val user = session.existingUser
-    if (!session.verifyPremiumIdentity(event.isOnlineMode, event.originalProfile.id)) {
+    val identityVerified =
+      session.verifyPremiumIdentity(event.isOnlineMode, event.originalProfile.id)
+    if (event.isOnlineMode && session.requestedEncryptionType == EncryptionType.ENFORCE_PREMIUM) {
+      // Mojang's session server just authenticated this name and UUID: fresher than any profile
+      // API, also when the login is refused below (the stored owner renamed)
+      rememberVerifiedProfile(event.originalProfile)
+    }
+    if (!identityVerified) {
       // A premium handshake reached here offline (not authenticated by Mojang), or Mojang
       // authenticated another account than the stored one (renamed owner, stale profile cache):
       // keep the player's own identity, LoginEvent denies the connection.
@@ -408,6 +418,17 @@ constructor(
       handshakeSession.toString(),
     )
     player.disconnectIfActive(Component.text("NavAuth: Bad auth state", TextColors.RED))
+  }
+
+  /** Never fails the login: the profile cache is only a hint. */
+  private fun rememberVerifiedProfile(authenticated: GameProfile) {
+    try {
+      profileService.rememberVerified(
+        MojangProfile(MojangId(authenticated.id), Username(authenticated.name))
+      )
+    } catch (e: Exception) {
+      logger.warn("Could not cache the verified profile of {}", authenticated.name, e)
+    }
   }
 
   /**

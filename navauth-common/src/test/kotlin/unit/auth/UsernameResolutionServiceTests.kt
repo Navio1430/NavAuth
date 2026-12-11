@@ -21,7 +21,9 @@ package unit.auth
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.runs
 import io.mockk.verify
 import java.util.UUID
 import pl.spcode.navauth.common.application.auth.username.PostUsernameResolutionState
@@ -29,6 +31,7 @@ import pl.spcode.navauth.common.application.auth.username.UsernameResFailureReas
 import pl.spcode.navauth.common.application.auth.username.UsernameResResult
 import pl.spcode.navauth.common.application.auth.username.UsernameResolutionService
 import pl.spcode.navauth.common.application.mojang.ProfileApiFetchException
+import pl.spcode.navauth.common.application.mojang.ProfileLookup
 import pl.spcode.navauth.common.application.user.UserService
 import pl.spcode.navauth.common.domain.auth.handshake.EncryptionType
 import pl.spcode.navauth.common.domain.mojang.MojangProfile
@@ -55,7 +58,8 @@ class UsernameResolutionServiceTests :
     test("new premium user returns success, premium encryption type") {
       val username = Username(generateRandomString(10))
       val premiumProfile = MojangProfile(MojangId(UUID.randomUUID()), username)
-      every { mockProfileService.fetchProfileInfo(username, any()) } returns premiumProfile
+      every { mockProfileService.lookupProfile(username, any(), any()) } returns
+        ProfileLookup(premiumProfile, true)
       every { mockUserService.findUserByMojangUuid(MojangId(any())) } returns null
 
       val result = service.resolveUsernameConflicts(username, null)
@@ -69,7 +73,8 @@ class UsernameResolutionServiceTests :
 
     test("new nonpremium user returns success, none encryption type") {
       val username = Username(generateRandomString(10))
-      every { mockProfileService.fetchProfileInfo(username, any()) } returns null
+      every { mockProfileService.lookupProfile(username, any(), any()) } returns
+        ProfileLookup(null, true)
       every { mockUserService.findUserByMojangUuid(MojangId(any())) } returns null
 
       val result = service.resolveUsernameConflicts(username, null)
@@ -80,7 +85,7 @@ class UsernameResolutionServiceTests :
 
     test("returns ProfileAPIFailure when profile API fails for new user") {
       val username = Username(generateRandomString(10))
-      every { mockProfileService.fetchProfileInfo(username, any()) } throws
+      every { mockProfileService.lookupProfile(username, any(), any()) } throws
         ProfileApiFetchException(username, listOf(RuntimeException("minetools error")))
 
       val result = service.resolveUsernameConflicts(username, null)
@@ -90,7 +95,7 @@ class UsernameResolutionServiceTests :
 
     test("returns ProfileAPIFailure when profile API fails for existing premium user") {
       val username = Username(generateRandomString(10))
-      every { mockProfileService.fetchProfileInfo(username, any()) } throws
+      every { mockProfileService.lookupProfile(username, any(), any()) } throws
         ProfileApiFetchException(username, listOf(RuntimeException("mojang error")))
       val existingUser =
         User.premium(UserUuid(UUID.randomUUID()), username, MojangId(UUID.randomUUID()))
@@ -103,7 +108,8 @@ class UsernameResolutionServiceTests :
     test("existing premium user same connection username returns success, premium encryption") {
       val username = Username(generateRandomString(10))
       val premiumProfile = MojangProfile(MojangId(UUID.randomUUID()), username)
-      every { mockProfileService.fetchProfileInfo(username, any()) } returns premiumProfile
+      every { mockProfileService.lookupProfile(username, any(), any()) } returns
+        ProfileLookup(premiumProfile, true)
       val existingUser =
         User.premium(UserUuid(premiumProfile.uuid.value), username, premiumProfile.uuid, false)
 
@@ -118,7 +124,8 @@ class UsernameResolutionServiceTests :
 
     test("existing nonpremium user same connection username returns success, none encryption") {
       val username = Username(generateRandomString(10))
-      every { mockProfileService.fetchProfileInfo(username, any()) } returns null
+      every { mockProfileService.lookupProfile(username, any(), any()) } returns
+        ProfileLookup(null, true)
       val existingUser = User.nonPremium(UserUuid(UUID.randomUUID()), username)
 
       val result = service.resolveUsernameConflicts(username, existingUser)
@@ -132,7 +139,8 @@ class UsernameResolutionServiceTests :
       // make sure the premium profile has a different username case
       val premiumUsername = Username(invertCase(username.value))
       val premiumProfile = MojangProfile(MojangId(UUID.randomUUID()), premiumUsername)
-      every { mockProfileService.fetchProfileInfo(username, any()) } returns premiumProfile
+      every { mockProfileService.lookupProfile(username, any(), any()) } returns
+        ProfileLookup(premiumProfile, true)
       val existingUser = User.nonPremium(UserUuid(premiumProfile.uuid.value), username)
 
       val result = service.resolveUsernameConflicts(username, existingUser)
@@ -146,7 +154,8 @@ class UsernameResolutionServiceTests :
     test("premium username with existing nonpremium user and same username returns success") {
       val username = Username(generateRandomString(10))
       val premiumProfile = MojangProfile(MojangId(UUID.randomUUID()), username)
-      every { mockProfileService.fetchProfileInfo(username, any()) } returns premiumProfile
+      every { mockProfileService.lookupProfile(username, any(), any()) } returns
+        ProfileLookup(premiumProfile, true)
       val existingUser = User.nonPremium(UserUuid(premiumProfile.uuid.value), username)
 
       val result = service.resolveUsernameConflicts(username, existingUser)
@@ -161,7 +170,8 @@ class UsernameResolutionServiceTests :
     test("existing nonpremium user different connection username failure") {
       val username = Username(generateRandomString(10))
       val connUsername = Username(generateRandomString(10))
-      every { mockProfileService.fetchProfileInfo(connUsername, any()) } returns null
+      every { mockProfileService.lookupProfile(connUsername, any(), any()) } returns
+        ProfileLookup(null, true)
       val existingUser = User.nonPremium(UserUuid(UUID.randomUUID()), username)
 
       val result = service.resolveUsernameConflicts(connUsername, existingUser)
@@ -176,7 +186,8 @@ class UsernameResolutionServiceTests :
       val username = Username(generateRandomString(10))
       val connUsername = Username(generateRandomString(10))
       val premiumProfile = MojangProfile(MojangId(UUID.randomUUID()), username)
-      every { mockProfileService.fetchProfileInfo(connUsername, any()) } returns premiumProfile
+      every { mockProfileService.lookupProfile(connUsername, any(), any()) } returns
+        ProfileLookup(premiumProfile, true)
       every { mockUserService.findUserByMojangUuid(MojangId(any())) } returns null
       val existingUser =
         User.premium(UserUuid(UUID.randomUUID()), username, premiumProfile.uuid, false)
@@ -195,10 +206,12 @@ class UsernameResolutionServiceTests :
       updatedUsername: Username,
     ): MojangProfile {
       val updatedProfile = MojangProfile(mojangId, updatedUsername)
-      every { mockProfileService.fetchProfileInfo(updatedUsername, any()) } returns updatedProfile
+      every { mockProfileService.lookupProfile(updatedUsername, any(), any()) } returns
+        ProfileLookup(updatedProfile, true)
       every { mockUserService.findUserByMojangUuid(mojangId) } returns existingUser
       every { mockUserService.migrateUsername(existingUser, updatedUsername) } returns
         existingUser.withNewUsername(updatedUsername)
+      every { mockProfileService.forget(any()) } just runs
       return updatedProfile
     }
 
@@ -217,6 +230,8 @@ class UsernameResolutionServiceTests :
           PostUsernameResolutionState.PREMIUM_USERNAME_MIGRATED,
         )
       verify { mockUserService.migrateUsername(existingUser, updatedUsername) }
+      // the old name may belong to someone else now: its cached answer goes
+      verify(exactly = 1) { mockProfileService.forget(existingUser.username) }
     }
 
     test(

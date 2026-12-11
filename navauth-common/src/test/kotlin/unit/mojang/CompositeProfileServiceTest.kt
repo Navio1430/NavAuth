@@ -32,6 +32,7 @@ import io.mockk.verify
 import java.time.Duration
 import java.util.UUID
 import pl.spcode.navauth.common.application.mojang.ProfileApiFetchException
+import pl.spcode.navauth.common.application.mojang.ProfileLookup
 import pl.spcode.navauth.common.config.MojangAPIConfig
 import pl.spcode.navauth.common.domain.mojang.MojangProfile
 import pl.spcode.navauth.common.domain.mojang.MojangProfileApi
@@ -46,6 +47,7 @@ import pl.spcode.navauth.common.infra.mojang.ProfileApiCooldowns
 import pl.spcode.navauth.common.infra.mojang.ProfileApiNoAnswerException
 import pl.spcode.navauth.common.infra.mojang.ProfileApiRateLimitedException
 import pl.spcode.navauth.common.infra.mojang.ProfileCache
+import pl.spcode.navauth.common.infra.mojang.ProfileSource
 
 class CompositeProfileServiceTest :
   FunSpec({
@@ -70,7 +72,7 @@ class CompositeProfileServiceTest :
       playerDb = mockk()
       clock = TestClock()
       cache = mockk()
-      every { cache.putFound(any(), any()) } just runs
+      every { cache.putFound(any(), any(), any()) } just runs
       every { cache.putNotFound(any()) } just runs
       service =
         CompositeProfileService(
@@ -84,7 +86,8 @@ class CompositeProfileServiceTest :
     }
 
     test("returns cached profile without calling APIs") {
-      every { cache.get(username) } returns CachedProfile.Found(minetoolsProfile)
+      every { cache.get(username, any()) } returns
+        CachedProfile.Found(minetoolsProfile, ProfileSource.MINETOOLS)
 
       val result = service.fetchProfileInfo(username)
 
@@ -92,7 +95,7 @@ class CompositeProfileServiceTest :
     }
 
     test("queries the first API of the order and returns its result") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } returns minetoolsProfile
 
       val result = service.fetchProfileInfo(username)
@@ -101,7 +104,7 @@ class CompositeProfileServiceTest :
     }
 
     test("falls back to mojang when minetools returns null") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } returns null
       every { mojang.fetchProfileInfo(username) } returns mojangProfile
 
@@ -111,7 +114,7 @@ class CompositeProfileServiceTest :
     }
 
     test("falls back to mojang when minetools throws") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } throws RuntimeException("minetools error")
       every { mojang.fetchProfileInfo(username) } returns mojangProfile
 
@@ -121,7 +124,7 @@ class CompositeProfileServiceTest :
     }
 
     test("returns null when all APIs return null") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } returns null
       every { mojang.fetchProfileInfo(username) } returns null
 
@@ -131,7 +134,7 @@ class CompositeProfileServiceTest :
     }
 
     test("throws when all APIs throw") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } throws RuntimeException("minetools error")
       every { mojang.fetchProfileInfo(username) } throws RuntimeException("mojang error")
 
@@ -144,7 +147,7 @@ class CompositeProfileServiceTest :
     }
 
     test("throws when minetools returns null and mojang throws") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } returns null
       every { mojang.fetchProfileInfo(username) } throws RuntimeException("mojang timeout")
 
@@ -157,7 +160,7 @@ class CompositeProfileServiceTest :
     }
 
     test("returns null when minetools throws and mojang answers not found") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } throws RuntimeException("minetools error")
       every { mojang.fetchProfileInfo(username) } returns null
 
@@ -167,7 +170,7 @@ class CompositeProfileServiceTest :
     }
 
     test("caches NotFound when minetools throws and mojang answers not found") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } throws RuntimeException("minetools error")
       every { mojang.fetchProfileInfo(username) } returns null
 
@@ -178,7 +181,7 @@ class CompositeProfileServiceTest :
 
     test("throws when mojang throws and minetools answers not found") {
       config.apiOrder = listOf(MojangProfileApi.MOJANG, MojangProfileApi.MINETOOLS)
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mojang.fetchProfileInfo(username) } throws RuntimeException("mojang error")
       every { mineTools.fetchProfileInfo(username) } returns null
 
@@ -189,16 +192,50 @@ class CompositeProfileServiceTest :
 
     test("throws when minetools is the only API and throws") {
       config.apiOrder = listOf(MojangProfileApi.MINETOOLS)
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } throws RuntimeException("minetools error")
 
       shouldThrow<ProfileApiFetchException> { service.fetchProfileInfo(username) }
     }
 
-    test("returns minetools result and caches it") {
-      every { cache.get(username) } returns null
+    test("lookupProfile passes on whether a cached answer may rename an account") {
+      val shared = CachedProfile.Found(minetoolsProfile, ProfileSource.MINETOOLS, shared = true)
+      every { cache.get(username, true) } returns shared
+
+      service.lookupProfile(username) shouldBe ProfileLookup(minetoolsProfile, false)
+    }
+
+    test("fetchProfileInfo skips shared answers and asks the APIs") {
+      every { cache.get(username, false) } returns null
       every { mineTools.fetchProfileInfo(username) } returns minetoolsProfile
-      every { cache.putFound(username, minetoolsProfile) } returns Unit
+
+      service.fetchProfileInfo(username) shouldBe minetoolsProfile
+      verify(exactly = 1) { cache.get(username, false) }
+      verify(exactly = 1) { cache.putFound(username, minetoolsProfile, ProfileSource.MINETOOLS) }
+    }
+
+    test("an API answer may rename an account") {
+      every { cache.get(username, any()) } returns null
+      every { mineTools.fetchProfileInfo(username) } returns minetoolsProfile
+
+      service.lookupProfile(username) shouldBe ProfileLookup(minetoolsProfile, true)
+    }
+
+    test("forget and rememberVerified reach the cache") {
+      every { cache.invalidate(username) } just runs
+      every { cache.putVerified(mojangProfile) } just runs
+
+      service.forget(username)
+      service.rememberVerified(mojangProfile)
+
+      verify(exactly = 1) { cache.invalidate(username) }
+      verify(exactly = 1) { cache.putVerified(mojangProfile) }
+    }
+
+    test("returns minetools result and caches it") {
+      every { cache.get(username, any()) } returns null
+      every { mineTools.fetchProfileInfo(username) } returns minetoolsProfile
+      every { cache.putFound(username, minetoolsProfile, ProfileSource.MINETOOLS) } returns Unit
 
       val result = service.fetchProfileInfo(username)
 
@@ -206,10 +243,10 @@ class CompositeProfileServiceTest :
     }
 
     test("falls back when minetools throws, returns mojang result and caches it") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } throws RuntimeException("minetools error")
       every { mojang.fetchProfileInfo(username) } returns mojangProfile
-      every { cache.putFound(username, mojangProfile) } returns Unit
+      every { cache.putFound(username, mojangProfile, ProfileSource.MOJANG) } returns Unit
 
       val result = service.fetchProfileInfo(username)
 
@@ -218,7 +255,7 @@ class CompositeProfileServiceTest :
 
     test("uses configured order: MOJANG first then MINETOOLS") {
       config.apiOrder = listOf(MojangProfileApi.MOJANG, MojangProfileApi.MINETOOLS)
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mojang.fetchProfileInfo(username) } returns mojangProfile
 
       val result = service.fetchProfileInfo(username)
@@ -228,7 +265,7 @@ class CompositeProfileServiceTest :
 
     test("returns first result from configured order with single API") {
       config.apiOrder = listOf(MojangProfileApi.MOJANG)
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mojang.fetchProfileInfo(username) } returns mojangProfile
 
       val result = service.fetchProfileInfo(username)
@@ -237,7 +274,7 @@ class CompositeProfileServiceTest :
     }
 
     test("returns null from cached NotFound without calling APIs when useNotFoundCache") {
-      every { cache.get(username) } returns CachedProfile.NotFound
+      every { cache.get(username, any()) } returns CachedProfile.NotFound
 
       val result = service.fetchProfileInfo(username, useNotFoundCache = true)
 
@@ -245,7 +282,7 @@ class CompositeProfileServiceTest :
     }
 
     test("ignores cached NotFound and calls APIs when useNotFoundCache is false") {
-      every { cache.get(username) } returns CachedProfile.NotFound
+      every { cache.get(username, any()) } returns CachedProfile.NotFound
       every { mineTools.fetchProfileInfo(username) } returns minetoolsProfile
 
       val result = service.fetchProfileInfo(username)
@@ -254,7 +291,7 @@ class CompositeProfileServiceTest :
     }
 
     test("caches NotFound when all APIs return null and useNotFoundCache is true") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } returns null
       every { mojang.fetchProfileInfo(username) } returns null
       every { cache.putNotFound(username) } returns Unit
@@ -265,7 +302,7 @@ class CompositeProfileServiceTest :
     }
 
     test("does not cache NotFound when useNotFoundCache is false") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } returns null
       every { mojang.fetchProfileInfo(username) } returns null
 
@@ -275,7 +312,7 @@ class CompositeProfileServiceTest :
     }
 
     test("does not cache NotFound when APIs throw") {
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mineTools.fetchProfileInfo(username) } throws RuntimeException("minetools error")
       every { mojang.fetchProfileInfo(username) } throws RuntimeException("mojang error")
 
@@ -288,7 +325,7 @@ class CompositeProfileServiceTest :
 
     fun useDefaultOrder() {
       config.apiOrder = MojangAPIConfig().apiOrder
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
     }
 
     test("the default order is PLAYERDB, MINETOOLS, MOJANG") {
@@ -340,7 +377,7 @@ class CompositeProfileServiceTest :
     test("Mojang's 429 without Retry-After skips it for rateLimitCooldown") {
       config.apiOrder = listOf(MojangProfileApi.MOJANG, MojangProfileApi.MINETOOLS)
       config.rateLimitCooldown = Duration.ofSeconds(60)
-      every { cache.get(username) } returns null
+      every { cache.get(username, any()) } returns null
       every { mojang.fetchProfileInfo(username) } throws
         ProfileApiRateLimitedException(MojangProfileApi.MOJANG, null)
       every { mineTools.fetchProfileInfo(username) } returns minetoolsProfile

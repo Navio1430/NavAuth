@@ -30,8 +30,21 @@ import pl.spcode.navauth.common.domain.mojang.MojangProfileApi
 )
 class MojangAPIConfig : OkaeriConfig() {
 
-  @Comment("How long to cache resolved Mojang profiles before re-fetching")
+  @Comment(
+    "How long a premium answer (the name belongs to a Mojang account) is kept before the APIs are",
+    "asked again. With Redis (redis.yml) every proxy shares the answers for this long. 0s keeps none.",
+  )
   var profileCacheTTL: Duration = Duration.ofMinutes(5)
+
+  @Comment(
+    "How long a \"not premium\" answer is kept; only joins use it. null: as long as profileCacheTTL."
+  )
+  var profileNotFoundCacheTTL: Duration? = null
+
+  @Comment(
+    "Most answers kept in the proxy's memory; the least recently used go first. 0 keeps none."
+  )
+  var profileCacheMaxSize: Long = 100_000
 
   @Comment(
     "Order of API providers to use when resolving a Mojang profile.",

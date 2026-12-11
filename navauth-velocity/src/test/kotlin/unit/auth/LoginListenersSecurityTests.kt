@@ -54,12 +54,14 @@ import pl.spcode.navauth.common.application.auth.handshake.AuthHandshakeSessionS
 import pl.spcode.navauth.common.application.auth.username.PostUsernameResolutionState
 import pl.spcode.navauth.common.application.auth.username.UsernameResResult
 import pl.spcode.navauth.common.application.auth.username.UsernameResolutionService
+import pl.spcode.navauth.common.application.mojang.ProfileService
 import pl.spcode.navauth.common.application.user.UserService
 import pl.spcode.navauth.common.application.validator.UsernameValidator
 import pl.spcode.navauth.common.config.GeneralConfig
 import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.config.UsernamesConfig
 import pl.spcode.navauth.common.domain.auth.handshake.EncryptionType
+import pl.spcode.navauth.common.domain.mojang.MojangProfile
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserUuid
@@ -82,6 +84,7 @@ class LoginListenersSecurityTests :
     lateinit var userService: UserService
     lateinit var authHandshakeSessionService: AuthHandshakeSessionService
     lateinit var usernameResolutionService: UsernameResolutionService
+    lateinit var profileService: ProfileService
     lateinit var invalidSessionCacheService: InvalidSessionCacheService
     lateinit var authSessionFactory: VelocityAuthSessionFactory
     lateinit var autoLoginSession: VelocityAutoLoginAuthSession
@@ -158,6 +161,7 @@ class LoginListenersSecurityTests :
         UsernameValidator(UsernamesConfig()),
         handshakes,
         usernameResolutionService,
+        profileService,
         invalidSessionCacheService,
         authSessionFactory,
         PreAuthHoldService(
@@ -177,6 +181,7 @@ class LoginListenersSecurityTests :
       every { userService.findUserByUuid(any()) } returns null
       authHandshakeSessionService = AuthHandshakeSessionService()
       usernameResolutionService = mockk()
+      profileService = mockk(relaxed = true)
       invalidSessionCacheService = InvalidSessionCacheService(GeneralConfig())
       authSessionFactory = mockk(relaxed = true)
       autoLoginSession = mockk(relaxed = true)
@@ -376,6 +381,39 @@ class LoginListenersSecurityTests :
 
       listeners.onPostLogin(PostLoginEvent(onlinePlayer))
       verifyNoPremiumLogin(onlinePlayer)
+    }
+
+    test("a premium login Mojang authenticated is remembered as the name's verified profile") {
+      val stored = premiumUser()
+      handshake(ipv4, stored)
+      val owner = GameProfile(stored.mojangUuid!!.value, "Admin", emptyList())
+
+      listeners.onGameProfile(GameProfileRequestEvent(connection(ipv4), owner, true))
+
+      verify(exactly = 1) {
+        profileService.rememberVerified(MojangProfile(stored.mojangUuid!!, Username("Admin")))
+      }
+    }
+
+    test("a refused premium login still updates the name's verified profile") {
+      // the stored owner renamed; another Mojang account now has the name
+      handshake(ipv4, premiumUser())
+      val newOwner = GameProfile(UUID.randomUUID(), "Admin", emptyList())
+
+      listeners.onGameProfile(GameProfileRequestEvent(connection(ipv4), newOwner, true))
+
+      verify(exactly = 1) {
+        profileService.rememberVerified(MojangProfile(MojangId(newOwner.id), Username("Admin")))
+      }
+    }
+
+    test("an offline connection is never remembered as a verified profile") {
+      handshake(ipv4, premiumUser())
+      val offline = GameProfile(UUID.randomUUID(), "Admin", emptyList())
+
+      listeners.onGameProfile(GameProfileRequestEvent(connection(ipv4), offline, false))
+
+      verify(exactly = 0) { profileService.rememberVerified(any()) }
     }
 
     test("stored owner authenticated by Mojang gets the stored identity") {
