@@ -119,6 +119,7 @@
 + /premium and /forcepremium answer mojangAccountAlreadyLinkedError also when another account took
   the Mojang account at the same moment
 + PostgreSQL errors in the log no longer include the values of the refused row
++ H2 errors in the log show their message (before: only "Message ... not found" and the code)
 ```
 
 ### Config

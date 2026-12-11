@@ -55,6 +55,8 @@ tasks.named<ShadowJar>("shadowJar") {
   relocatePrefixed("org.flywaydb")
   // keep this name: H2 database files store class names from this package
   relocatePrefixed("org.h2")
+  // and its messages, which it reads from data.zip by their relocated paths
+  transform(RelocatedH2DataTransformer(relocatePrefix.replace('.', '/')))
   relocatePrefixed("org.intellij")
   relocatePrefixed("org.jetbrains")
   relocatePrefixed("org.postgresql")

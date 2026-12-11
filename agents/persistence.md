@@ -242,9 +242,11 @@ rows in the caller's transaction.
   differ).
 - **H2 in the shaded jar** is relocated (`pl.spcode.navauth.lib.org.h2`), and H2 files store class
   names of that package: a file written by a plain H2 (a tool, a test) cannot be opened by the
-  plugin and the reverse (`ClassNotFoundException: org.h2.mvstore.db...`). Its error messages show
-  only the code (`(Message 90030 not found) [90030-240]`): the relocated driver does not find its
-  message file; look the code up in H2's `ErrorCode`.
+  plugin and the reverse (`ClassNotFoundException: org.h2.mvstore.db...`). H2 reads its error
+  messages from `org/h2/util/data.zip` by a path the relocation rewrites; the build writes that zip
+  with relocated entries (`buildSrc/.../RelocatedH2DataTransformer`), without it every message is
+  `(Message 23505 not found) [23505-240]`. **Never decide anything by a driver's message text**:
+  it differs by database, version and server language. Use SQLState and vendor codes.
 - **MySQL/MariaDB collation** is case-insensitive: `username = ?` also matches other letter cases.
 - **MySQL/MariaDB DDL auto-commits** (H2 too): a failed script leaves half its changes; keep each
   statement safe to re-run or one change per script, and add the version to `RESUMABLE_VERSIONS`

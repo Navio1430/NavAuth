@@ -11,6 +11,7 @@ Modrinth.
 | `build.gradle.kts` | `allprojects { version = … }` (the single version), repositories, JDK 25 toolchain, spotless, `formatAll` |
 | `gradle/libs.versions.toml` | every dependency and plugin version, pinned exactly |
 | `buildSrc/src/main/kotlin/navauth-shadow.gradle.kts` | shading convention: relocations, excludes, service-file merging |
+| `buildSrc/src/main/kotlin/buildsrc/RelocatedH2DataTransformer.kt` | writes H2's `data.zip` (error messages) at its relocated path |
 | `navauth-velocity/build.gradle.kts` | `shadowJar` → `target/navauth-velocity-<version>.jar`, copy into `navauth-velocity/run/velocity/plugins` when that folder exists; Blossom template `src/main/kotlin-templates/.../BuildParameters.kt.peb` (version); kapt for `velocity-plugin.json` |
 | `navauth-api/build.gradle.kts` | `maven-publish` to GitHub Packages |
 | `navauth-velocity/docker-compose.yaml`, `navauth-velocity/run/` | local test network (Velocity, Paper, limbo, PostgreSQL); `run/` is git-ignored |
@@ -39,6 +40,11 @@ bundled library that is not relocated can clash with another plugin's copy.
   another plugin with its own sqlite-jdbc.
 - **Never change the relocated name of `org.h2`:** H2 database files store class names of that
   package; a different name cannot open existing `.mv.db` files.
+- **H2's `org/h2/util/data.zip`** (error messages, web console files) is read by paths the
+  relocation rewrites, but the entries inside the zip keep `org/h2/...`. `RelocatedH2DataTransformer`
+  (buildSrc) writes the zip at its relocated path with relocated entries; without it every H2 error
+  reads `(Message 23505 not found)`. Check with `unzip -l` on
+  `pl/spcode/navauth/lib/org/h2/util/data.zip` inside the jar after a Shadow or H2 update.
 - **kotlinx-coroutines** comes from `exposed-core` and is required (`DatabaseConfig` creates
   `Dispatchers.IO`); the `kotlin` relocation prefix also covers `kotlinx`, and `_COROUTINE` is
   relocated separately. Excluding it passes the tests (kotest brings coroutines) but the jar fails
