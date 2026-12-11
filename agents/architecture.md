@@ -10,11 +10,12 @@ small public API (`navauth-api`) lets other plugins read auth state and subscrib
 | --- | --- |
 | `navauth-api` | Public Java API: `NavAuthAPI`, `AuthUser`, `AuthPlayer`, events. Published to GitHub Packages. See [api-and-events.md](api-and-events.md). |
 | `navauth-common` | Core: domain, services, persistence (Exposed + Flyway), crypto, Mojang profile API, migrators, configs. No Velocity classes. |
-| `navauth-velocity` | Velocity adapter: bootstrap, listeners, commands, auth sessions, multification, scheduler. Builds `target/navauth-velocity-<version>.jar`. |
+| `navauth-velocity` | Velocity adapter: bootstrap, listeners, commands, auth sessions, multification, scheduler. Builds `target/navauth-velocity-<version>.jar` (full) and `…-lite.jar`. |
+| `navauth-loader` | Plain Java bootstrap of the lite jar: downloads, verifies and relocates the libraries, then starts `NavAuthVelocity`. See [lite-jar.md](lite-jar.md). |
 | `integration/ajqueue` | Separate plugin connecting NavAuth to AjQueue. |
 | `navauth-docs-gen` | Generates `docs/docs/generated/*` from annotations (commands, events, migration origins). |
 | `navauth-api-examples` | Example API consumer. |
-| `buildSrc` | Shading convention `navauth-shadow`. |
+| `buildSrc` | Shading convention `navauth-shadow`; `navauth-libraries` (lite jar, `libraries.json`). |
 | `docs/` | VitePress user docs ([docs-site.md](docs-site.md)). |
 
 ## Layers in `navauth-common`
@@ -42,6 +43,11 @@ first runs the config migrations: [configs-and-messages.md](configs-and-messages
 `MigrationModule`. The order matters: later modules read configs bound by earlier ones.
 
 ## Startup and shutdown
+
+In the lite jar, `NavAuthLoader` is Velocity's plugin: its constructor makes the libraries ready,
+creates `NavAuthVelocity` and forwards the two lifecycle events to it; when the libraries cannot be
+loaded, it refuses every login instead ([lite-jar.md](lite-jar.md)). Register anything with
+Velocity for `provideInstance()`, not for `NavAuthVelocity` itself.
 
 `NavAuthVelocity.onProxyInitializeEvent`:
 1. runs the config migrations, then builds the injector (configs are created or updated on disk

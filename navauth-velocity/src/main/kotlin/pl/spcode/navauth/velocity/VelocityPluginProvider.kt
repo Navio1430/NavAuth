@@ -19,5 +19,9 @@
 package pl.spcode.navauth.velocity
 
 interface VelocityPluginProvider {
-  fun provideInstance(): NavAuthVelocity
+  /**
+   * The object Velocity knows as NavAuth's plugin: tasks, listeners and metrics are registered for
+   * it. [NavAuthVelocity] itself in the full jar, the library loader in the lite jar.
+   */
+  fun provideInstance(): Any
 }

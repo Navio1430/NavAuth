@@ -16,6 +16,7 @@ file of their own, and `messages.yml` holds every text players see.
 | `messages.yml` | every message, kick text and notice ([multification](/configuration/multification)) |
 | `commands.yml` | command names, aliases, enabled or not |
 | `migration.yml` | imports from other plugins and database type migration ([migration](/migration/migration)) |
+| `libraries.properties` | lite jar only: where the libraries are downloaded from ([full and lite jar](/general/full-and-lite-jar#libraries-properties)) |
 
 Each file is created with its defaults on the first start. A key missing from a file is added with
 its default on the next start, and your values stay as they are. Comments in the files are written

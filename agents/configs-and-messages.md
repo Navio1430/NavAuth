@@ -6,7 +6,8 @@ NavAuth reads nine YAML files that admins edit, all in the plugin data folder (`
 them, versioned config migrations bring older files to the current layout. Each file is an
 okaeri-configs class loaded once at startup by `YamlConfigModule` and bound in Guice as a single
 shared instance; only `messages.yml` can be reloaded at runtime. Kick (disconnect) texts are `TextComponent`
-MiniMessage strings, chat/title/action bar/sound notices are multification `Notice`s.
+MiniMessage strings, chat/title/action bar/sound notices are multification `Notice`s. The lite jar
+also reads `libraries.properties`, a plain properties file outside this system ([lite-jar.md](lite-jar.md)).
 
 Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/…`, `velocity/…` =
 `navauth-velocity/src/main/kotlin/pl/spcode/navauth/velocity/…`.
@@ -38,7 +39,8 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 
 ## How loading works
 
-`NavAuthVelocity.onProxyInitializeEvent` calls `ConfigModules.create(dataDirectory)`, which first
+`NavAuthVelocity.onProxyInitializeEvent` (in the lite jar forwarded by `NavAuthLoader` once the
+libraries are loaded, [lite-jar.md](lite-jar.md)) calls `ConfigModules.create(dataDirectory)`, which first
 runs the config migrations ([below](#config-versions-and-migrations)) and then returns one
 `YamlConfigModule` per file; they are installed right after `PluginDirectoryModule`, before every
 other module. The module does all the work in `configure()`:

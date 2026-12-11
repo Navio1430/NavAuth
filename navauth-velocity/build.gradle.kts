@@ -1,6 +1,8 @@
 plugins {
   alias(libs.plugins.blossom)
   id("buildsrc.navauth-shadow")
+  // the lite jar (target/navauth-velocity-<version>-lite.jar) next to the full one
+  id("buildsrc.navauth-libraries")
   kotlin("kapt")
 }
 

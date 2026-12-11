@@ -101,6 +101,8 @@ Q: Why is NavAuth almost 40MB in size?
 A: We bundle all the dependencies into one file.
 > Downloading dependencies at runtime - where an application fetches required libraries upon startup or during execution rather than bundling them beforehand is generally considered bad practice in production environments due to reliability risks, performance overhead, and security concerns
 
+If size matters more to you (e.g. an upload limit), each release also has a ~2 MB lite jar. It downloads the libraries once and uses only files whose SHA-256 matches the one built into the jar: see [Full and lite jar](https://navio1430.github.io/NavAuth/docs/general/full-and-lite-jar.html).
+
 ### 📜 License
 
 NavAuth is licensed under the GNU AGPL v3. See the license file for more information.

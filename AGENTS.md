@@ -16,7 +16,8 @@ file keeps only what every session needs.
 | --- | --- |
 | `navauth-api` | Public Java API for other plugins; a SemVer contract |
 | `navauth-common` | Core: domain, services, persistence (Exposed + Flyway), crypto, Mojang API, migrators, configs |
-| `navauth-velocity` | Velocity adapter: bootstrap, listeners, commands; builds the shaded jar into `target/` |
+| `navauth-velocity` | Velocity adapter: bootstrap, listeners, commands; builds the shaded jar (full and lite) into `target/` |
+| `navauth-loader` | Plain Java bootstrap of the lite jar: downloads and verifies the libraries ([lite-jar.md](agents/lite-jar.md)) |
 | `integration/ajqueue`, `navauth-api-examples`, `navauth-docs-gen` | AjQueue integration, API example, generator of `docs/docs/generated/` |
 | `docs/` | VitePress user docs |
 | `agents/` | agent wiki · [`TESTING.md`](TESTING.md): edge case catalogue |
@@ -57,8 +58,8 @@ committed files.
   and how they are checked, never dates or results of a particular playtest. A new migration gets
   an upgrade test from the previous schema with data. A change to dependencies, shading or startup
   order is proven by starting the shaded jar on a real Velocity.
-- `./gradlew :navauth-velocity:shadowJar` → `target/`; `./gradlew :navauth-docs-gen:generate` after
-  changing commands, events or migration origins.
+- `./gradlew :navauth-velocity:shadowJar` → `target/` (`liteJar` adds the lite jar);
+  `./gradlew :navauth-docs-gen:generate` after changing commands, events or migration origins.
 
 ## Git, versions, changelog
 
