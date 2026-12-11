@@ -33,6 +33,9 @@ security fixes are handled.
   secret but no usable password logs in with a code alone; NavAuth never creates one, but an older
   database or the account cleanup (a premium account with 2FA made cracked) can hold one: the
   startup warning and `/navauth db check` list them for the admin.
+- **Connection encryption is never identity:** offline encryption gives cracked connections the
+  same cipher as premium ones, but they stay offline (`isOnlineMode` false). Nothing but offline
+  encryption itself reads the cipher state ([offline-encryption.md](offline-encryption.md)).
 - **Secrets:** compare secrets in constant time; use `SecureRandom` for anything secret.
 - **Caches are hints:** a password, 2FA code, premium switch, registration, rename or admin change
   is decided on the database row, never on a cached copy; a join that PreLogin decided on a cached

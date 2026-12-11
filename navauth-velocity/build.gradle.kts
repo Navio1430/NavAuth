@@ -62,6 +62,9 @@ dependencies {
   // PacketEvents: optional plugin installed by the admin (dialogs); never bundled
   compileOnly(libs.packetevents.velocity)
 
+  // Netty of Velocity itself: offline encryption works on the connection's pipeline; never bundled
+  compileOnly(libs.netty.transport)
+
   // bstats
   implementation(libs.bstats.velocity)
 
@@ -71,9 +74,16 @@ dependencies {
   // tests
   testImplementation(libs.velocitypowered.velocity.api)
   testImplementation(libs.packetevents.velocity)
+  testImplementation(libs.netty.transport)
   testImplementation(libs.kotest.runner.junit5)
   testImplementation(libs.kotest.assertions.core)
   testImplementation(libs.mockk)
+}
+
+tasks.test {
+  // optional: a Velocity proxy jar (-PvelocityJar=<path>) for the tests that check offline
+  // encryption against Velocity's own classes; they are skipped without it
+  providers.gradleProperty("velocityJar").orNull?.let { systemProperty("navauth.velocityJar", it) }
 }
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {

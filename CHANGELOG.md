@@ -149,6 +149,21 @@
 + The console shows on startup how many stored passwords use each hashing algorithm
 ```
 
+**Offline encryption**
+```diff
++ Cracked players on Minecraft 1.20.5 to 26.3 can get an encrypted connection without Mojang, like
+  premium players: their passwords, 2FA codes and chat can no longer be read by people watching the
+  network. Off by default: enabled in offline-encryption.yml. It is not identity: an encrypted
+  cracked player still logs in with a password and is never treated as premium
++ Players whose game cannot do it (older than 1.20.5, a version translated by ViaVersion on the
+  proxy, a version newer than NavAuth knows) join unencrypted as before. A Velocity build without
+  what the feature needs logs a warning at startup and everyone joins unencrypted
++ A cracked player whose game fails the encryption is disconnected with
+  offlineEncryptionFailedKickMessage, never let in unencrypted
++ While it is enabled, every player gets connectionEncryptedInfo or connectionNotEncryptedInfo when
+  joining (premium players the first). An empty notice is not sent
+```
+
 ### Config
 **General** config (`general.yml`):
 ```diff
@@ -221,6 +236,11 @@
 + download
 ```
 
+**Offline encryption** config (`offline-encryption.yml`, new file):
+```diff
++ enabled
+```
+
 **Messages** config:
 ```diff
 + preAuthHoldTimeoutError
@@ -231,6 +251,9 @@
 + twoFactorQrMapRemoved
 + adminCmdCacheCleared
 + adminCmdCacheClearedName
++ offlineEncryptionFailedKickMessage
++ connectionEncryptedInfo
++ connectionNotEncryptedInfo
 - twoFactorSetupInstruction
 ```
 
@@ -339,6 +362,10 @@
 - The full jar keeps its name and needs nothing. To use the lite jar instead, replace the jar; the
   proxy needs HTTPS access to Maven Central (or a mirror) on its first start. Plugins that use the
   NavAuth plugin instance instead of the API get the library loader in the lite jar.
+- Offline encryption is off after the update. To encrypt cracked players on 1.20.5 and newer, set
+  `enabled: true` in `offline-encryption.yml` and restart. Read the
+  [offline encryption](https://navio1430.github.io/NavAuth/docs/general/offline-encryption.html)
+  page first (do not combine it with another plugin that encrypts offline players).
 
 
 ## 0.4.0

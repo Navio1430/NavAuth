@@ -36,6 +36,7 @@ import pl.spcode.navauth.common.config.EncryptionQueueConfig
 import pl.spcode.navauth.common.config.GeneralConfig
 import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.config.MojangAPIConfig
+import pl.spcode.navauth.common.config.OfflineEncryptionConfig
 import pl.spcode.navauth.common.config.PasswordsConfig
 import pl.spcode.navauth.common.config.TwoFactorAuthConfig
 import pl.spcode.navauth.common.config.UsernamesConfig
@@ -46,6 +47,7 @@ import pl.spcode.navauth.common.infra.database.DatabaseDriverType
 import pl.spcode.navauth.common.module.YamlConfigModule
 import unit.config.ConfigTestFiles.data
 import unit.config.ConfigTestFiles.fixture
+import unit.config.ConfigTestFiles.newPluginFolder
 import unit.config.ConfigTestFiles.pluginFolderWith
 import unit.config.ConfigTestFiles.snapshot
 import unit.config.ConfigTestFiles.start
@@ -221,6 +223,76 @@ class ConfigUpgradeTests :
       Files.readString(folder.resolve("premium-lookups.yml")) shouldContain "failureCooldown:"
     }
 
+    /** [text] without [key] and its continuation lines, as a release without the key wrote it. */
+    fun withoutKey(text: String, key: String): String {
+      var skipIndent = -1
+      return text
+        .lines()
+        .filter { line ->
+          val indent = line.length - line.trimStart().length
+          if (skipIndent >= 0 && line.isNotBlank() && indent > skipIndent) return@filter false
+          skipIndent = -1
+          if (line.trimStart().startsWith("$key:")) {
+            skipIndent = indent
+            false
+          } else true
+        }
+        .joinToString("\n")
+    }
+
+    test("an install from before offline encryption gets it switched off; nothing else changes") {
+      val folder = pluginFolderWith("general-0.5.0-before-split.yml")
+      start(folder)
+      // the files of the release before offline encryption
+      Files.delete(folder.resolve("offline-encryption.yml"))
+      val messages = folder.resolve("messages.yml")
+      var text = Files.readString(messages)
+      for (key in OFFLINE_ENCRYPTION_MESSAGES) text = withoutKey(text, key)
+      text =
+        text.replace(Regex("invalidUsernameError: .*"), "invalidUsernameError: <red>Custom text")
+      Files.writeString(messages, text)
+      OFFLINE_ENCRYPTION_MESSAGES.forEach { Files.readString(messages) shouldNotContain it }
+      val before = snapshot(folder)
+
+      val injector = start(folder)
+
+      injector.getInstance(OfflineEncryptionConfig::class.java).enabled shouldBe false
+      data(folder, "offline-encryption.yml") shouldBe mapOf("enabled" to false)
+      val after = snapshot(folder)
+      after.keys shouldBe before.keys + "offline-encryption.yml"
+      after.filterKeys { it != "messages.yml" && it != "offline-encryption.yml" } shouldBe
+        before.filterKeys { it != "messages.yml" }
+      val defaults = MessagesConfig()
+      val written = data(folder, "messages.yml")
+      written["offlineEncryptionFailedKickMessage"] shouldBe
+        defaults.offlineEncryptionFailedKickMessage.plainText
+      written["multification"].asMap()["connectionEncryptedInfo"] shouldBe
+        "<green>Your connection to this server is encrypted.</green>"
+      written["multification"].asMap()["connectionNotEncryptedInfo"].toString() shouldContain
+        "Use Minecraft 1.20.5 or newer"
+      written["invalidUsernameError"] shouldBe "<red>Custom text"
+    }
+
+    test("an admin's offline encryption setting and notice texts survive a restart") {
+      val folder = newPluginFolder()
+      start(folder)
+      val file = folder.resolve("offline-encryption.yml")
+      Files.writeString(file, Files.readString(file).replace("enabled: false", "enabled: true"))
+      val messages = folder.resolve("messages.yml")
+      Files.writeString(
+        messages,
+        Files.readString(messages)
+          .replace(Regex("connectionEncryptedInfo: .*"), "connectionEncryptedInfo: ''"),
+      )
+
+      val injector = start(folder)
+
+      injector.getInstance(OfflineEncryptionConfig::class.java).enabled shouldBe true
+      data(folder, "messages.yml")["multification"].asMap()["connectionEncryptedInfo"] shouldBe ""
+      start(folder)
+      data(folder, "offline-encryption.yml") shouldBe mapOf("enabled" to true)
+    }
+
     test("messages.yml from 0.3.0 with the removed configVersion still loads") {
       val file = tempFile()
       load(MessagesConfig::class, file)
@@ -288,6 +360,13 @@ class ConfigUpgradeTests :
     }
   }) {
   companion object {
+    val OFFLINE_ENCRYPTION_MESSAGES =
+      listOf(
+        "offlineEncryptionFailedKickMessage",
+        "connectionEncryptedInfo",
+        "connectionNotEncryptedInfo",
+      )
+
     val SPLIT_SECTIONS =
       setOf(
         "databaseConfig",

@@ -23,6 +23,8 @@ lettuce = "7.9.0.RELEASE"
 kotest = "6.2.4"
 mockk = "1.14.11"
 ajqueue-api = "2.9.1"
+# Netty for offline encryption: Velocity provides its own 4.2 at runtime; compile and tests only, never bundled
+netty = "4.2.17.Final"
 # optional plugin (QR code maps)
 packetevents = "2.14.0"
 # lite jar: relocates the downloaded libraries at runtime. Same ASM as Shadow's relocation (9.10.x),
@@ -70,6 +72,7 @@ lettuce-core = { module = "io.lettuce:lettuce-core", version.ref = "lettuce" }
 kotest-runner-junit5 = { module = "io.kotest:kotest-runner-junit5", version.ref = "kotest" }
 kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version.ref = "kotest" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
+netty-transport = { module = "io.netty:netty-transport", version.ref = "netty" }
 packetevents-velocity = { module = "com.github.retrooper:packetevents-velocity", version.ref = "packetevents" }
 ajqueue-api = { module = "us.ajg0702.queue.api:api", version.ref = "ajqueue-api" }
 asm = { module = "org.ow2.asm:asm", version.ref = "asm" }

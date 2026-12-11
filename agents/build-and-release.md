@@ -68,6 +68,10 @@ bundled library that is not relocated can clash with another plugin's copy.
 - The full jar downloads nothing at runtime; everything ships in it. The lite jar downloads the
   libraries Maven Central serves and relocates them at runtime with the same rules
   ([lite-jar.md](lite-jar.md)); a shading change that its relocator cannot repeat fails the build.
+- **After every Velocity update** run the offline encryption tests against the new proxy jar:
+  `./gradlew :navauth-velocity:test --tests 'unit.offlineencryption.*' -PvelocityJar=<velocity.jar>`
+  (the property is passed to the tests as `navauth.velocityJar`; without it `VelocityJarExchangeTests`
+  is skipped). It checks every Velocity internal NavAuth uses ([offline-encryption.md](offline-encryption.md)).
 - Unit tests run on unshaded classes. After any change to dependencies, shading or startup order,
   start the shaded jar on a real Velocity with every driver (fresh, shared schema, upgrade from the
   previous release), and the lite jar at least on H2 (first start with downloads, restart).
@@ -77,6 +81,11 @@ bundled library that is not relocated can clash with another plugin's copy.
 - Versions are pinned exactly in `gradle/libs.versions.toml`; take the newest stable release that is
   at least two weeks old. An older one kept for a reason has the reason in a comment.
 - A new dependency is the owner's decision.
+- **Netty** (`netty-transport`) is `compileOnly` and `testImplementation` in `navauth-velocity`:
+  offline encryption works on the connection's pipeline. The catalog pins a 4.2 release
+  (4.2.17.Final) while Velocity 4.1.2 bundles 4.2.18: NavAuth uses only long-stable Netty API, so
+  a patch release apart does not matter. Velocity provides it at runtime; never bundle or relocate
+  it (NavAuth's handler must be Velocity's Netty classes).
 - `buildSrc` reads the root version catalog (`buildSrc/settings.gradle.kts`) and applies Shadow
   through the library `shadow-gradle-plugin`, which shares `shadow` with the `[plugins]` entry.
   A Shadow update changes the shaded jar: compare its file list and service files with the

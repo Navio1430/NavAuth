@@ -1,8 +1,9 @@
 # Configs and messages
 
-NavAuth reads nine YAML files that admins edit, all in the plugin data folder (`plugins/navauth/`):
+NavAuth reads ten YAML files that admins edit, all in the plugin data folder (`plugins/navauth/`):
 `general.yml`, `database.yml`, `passwords.yml`, `two-factor.yml`, `usernames.yml`,
-`premium-lookups.yml`, `messages.yml`, `commands.yml` and `migration.yml`. Before anything loads
+`premium-lookups.yml`, `offline-encryption.yml`, `messages.yml`, `commands.yml` and
+`migration.yml`. Before anything loads
 them, versioned config migrations bring older files to the current layout. Each file is an
 okaeri-configs class loaded once at startup by `YamlConfigModule` and bound in Guice as a single
 shared instance; only `messages.yml` can be reloaded at runtime. Kick (disconnect) texts are `TextComponent`
@@ -24,6 +25,7 @@ Paths: `common/â€¦` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/â
 | `common/config/PasswordsConfig.kt` | `passwords.yml`: password rules, `hashingAlgorithm`, `rehashOnLogin`, nested `Argon2Config` (`argon2`) and `EncryptionQueueConfig` (`encryptionQueueConfig`) |
 | `common/config/TwoFactorAuthConfig.kt`, `UsernamesConfig.kt`, `MojangAPIConfig.kt` | `two-factor.yml`, `usernames.yml`, `premium-lookups.yml` |
 | `common/config/RedisConfig.kt`, `DatabaseCacheConfig.kt` | `redis.yml` (off by default), `database-cache.yml` ([caching-and-redis.md](caching-and-redis.md)) |
+| `common/config/OfflineEncryptionConfig.kt` | `offline-encryption.yml`: `enabled` ([offline-encryption.md](offline-encryption.md)) |
 | `common/config/MessagesConfig.kt` | `messages.yml`: top-level `TextComponent` kick texts, `multification:` section (`NoticesConfig`) of `Notice`s |
 | `common/config/CommandsConfig.kt`, `common/command/configurer/CommandConfig.kt` | `commands.yml`: per command `name`, `enabled`, `aliases` ([commands-and-permissions.md](commands-and-permissions.md)) |
 | `common/config/MigrationConfig.kt` | `migration.yml`: `chunkSize`, `sourceDatabaseConfig`, `originPluginType` ([migrators.md](migrators.md)) |
@@ -226,6 +228,7 @@ without a restart:
 | `maxPreAuthHold` (60s) | Only used when another plugin holds a session through the API: a player still held after this time is kicked with `preAuthHoldTimeoutError` (there is no option to let them continue). A plugin's check that fails kicks with `preAuthHoldFailedError`. `cantUseThisCommandNowError` answers `/login`, `/2fa`, `/register` while held ([login-flow.md](login-flow.md#pre-auth-hold)). |
 | `usernames.yml` `usernamePattern` | Invalid regex: warning and fallback `^[a-zA-Z0-9_]{3,16}$`. It also decides whether a command argument is a username or a UUID ([commands-and-permissions.md](commands-and-permissions.md)). |
 | `passwords.yml` | Rules for passwords a player or admin chooses (`PasswordValidator` in `/register`, `/changepassword`, `/forcesetpassword`, `/forcecracked <name> <password>`; whitespace is always rejected; with `BCRYPT` at most 72 bytes). `hashingAlgorithm` affects new hashes only ([accounts.md](accounts.md)). The `registerPasswordInvalidError` text is not generated from these rules: its default describes the default rules (5 characters, a lowercase letter, a digit, no spaces), so an admin who changes the rules changes the text too. |
+| `offline-encryption.yml` `enabled` (`false`) | Read at startup only. The two join notices `connectionEncryptedInfo` / `connectionNotEncryptedInfo` and `offlineEncryptionFailedKickMessage` are used only while it is `true`, so they have real default texts without changing existing installs; a blank notice is not sent ([offline-encryption.md](offline-encryption.md)). |
 | `two-factor.yml` `issuer`, `accountName` | Written into the 2FA QR code; each cut to 64 characters (a longer issuer logs a warning at startup). `accountName` takes `%USERNAME%`. |
 | `descriptiveInvalidSession*` | [login-flow.md](login-flow.md). |
 | `database.yml`, `passwords.yml` `encryptionQueueConfig`, `premium-lookups.yml` | [persistence.md](persistence.md), [accounts.md](accounts.md), [mojang-profiles.md](mojang-profiles.md). |

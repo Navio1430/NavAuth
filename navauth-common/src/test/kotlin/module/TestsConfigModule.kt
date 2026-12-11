@@ -25,6 +25,7 @@ import pl.spcode.navauth.common.config.DatabaseCacheConfig
 import pl.spcode.navauth.common.config.EncryptionQueueConfig
 import pl.spcode.navauth.common.config.GeneralConfig
 import pl.spcode.navauth.common.config.MojangAPIConfig
+import pl.spcode.navauth.common.config.OfflineEncryptionConfig
 import pl.spcode.navauth.common.config.PasswordsConfig
 import pl.spcode.navauth.common.config.RedisConfig
 import pl.spcode.navauth.common.config.TwoFactorAuthConfig
@@ -47,6 +48,7 @@ class TestsConfigModule : AbstractModule() {
     bind(MojangAPIConfig::class.java).toInstance(MojangAPIConfig())
     bind(RedisConfig::class.java).toInstance(RedisConfig())
     bind(DatabaseCacheConfig::class.java).toInstance(DatabaseCacheConfig())
+    bind(OfflineEncryptionConfig::class.java).toInstance(OfflineEncryptionConfig())
 
     install(PluginDirectoryModule(Path("")))
   }

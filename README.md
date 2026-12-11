@@ -40,6 +40,7 @@ we review the code ourselves.
 ### 🚀 Some of the NavAuth features
 - **Premium Auto-Login**
 - **[2FA](https://navio1430.github.io/NavAuth/docs/general/2fa.html)**
+- [Offline encryption](https://navio1430.github.io/NavAuth/docs/general/offline-encryption.html): encrypted connections for cracked players (1.20.5+)
 - **[Multification](https://navio1430.github.io/NavAuth/docs/configuration/multification.html)**
 - [Migration from other plugins](https://navio1430.github.io/NavAuth/docs/migration/migration.html)
 - [Database type migrations](https://navio1430.github.io/NavAuth/docs/migration/database-type-migration.html)
