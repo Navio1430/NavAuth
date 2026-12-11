@@ -40,5 +40,6 @@ class Permissions {
     const val ADMIN_MIGRATE_USER_DATA = "$ADMIN_BASE.migrateuserdata"
     const val ADMIN_RELOAD = "$ADMIN_BASE.reload"
     const val ADMIN_CACHE = "$ADMIN_BASE.cache"
+    const val ADMIN_DATABASE = "$ADMIN_BASE.database"
   }
 }

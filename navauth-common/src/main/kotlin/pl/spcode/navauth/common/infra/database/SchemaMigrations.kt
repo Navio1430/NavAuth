@@ -45,12 +45,16 @@ object SchemaMigrations {
 
   private val logger: Logger = LoggerFactory.getLogger(SchemaMigrations::class.java)
 
-  fun migrate(dataSource: DataSource, driverType: DatabaseDriverType) {
+  /**
+   * @param target the version to stop at; null (the plugin) migrates to the newest. Tests use it to
+   *   build the schema of an older release.
+   */
+  fun migrate(dataSource: DataSource, driverType: DatabaseDriverType, target: String? = null) {
     val location = "classpath:migration/${driverType.migrationDir}"
     val legacyInstall = tableExists(dataSource, LEGACY_MARKER_TABLE)
     logger.info("Running database migrations from {}", location)
 
-    val result = flyway(dataSource, driverType, if (legacyInstall) "1" else "0").migrate()
+    val result = flyway(dataSource, driverType, if (legacyInstall) "1" else "0", target).migrate()
     logger.info(
       "Database schema is at version {} ({} migration(s) applied)",
       result.targetSchemaVersion ?: result.initialSchemaVersion,
@@ -73,6 +77,7 @@ object SchemaMigrations {
     dataSource: DataSource,
     driverType: DatabaseDriverType,
     baselineVersion: String,
+    target: String? = null,
   ) =
     // Flyway's default (context) class loader on Velocity misses its plugins and our scripts
     Flyway.configure(SchemaMigrations::class.java.classLoader)
@@ -82,6 +87,7 @@ object SchemaMigrations {
       .sqlMigrationSeparator("_")
       .baselineOnMigrate(true)
       .baselineVersion(baselineVersion)
+      .apply { if (target != null) target(target) }
       .load()
 
   /**

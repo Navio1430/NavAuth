@@ -20,6 +20,7 @@ package pl.spcode.navauth.velocity.command
 
 import com.google.inject.Injector
 import pl.spcode.navauth.velocity.command.admin.CacheAdminCommand
+import pl.spcode.navauth.velocity.command.admin.DatabaseAdminCommand
 import pl.spcode.navauth.velocity.command.admin.ForceChangePasswordAdminCommand
 import pl.spcode.navauth.velocity.command.admin.ForceCrackedAdminCommand
 import pl.spcode.navauth.velocity.command.admin.ForcePremiumAdminCommand
@@ -54,6 +55,7 @@ class CommandsRegistry {
         PlayerLookupAdminCommand::class,
         ReloadConfigAdminCommand::class,
         CacheAdminCommand::class,
+        DatabaseAdminCommand::class,
         // root (console only)
         MigrationRootCommand::class,
       )

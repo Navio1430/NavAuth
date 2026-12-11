@@ -38,6 +38,7 @@ import org.bstats.velocity.Metrics
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.api.NavAuthAPI
+import pl.spcode.navauth.common.application.database.DatabaseIntegrityService
 import pl.spcode.navauth.common.command.exception.MissingPermissionException
 import pl.spcode.navauth.common.command.exception.UserResolveException
 import pl.spcode.navauth.common.command.handler.UserResolveExceptionHandler
@@ -146,6 +147,8 @@ constructor(
 
   fun connectAndInitDatabase() {
     injector.getInstance(DatabaseManager::class.java).connectAndInit()
+    // one warning when rows break the rules the account check enforces; never stops the startup
+    injector.getInstance(DatabaseIntegrityService::class.java).warnOnStartup()
   }
 
   fun registerCommands(injector: Injector) {
