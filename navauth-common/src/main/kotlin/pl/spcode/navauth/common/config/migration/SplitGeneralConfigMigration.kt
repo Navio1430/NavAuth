@@ -58,13 +58,32 @@ internal object SplitGeneralConfigMigration : ConfigMigration {
 
   override fun migrate(context: ConfigMigrationContext) {
     val documents = targets.mapNotNull { target -> document(context, target)?.let { target to it } }
-    // an unreadable file stops the migration before anything is written
-    documents.forEach { (target, _) -> context.read(target.file) }
-    documents.forEach { (target, document) ->
-      val present = target.sections.filter { context.generalValue(it) != null }
-      context.createFile(target.file, document, present.joinToString(" and "))
-    }
+    // checked before anything is written: an unreadable file, or one with other settings, stops it
+    val conflicts =
+      documents
+        .filter { (target, document) -> context.holdsOtherSettings(target.file, document) }
+        .map { (target, _) -> target }
+    if (conflicts.isNotEmpty()) throw conflict(context, conflicts)
+    documents.forEach { (target, document) -> context.createFile(target.file, document) }
     targets.flatMap { it.sections }.forEach { context.removeFromGeneral(it) }
+  }
+
+  private fun conflict(
+    context: ConfigMigrationContext,
+    conflicts: List<Target>,
+  ): ConfigMigrationException {
+    val files = conflicts.joinToString(", ") { it.file }
+    val sections =
+      conflicts
+        .flatMap { target -> target.sections.filter { context.generalValue(it) != null } }
+        .joinToString(", ")
+    val exist = if (conflicts.size == 1) "exists" else "exist"
+    return ConfigMigrationException(
+      "general.yml cannot be split: $files already $exist with other settings than $sections of " +
+        "general.yml. NavAuth changed nothing and does not choose between them. To use the " +
+        "settings of general.yml, remove or rename $files (NavAuth creates them again from " +
+        "general.yml). To keep the files, remove $sections from general.yml. Then start again."
+    )
   }
 
   /** The new file built from the sections of `general.yml`; null when none of them is there. */

@@ -26,6 +26,7 @@ import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.serdes.commons.SerdesCommons
 import eu.okaeri.configs.yaml.snakeyaml.YamlSnakeYamlConfigurer
 import java.io.File
+import java.nio.file.Files
 import kotlin.reflect.KClass
 import pl.spcode.navauth.common.config.serdes.TextComponentSerdesPack
 
@@ -51,9 +52,8 @@ class YamlConfigModule<T : OkaeriConfig>(
           opt.bindFile(configFile)
         }
         it.saveDefaults()
-        // load(true) reads and saves the file, but okaeri's load(File) never closes its stream:
-        // read the bytes here so no handle stays open (Windows cannot replace an open file)
-        it.load(configFile.readBytes())
+        // load(true), without the stream okaeri never closes ([reload])
+        reload(it)
         it.save()
       }
 
@@ -62,6 +62,18 @@ class YamlConfigModule<T : OkaeriConfig>(
     // Auto-bind subconfigs globally if enabled
     if (autoBindSubconfigs) {
       bindSubconfigsRecursively(configInstance)
+    }
+  }
+
+  companion object {
+
+    /**
+     * Loads [config] again from its file. okaeri's `load()` (and `load(true)`) opens the file and
+     * never closes the stream: one handle per load stays open, and on Windows an open file cannot
+     * be replaced or deleted. The bytes are read here instead.
+     */
+    fun reload(config: OkaeriConfig) {
+      config.load(Files.readAllBytes(config.bindFile))
     }
   }
 

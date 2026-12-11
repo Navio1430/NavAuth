@@ -63,8 +63,8 @@
   file
 + general.yml has configVersion. On start NavAuth updates older config files to the current layout
   by itself, keeps the old general.yml as a backup and finishes the update after a crash
-+ Config files are no longer left open after loading (on Windows they could not be replaced while
-  the proxy ran)
++ Config files are no longer left open after loading or /navauth reload (on Windows they could
+  not be replaced while the proxy ran)
 ```
 
 **Premium name lookups**
@@ -142,8 +142,10 @@
   `passwordsConfig` and `encryptionQueueConfig` to `passwords.yml`, `twoFactorAuthConfig` to
   `two-factor.yml`, `usernamesConfig` to `usernames.yml`, `mojangAPIConfig` to
   `premium-lookups.yml`. Every value is kept as you set it, nothing has to be done. The old file
-  stays as `general.yml.bak-before-v1`. A new file that already exists (made by hand) is kept and
-  used, and a warning names it. See the [config files](https://navio1430.github.io/NavAuth/docs/configuration/config-files.html) page.
+  stays as `general.yml.bak-before-v1`. NavAuth stops the proxy without changing anything, and
+  the log says what to do, when one of the new files already exists with other settings, or when
+  `general.yml` is a symbolic or hard link or mounted on its own (a single-file Docker volume).
+  See the [config files](https://navio1430.github.io/NavAuth/docs/configuration/config-files.html) page.
 - **Downgrading** to 0.4.0 or older: stop the proxy, copy `general.yml.bak-before-v1` over
   `general.yml`, move `database.yml`, `passwords.yml`, `two-factor.yml`, `usernames.yml` and
   `premium-lookups.yml` out of the folder, then start the older jar. Settings changed after the

@@ -25,7 +25,9 @@ package pl.spcode.navauth.common.config.migration
  *
  * A step must be idempotent: when the proxy stops in the middle of it, the next start runs it again
  * on the files as they were left. It writes other files only through [ConfigMigrationContext]
- * (atomic writes) and changes `general.yml` only through the context.
+ * (atomic writes) and changes `general.yml` only through the context. It checks every file before
+ * it writes the first one and throws [ConfigMigrationException] when the admin has to decide (never
+ * replaces settings it did not write itself).
  *
  * A step is frozen once released: it names files and keys as they were at its version, never
  * through today's classes or constants (a later step moves them further).

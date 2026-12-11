@@ -24,22 +24,28 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileSystemException
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.time.Duration
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import pl.spcode.navauth.common.config.GeneralConfig
+import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.config.MojangAPIConfig
 import pl.spcode.navauth.common.config.PasswordsConfig
 import pl.spcode.navauth.common.config.TwoFactorAuthConfig
 import pl.spcode.navauth.common.config.migration.AtomicConfigFileStore
+import pl.spcode.navauth.common.config.migration.ConfigFileLinks
 import pl.spcode.navauth.common.config.migration.ConfigFileStore
 import pl.spcode.navauth.common.config.migration.ConfigMigration
 import pl.spcode.navauth.common.config.migration.ConfigMigrationContext
@@ -53,6 +59,7 @@ import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.module.ConfigModules
 import pl.spcode.navauth.common.module.DataPersistenceModule
 import pl.spcode.navauth.common.module.PluginDirectoryModule
+import pl.spcode.navauth.common.module.YamlConfigModule
 import unit.config.ConfigTestFiles.data
 import unit.config.ConfigTestFiles.fixture
 import unit.config.ConfigTestFiles.newPluginFolder
@@ -75,7 +82,7 @@ class ConfigMigrationTests :
         "premium-lookups.yml",
       )
 
-    fun migrator(folder: Path, store: ConfigFileStore = AtomicConfigFileStore) =
+    fun migrator(folder: Path, store: ConfigFileStore = AtomicConfigFileStore()) =
       ConfigMigrator(folder, ConfigMigrations.ALL, store)
 
     fun general(folder: Path, text: String): Path = folder.also {
@@ -97,7 +104,7 @@ class ConfigMigrationTests :
           }
           throw IOException("simulated crash")
         }
-        AtomicConfigFileStore.write(target, content, permissionsOf)
+        AtomicConfigFileStore().write(target, content, permissionsOf)
       }
     }
 
@@ -138,7 +145,7 @@ class ConfigMigrationTests :
           override fun migrate(context: ConfigMigrationContext) {}
         }
       shouldThrow<IllegalArgumentException> {
-        ConfigMigrator(newPluginFolder(), ConfigMigrations.ALL + gap, AtomicConfigFileStore)
+        ConfigMigrator(newPluginFolder(), ConfigMigrations.ALL + gap, AtomicConfigFileStore())
       }
     }
 
@@ -173,29 +180,73 @@ class ConfigMigrationTests :
       }
     }
 
-    test("a new file the admin already made is kept as it is; its section stays in the backup") {
+    test("new files with other settings stop the split before anything is written") {
+      val folder = pluginFolderWith("general-0.4.0.yml")
+      Files.writeString(folder.resolve("database.yml"), "driverType: SQLITE\ndatabase: admins.db\n")
+      Files.writeString(folder.resolve("passwords.yml"), "minLength: 12\n")
+      val before = snapshot(folder)
+
+      val e = shouldThrow<ConfigMigrationException> { migrator(folder).migrate() }
+
+      snapshot(folder) shouldBe before
+      e.message shouldContain "database.yml, passwords.yml already exist"
+      e.message shouldContain "databaseConfig, passwordsConfig, encryptionQueueConfig of"
+      e.message shouldNotContain "admins.db"
+      e.message shouldNotContain "nav_user"
+    }
+
+    test("other settings in a new file: once the file is removed, general.yml's values move") {
+      val folder = pluginFolderWith("general-0.4.0.yml")
+      Files.writeString(folder.resolve("database.yml"), "driverType: SQLITE\n")
+      shouldThrow<ConfigMigrationException> { migrator(folder).migrate() }.message shouldContain
+        "database.yml already exists"
+
+      Files.delete(folder.resolve("database.yml"))
+
+      migrator(folder).migrate().warnings.shouldBeEmpty()
+      start(folder).getInstance(DatabaseConfig::class.java).apply {
+        driverType shouldBe DatabaseDriverType.MARIADB
+        port shouldBe 3307
+      }
+    }
+
+    test("other settings in a new file: once the section is removed, the file is kept") {
       val folder = pluginFolderWith("general-0.4.0.yml")
       val adminsFile = "driverType: SQLITE\ndatabase: admins.db\n"
       Files.writeString(folder.resolve("database.yml"), adminsFile)
+      shouldThrow<ConfigMigrationException> { migrator(folder).migrate() }
 
-      val result = migrator(folder).migrate()
+      val lines = Files.readAllLines(folder.resolve("general.yml"))
+      val sectionLine = lines.indexOfFirst { it.startsWith("databaseConfig:") }
+      var end = sectionLine + 1
+      while (end < lines.size && (lines[end].isBlank() || lines[end].startsWith(" "))) end++
+      Files.write(folder.resolve("general.yml"), lines.subList(0, sectionLine) + lines.drop(end))
+
+      migrator(folder).migrate().warnings.shouldBeEmpty()
 
       Files.readString(folder.resolve("database.yml")) shouldBe adminsFile
-      result.warnings shouldHaveSize 1
-      result.warnings[0] shouldContain "database.yml"
-      result.warnings[0] shouldContain "databaseConfig"
-      data(folder, "general.yml").keys.contains("databaseConfig") shouldBe false
-      Files.readAllBytes(folder.resolve("general.yml.bak-before-v1")) shouldBe
-        fixture("general-0.4.0.yml")
       start(folder).getInstance(DatabaseConfig::class.java).apply {
         driverType shouldBe DatabaseDriverType.SQLITE
         database shouldBe "admins.db"
       }
-      // the other sections moved as usual
       data(folder, "two-factor.yml")["issuer"] shouldBe "My Server"
     }
 
-    test("a new file with the same content as its section is kept without a warning") {
+    test("an old general.yml copied over a started new layout stops startup, nothing changes") {
+      // the first start of this NavAuth wrote every file with defaults (an H2 database)
+      val folder = newPluginFolder()
+      start(folder)
+      Files.write(folder.resolve("general.yml"), fixture("general-0.4.0.yml"))
+      val before = snapshot(folder)
+
+      val e = shouldThrow<ConfigMigrationException> { migrator(folder).migrate() }
+
+      snapshot(folder) shouldBe before
+      e.message shouldContain "database.yml"
+      e.message shouldContain "databaseConfig"
+    }
+
+    test("a new file with the values of its section is kept without a warning") {
       val folder = pluginFolderWith("general-0.4.0.yml")
       Files.writeString(
         folder.resolve("usernames.yml"),
@@ -207,13 +258,25 @@ class ConfigMigrationTests :
       Files.readString(folder.resolve("usernames.yml")) shouldContain "# written by hand"
     }
 
-    test("an empty new file is filled from its section") {
+    test("a new file with every value of its section and more keys is kept") {
       val folder = pluginFolderWith("general-0.4.0.yml")
-      Files.writeString(folder.resolve("database.yml"), "")
+      val adminsFile = "usernamePattern: \"^[a-zA-Z0-9_.]{3,16}$\"\nlaterKey: true\n"
+      Files.writeString(folder.resolve("usernames.yml"), adminsFile)
 
       migrator(folder).migrate().warnings.shouldBeEmpty()
 
-      data(folder, "database.yml")["hostname"] shouldBe "db.example.com"
+      Files.readString(folder.resolve("usernames.yml")) shouldBe adminsFile
+    }
+
+    test("a new file without settings (empty, comments, {}, ---, ~) is filled from its section") {
+      listOf("", "# database\n", "{}\n", "---\n", "~\n", "--- {}\n").forEach { placeholder ->
+        val folder = pluginFolderWith("general-0.4.0.yml")
+        Files.writeString(folder.resolve("database.yml"), placeholder)
+
+        migrator(folder).migrate().warnings.shouldBeEmpty()
+
+        data(folder, "database.yml")["hostname"] shouldBe "db.example.com"
+      }
     }
 
     test("a new file that is not valid YAML stops the migration before anything is written") {
@@ -292,16 +355,18 @@ class ConfigMigrationTests :
       snapshot(folder) shouldBe before
     }
 
-    test("an empty general.yml gets the version; the files are created with defaults") {
-      val folder = general(newPluginFolder(), "")
+    test("an empty general.yml (also ---, ~, comments) gets the version and default files") {
+      listOf("", "---", "~", "# only a comment").forEach { text ->
+        val folder = general(newPluginFolder(), text)
 
-      val result = migrator(folder).migrate()
-      start(folder)
+        val result = migrator(folder).migrate()
+        start(folder)
 
-      result.version shouldBe 1
-      result.backups.shouldBeEmpty()
-      data(folder, "general.yml")["configVersion"] shouldBe 1
-      folder.listDirectoryEntries().map { it.name }.toSet() shouldBe ConfigTestFiles.allFiles
+        result.version shouldBe 1
+        result.backups.shouldBeEmpty()
+        data(folder, "general.yml")["configVersion"] shouldBe 1
+        folder.listDirectoryEntries().map { it.name }.toSet() shouldBe ConfigTestFiles.allFiles
+      }
     }
 
     test("a partial general.yml: present sections move, missing ones get their defaults") {
@@ -425,12 +490,13 @@ class ConfigMigrationTests :
         fixture("general-0.4.0.yml")
     }
 
-    test("a general.yml without sections and version gets the version only, no backup") {
+    test("a general.yml without sections gets the version only; the old file is kept") {
       val folder = general(newPluginFolder(), "maxLoginAttempts: 4\n")
 
       val result = migrator(folder).migrate()
 
-      result.backups.shouldBeEmpty()
+      result.backups shouldContainExactly listOf("general.yml.bak-before-v1")
+      Files.readString(folder.resolve("general.yml.bak-before-v1")) shouldBe "maxLoginAttempts: 4\n"
       data(folder, "general.yml") shouldBe mapOf("configVersion" to 1, "maxLoginAttempts" to 4)
       splitFiles.forEach { Files.exists(folder.resolve(it)) shouldBe false }
     }
@@ -471,5 +537,173 @@ class ConfigMigrationTests :
       (splitFiles + "general.yml.bak-before-v1" + "general.yml").forEach {
         Files.getPosixFilePermissions(folder.resolve(it)) shouldBe ownerOnly
       }
+    }
+
+    val posix = "posix" in FileSystems.getDefault().supportedFileAttributeViews()
+    val symbolicLinks =
+      try {
+        val folder = newPluginFolder()
+        Files.createSymbolicLink(folder.resolve("link"), folder.resolve("target"))
+        true
+      } catch (e: Exception) {
+        false // Windows without the privilege
+      }
+
+    /** A `general.yml` of 0.4.0 outside the plugin folder, as several proxies may share it. */
+    fun sharedGeneral(): Path =
+      newPluginFolder().resolve("shared-general.yml").also {
+        Files.write(it, fixture("general-0.4.0.yml"))
+      }
+
+    test("a general.yml that is a symbolic link is not split; nothing changes").config(
+      enabled = symbolicLinks
+    ) {
+      val shared = sharedGeneral()
+      val folder = newPluginFolder()
+      Files.createSymbolicLink(folder.resolve("general.yml"), shared)
+
+      val e = shouldThrow<ConfigMigrationException> { migrator(folder).migrate() }
+
+      e.message shouldContain "general.yml is a symbolic link"
+      folder.listDirectoryEntries().map { it.name } shouldBe listOf("general.yml")
+      Files.isSymbolicLink(folder.resolve("general.yml")) shouldBe true
+      Files.readAllBytes(shared) shouldBe fixture("general-0.4.0.yml")
+    }
+
+    test("a general.yml that is a hard link is not split; nothing changes").config(
+      enabled = posix
+    ) {
+      val shared = sharedGeneral()
+      val folder = newPluginFolder()
+      Files.createLink(folder.resolve("general.yml"), shared)
+
+      val e = shouldThrow<ConfigMigrationException> { migrator(folder).migrate() }
+
+      e.message shouldContain "general.yml is a hard link (one file with 2 names)"
+      folder.listDirectoryEntries().map { it.name } shouldBe listOf("general.yml")
+      Files.readAllBytes(shared) shouldBe fixture("general-0.4.0.yml")
+    }
+
+    test("a general.yml mounted on its own is not split; nothing changes") {
+      val folder = pluginFolderWith("general-0.4.0.yml")
+      val mounted = { file: Path ->
+        if (file.name == "general.yml") ConfigFileLinks.reason(false, 1, mountPoint = true)
+        else null
+      }
+
+      val e =
+        shouldThrow<ConfigMigrationException> {
+          ConfigMigrator(folder, ConfigMigrations.ALL, AtomicConfigFileStore(), mounted).migrate()
+        }
+
+      e.message shouldContain "general.yml is mounted on its own"
+      e.message shouldContain "configuration/config-files.html"
+      folder.listDirectoryEntries().map { it.name } shouldBe listOf("general.yml")
+      // a general.yml of the current layout is not migrated, so it may be shared
+      start(folder.also { Files.delete(it.resolve("general.yml")) })
+      ConfigMigrator(folder, ConfigMigrations.ALL, AtomicConfigFileStore(), mounted)
+        .migrate()
+        .version shouldBe 1
+    }
+
+    test("links and mount points are recognised") {
+      ConfigFileLinks.reason(symbolicLink = false, links = 1, mountPoint = false) shouldBe null
+      ConfigFileLinks.reason(symbolicLink = true, links = 1, mountPoint = false)!! shouldContain
+        "symbolic link"
+      ConfigFileLinks.reason(symbolicLink = false, links = 3, mountPoint = false)!! shouldContain
+        "3 names"
+      ConfigFileLinks.reason(symbolicLink = false, links = 1, mountPoint = true)!! shouldContain
+        "mount point"
+      ConfigFileLinks.mountPoints(
+        listOf(
+          "36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 - ext3 /dev/root rw,errors=continue",
+          "612 590 259:2 /srv/navauth/general.yml /server/plugins/navauth/general.yml rw - " +
+            "ext4 /dev/nvme0n1p2 rw",
+          "613 590 0:52 / /server/my\\040plugins rw - tmpfs tmpfs rw",
+          "",
+        )
+      ) shouldBe setOf("/mnt2", "/server/plugins/navauth/general.yml", "/server/my plugins")
+      ConfigFileLinks.sharedReason(pluginFolderWith("general-0.4.0.yml").resolve("general.yml"))
+        .shouldBeNull()
+    }
+
+    /** A store whose moves fail as a rename onto a mount point does. */
+    fun busyStore() = AtomicConfigFileStore { _, to, _ ->
+      throw FileSystemException(to.toString(), null, "Device or resource busy")
+    }
+
+    test("a file that cannot be replaced by a move is written in place; no temporary file stays") {
+      val folder = newPluginFolder()
+      val target = folder.resolve("database.yml")
+      Files.writeString(target, "old\n")
+
+      busyStore().write(target, "new\n".toByteArray(), target)
+
+      Files.readString(target) shouldBe "new\n"
+      folder.listDirectoryEntries().map { it.name } shouldBe listOf("database.yml")
+    }
+
+    test("a move without atomic support replaces the file; no temporary file stays") {
+      val folder = newPluginFolder()
+      val target = folder.resolve("database.yml")
+      Files.writeString(target, "old\n")
+      val noAtomicMove = AtomicConfigFileStore { from, to, option ->
+        if (option == StandardCopyOption.ATOMIC_MOVE) {
+          throw AtomicMoveNotSupportedException(from.toString(), to.toString(), "test")
+        }
+        Files.move(from, to, option)
+      }
+
+      noAtomicMove.write(target, "new\n".toByteArray(), target)
+
+      Files.readString(target) shouldBe "new\n"
+      folder.listDirectoryEntries().map { it.name } shouldBe listOf("database.yml")
+    }
+
+    test("a write that fails leaves no temporary file (it may hold the database password)") {
+      val folder = newPluginFolder()
+      // neither a move nor a write in place can replace a folder
+      val target = Files.createDirectory(folder.resolve("database.yml"))
+
+      shouldThrow<IOException> { busyStore().write(target, "password: x\n".toByteArray(), target) }
+
+      Files.exists(folder.resolve("database.yml.tmp")) shouldBe false
+    }
+
+    test("the split ends the same when no file can be replaced by a move") {
+      val clean = pluginFolderWith("general-0.4.0.yml")
+      migrator(clean).migrate()
+      val expected = snapshot(clean)
+      val folder = pluginFolderWith("general-0.4.0.yml")
+
+      migrator(folder, busyStore()).migrate()
+
+      snapshot(folder) shouldBe expected
+    }
+
+    test("a new file that is a hard link is written through the link").config(enabled = posix) {
+      val folder = pluginFolderWith("general-0.4.0.yml")
+      val shared = newPluginFolder().resolve("shared-database.yml")
+      Files.writeString(shared, "")
+      Files.createLink(folder.resolve("database.yml"), shared)
+
+      migrator(folder).migrate()
+
+      ConfigTestFiles.data(Files.readAllBytes(shared))["hostname"] shouldBe "db.example.com"
+    }
+
+    test("a reloaded config file is not left open") {
+      val folder = newPluginFolder()
+      val messages =
+        Guice.createInjector(
+            YamlConfigModule(MessagesConfig::class, folder.resolve("m.yml").toFile())
+          )
+          .getInstance(MessagesConfig::class.java)
+
+      repeat(3) { YamlConfigModule.reload(messages) }
+
+      // Windows refuses to move or delete a file that is still open
+      Files.move(folder.resolve("m.yml"), folder.resolve("moved.yml"))
+      Files.delete(folder.resolve("moved.yml"))
     }
   })

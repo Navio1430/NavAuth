@@ -17,7 +17,7 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | --- | --- |
 | `common/module/ConfigModules.kt` | the file names; `create(dataDirectory)` runs `ConfigMigrator`, then returns one `YamlConfigModule` per file |
 | `common/module/YamlConfigModule.kt` | Guice module: loads one file into one config class, binds the instance (and, for `passwords.yml`, its subconfigs) |
-| `common/config/migration/` | config migrations: `ConfigMigrator` (runs them), `ConfigMigration` (one step), `ConfigMigrations.ALL` (the list), `ConfigMigrationContext` (what a step works with), `ConfigYaml` (YAML node trees), `ConfigFileStore` (atomic writes), `SplitGeneralConfigMigration` (version 1) |
+| `common/config/migration/` | config migrations: `ConfigMigrator` (runs them), `ConfigMigration` (one step), `ConfigMigrations.ALL` (the list), `ConfigMigrationContext` (what a step works with), `ConfigYaml` (YAML node trees), `ConfigFileStore` (atomic writes), `ConfigFileLinks` (links and mount points), `SplitGeneralConfigMigration` (version 1) |
 | `common/config/GeneralConfig.kt` | `general.yml`: `configVersion`, servers, login/registration times and attempts, `maxPreAuthHold`, `descriptiveInvalidSession*` |
 | `common/infra/database/DatabaseConfig.kt` | `database.yml` (also `sourceDatabaseConfig` of `migration.yml`) |
 | `common/config/PasswordsConfig.kt` | `passwords.yml`: password rules, `hashingAlgorithm`, nested `Argon2Config` (`argon2`) and `EncryptionQueueConfig` (`encryptionQueueConfig`) |
@@ -86,23 +86,33 @@ line is the real version. A fresh install gets `GeneralConfig.configVersion`'s d
 
 1. No `general.yml`: a fresh install, nothing to do (the modules create every file in the current
    layout).
-2. `general.yml` is read as a SnakeYAML node tree (`compose`, no objects constructed) and
-   `configVersion` is taken from it as written (missing or empty: 0), never from a class default.
-   Not a whole number of 0 or more: `ConfigMigrationException`. Higher than the latest step (a file
-   of a newer release): nothing is migrated, a warning.
-3. Every step of `ConfigMigrations.ALL` above that version runs in order, on one in-memory
-   `general.yml` tree. After each step: if the step changed `general.yml`, it is copied as it is on
+2. `general.yml` is read as a SnakeYAML node tree (`compose`, no objects constructed; an empty
+   document, `---` or `~` is an empty mapping, as okaeri reads it) and `configVersion` is taken
+   from it as written (missing or empty: 0), never from a class default. Not a whole number of 0
+   or more: `ConfigMigrationException`. Higher than the latest step (a file of a newer release):
+   nothing is migrated, a warning.
+3. With a step pending, a `general.yml` that is a symbolic link, a hard link (POSIX link count
+   above 1) or a mount point (listed in `/proc/self/mountinfo`, as a single-file Docker volume is)
+   stops the startup (`ConfigFileLinks.sharedReason`): other proxies sharing it, or a recreated
+   container, would get the new `general.yml` without the new files and start on defaults (an
+   empty H2 database). The docs page tells the admin how to split it by hand.
+4. Every step of `ConfigMigrations.ALL` above that version runs in order, on one in-memory
+   `general.yml` tree. After each step: unless `general.yml` held no key, it is copied as it is on
    disk to `general.yml.bak-before-v<N>` (a backup with the same bytes is reused; a different file
    of that name is never replaced: `-2`, `-3`, …); then `general.yml` is written with
    `configVersion: N`. That write is always the last one of a step, so a restart after a crash runs
    the unfinished step again.
-4. Keys of `movedKeys` of any step found in `general.yml` afterwards (an older NavAuth wrote its
+5. Keys of `movedKeys` of any step found in `general.yml` afterwards (an older NavAuth wrote its
    default sections back after a downgrade) are ignored; a warning names each and its file.
 
 Every write goes through `ConfigFileStore` (`AtomicConfigFileStore`: `<name>.tmp` next to the
 target, `force`, then an atomic move over the target), so a reader or a restart finds the old file
-or the new one, never a part. A new file gets the POSIX permissions of `general.yml` (it may hold
-the database password). A `ConfigMigrationException` (or any other error) stops the startup: the
+or the new one, never a part. Two exceptions write into the target in place (truncate, write,
+`force`; not atomic, which is why the backup comes first): a target that is a link (a move would
+replace the link with a plain file), and a move that fails with a `FileSystemException` other than
+`AtomicMoveNotSupportedException` (a rename onto a mount point fails with `EBUSY`; a file another
+program holds open). The `.tmp` file is deleted in every case (it may hold the database password).
+A new file gets the POSIX permissions of `general.yml` (it may hold the database password). A `ConfigMigrationException` (or any other error) stops the startup: the
 proxy shuts down, as for any config error. Its message names the file and never quotes a line,
 and it has no cause: SnakeYAML's exceptions show the line, which may hold a password, and the
 startup logs the whole exception chain.
@@ -114,10 +124,15 @@ startup logs the whole exception chain.
 top-level keys of its file. The values move as YAML nodes, so scalars keep their exact text, quotes
 and type, lists and unknown keys of a section move along. First every section is checked (one that
 is not a mapping stops the migration) and every existing target file is parsed (an unreadable one
-stops it), so nothing is written before both pass. Then `ConfigMigrationContext.createFile` writes
-each file that does not exist or is empty; an existing file with the same data (from an interrupted
-run) is kept, one with other data is kept as it is and a warning names it (the section's values
-stay only in the backup). Finally the sections are removed from `general.yml`; an empty section
+stops it), and every existing target that holds settings other than its section
+(`ConfigMigrationContext.holdsOtherSettings`) stops it with one message naming every such file and
+section and the two ways out (remove the file, or remove the section from `general.yml`): NavAuth
+never picks between two sets of settings, because keeping a default `database.yml` written by an
+earlier start would run the proxy on an empty H2 database. Nothing is written before all of this
+passes. Then `ConfigMigrationContext.createFile` writes each file that does not exist or holds no
+settings (empty, comments only, `{}`, `---`, `~`: `ConfigYaml.holdsSettings`); an existing file
+that holds every value of the section (`ConfigYaml.includes`, extra keys allowed; left by an
+interrupted run) is kept. Finally the sections are removed from `general.yml`; an empty section
 (`twoFactorAuthConfig:`) is removed without creating a file. Unknown top-level keys
 (`sessionsConfig`, keys of other builds) stay in `general.yml`.
 
@@ -131,7 +146,8 @@ stay only in the backup). Finally the sections are removed from `general.yml`; a
 - Moving, renaming or retyping existing keys: a new `ConfigMigration` with the next version,
   appended to `ConfigMigrations.ALL` (the migrator refuses gaps). Use the context: `generalValue`,
   `removeFromGeneral`, `read`, `createFile`, `write` (back up a file the step rewrites in place,
-  and make the step idempotent: it may run again on its own half-done result). Add a fixture of the
+  and make the step idempotent: it may run again on its own half-done result). Check every file
+  before the first write and throw `ConfigMigrationException` when the admin has to choose. Add a fixture of the
   previous layout and tests to `ConfigMigrationTests`/`ConfigUpgradeTests`, a TESTING.md row and an
   *Upgrade notes* entry (with how to downgrade).
 - A released step is frozen: it names files and keys as they were at its version, never through
@@ -182,8 +198,8 @@ today's text.
 
 ## Reload
 
-`/navauth reload` calls `MessagesConfig.load()` on the shared instance (reads, does not save the
-file). Code that reads `messagesConfig.<key>` at send time gets the new text. What does not change
+`/navauth reload` calls `YamlConfigModule.reload` on the shared `MessagesConfig` instance (reads
+the file's bytes, does not save it). Code that reads `messagesConfig.<key>` at send time gets the new text. What does not change
 without a restart:
 
 - Every file but `messages.yml` is never reloaded. Values are also copied at
@@ -223,9 +239,11 @@ without a restart:
   ([above](#config-versions-and-migrations)). Never silently reset an admin's value: after a plain
   rename, `load(true)` writes the new key with its default and leaves the admin's value under the
   old key, which nothing reads.
-- **A migration never loses or overwrites:** values move as YAML nodes, every write is atomic,
-  `general.yml` with the new version is written last, a file the admin made is never replaced, and
-  a backup is never overwritten.
+- **A migration never loses, overwrites or guesses:** values move as YAML nodes, every write is
+  atomic where the file system allows it (in place only after the backup), `general.yml` with the
+  new version is written last, a file with other settings stops the startup instead of being
+  replaced or silently preferred, a shared or mounted `general.yml` is never migrated, and a backup
+  is never overwritten.
 - **Changing a default changes only new installs**; existing files keep their value. Say so in the
   changelog *Config* section when it matters.
 - **Kick messages are `TextComponent`, chat notices are multification `Notice`s** under
@@ -255,12 +273,12 @@ without a restart:
   not auto-bound. Fields inherited from a superclass are not bound (`declaredFields` only).
 - okaeri's `load(File)` (and so `load(true)` and `load()`) opens a `FileInputStream` it never
   closes. On Windows an open file cannot be replaced or deleted, so `YamlConfigModule` reads the
-  bytes itself. `/navauth reload` still calls `MessagesConfig.load()` (one handle until garbage
-  collection).
+  bytes itself, and `/navauth reload` uses `YamlConfigModule.reload`; never call okaeri's `load()`
+  on a bound config.
 - YAML 1.1 reads unquoted `012345` as an octal number and `yes` as `true`; okaeri then turns that
   value into the field's type (`"5349"`). This was so before the split as well; the migration moves
   the text as written and changes nothing about it.
-- `/navauth reload` sends `adminCmdConfigReloadError` when `load()` throws and then still sends
+- `/navauth reload` sends `adminCmdConfigReloadError` when the reload throws and then still sends
   `adminCmdConfigReloadSuccess` (the `catch` does not return).
 - `VelocityMultification` is bound without a scope (a new instance per injection); this is harmless
   because all instances read the one `MessagesConfig`. Never copy a `Notice` or text into a field at

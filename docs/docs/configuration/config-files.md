@@ -47,14 +47,55 @@ The old `general.yml` is kept as `general.yml.bak-before-v1`, unchanged. The log
 
 - If the proxy stops in the middle of the update (a crash, a power cut), the next start finishes it.
   Nothing is lost or written twice.
-- If one of the new files already exists (you made it by hand, or kept it from an earlier update),
-  NavAuth keeps it as it is and uses it. When it differs from the old section, a warning in the log
-  names both. The old values are still in the backup.
+- If one of the new files already exists with other settings than its section of `general.yml`
+  (you made it by hand, or an earlier start of 0.5.0 created it with defaults before you copied
+  the old `general.yml` in), NavAuth does not choose between them. It stops the proxy before it
+  changes anything, and the log names the files and the sections. Keep the one you want:
+  - to use the settings of `general.yml`, remove or rename the new file (NavAuth creates it again
+    from `general.yml`);
+  - to keep the new file, remove its section from `general.yml`.
+
+  A new file that already holds every value of its section (left by an interrupted update) is
+  kept. An empty one, or one with only comments, `{}`, `---` or `~`, is filled from the section.
 - If a file cannot be read (for example a YAML syntax error in `general.yml` or in a new file you
   made), NavAuth stops the proxy before it changes anything and names the file in the log. Fix
   the file or remove the new one, then start again.
 - The backup is never replaced. If `general.yml.bak-before-v1` already exists with other content,
   the backup is `general.yml.bak-before-v1-2` (then `-3`, …).
+
+## Shared, linked or mounted general.yml
+
+NavAuth does not split a `general.yml` that is a symbolic link, a hard link, or a file mounted on
+its own (for example a single-file Docker volume). Other proxies using the same file, or a new
+container, would get the new `general.yml` without the new files, and start with defaults: an
+empty H2 database instead of yours. NavAuth stops the proxy before it changes anything and says
+so in the log. Either:
+
+- make `general.yml` a plain file in the plugin folder (in Docker, mount the whole
+  `plugins/navauth` folder instead of single files), start once, and share or mount the new files
+  as well; or
+- split it by hand, with every proxy that uses it stopped:
+  1. Keep a copy of `general.yml`.
+  2. For each section in the table above, create its file and copy the lines of the section into
+     it, one indentation level less, without the section's own line. `encryptionQueueConfig` goes
+     into `passwords.yml` as it is, with its own line.
+  3. Remove those sections from `general.yml` and add `configVersion: 1` as its first line.
+  4. Share or mount the new files the same way as `general.yml`, then start the proxies.
+
+For example, this part of the old `general.yml`:
+
+```yaml
+databaseConfig:
+  driverType: MYSQL
+  port: 3307
+```
+
+becomes `database.yml`:
+
+```yaml
+driverType: MYSQL
+port: 3307
+```
 
 ## Going back to an older NavAuth
 

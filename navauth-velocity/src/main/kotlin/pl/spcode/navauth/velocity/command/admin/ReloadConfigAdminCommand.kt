@@ -26,6 +26,7 @@ import dev.rollczi.litecommands.annotations.execute.Execute
 import dev.rollczi.litecommands.annotations.permission.Permission
 import pl.spcode.navauth.common.annotation.Description
 import pl.spcode.navauth.common.config.MessagesConfig
+import pl.spcode.navauth.common.module.YamlConfigModule
 import pl.spcode.navauth.velocity.command.Permissions
 import pl.spcode.navauth.velocity.multification.VelocityMultification
 
@@ -43,7 +44,7 @@ constructor(val config: MessagesConfig, val multification: VelocityMultification
       .placeholder("%NAME%", "messages")
       .send()
     try {
-      config.load()
+      YamlConfigModule.reload(config)
     } catch (e: Exception) {
       multification
         .create(sender) { it.multification.adminCmdConfigReloadError }

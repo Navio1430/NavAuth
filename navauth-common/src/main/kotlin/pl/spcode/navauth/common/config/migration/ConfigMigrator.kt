@@ -31,19 +31,23 @@ import org.yaml.snakeyaml.nodes.Tag
  * Brings the config files of the plugin folder to the layout of this NavAuth before they are
  * loaded. `configVersion` is read from `general.yml` as written (missing or `0`: the single-file
  * layout of 0.4.0 and earlier), never from a class default. Every step above it runs in order;
- * after each step `general.yml` is backed up (when the step changed it) and written with the step's
- * version, always last, so a restart after a crash runs the unfinished step again.
+ * after each step `general.yml` is backed up (unless it held no settings) and written with the
+ * step's version, always last, so a restart after a crash runs the unfinished step again.
+ *
+ * A `general.yml` that is a link or a mount of its own ([sharing]) is never migrated: other
+ * proxies, or a recreated container, would get the new `general.yml` without the new files.
  */
 class ConfigMigrator
 internal constructor(
   private val dataDirectory: Path,
   private val migrations: List<ConfigMigration>,
   private val store: ConfigFileStore,
+  private val sharing: (Path) -> String? = ConfigFileLinks::sharedReason,
 ) {
 
   constructor(
     dataDirectory: Path
-  ) : this(dataDirectory, ConfigMigrations.ALL, AtomicConfigFileStore)
+  ) : this(dataDirectory, ConfigMigrations.ALL, AtomicConfigFileStore())
 
   private val logger: Logger = LoggerFactory.getLogger(ConfigMigrator::class.java)
 
@@ -76,12 +80,17 @@ internal constructor(
       return ConfigMigrationResult(fileVersion, emptyList(), listOf(warning))
     }
 
+    val pending = migrations.filter { it.version > fileVersion }
+    if (pending.isNotEmpty()) refuseShared(generalFile)
+
     val backups = mutableListOf<String>()
     val warnings = mutableListOf<String>()
-    for (migration in migrations.filter { it.version > fileVersion }) {
+    for (migration in pending) {
+      // a file without settings needs no backup: writing it (even in place) loses nothing
+      val holdsSettings = general.value.isNotEmpty()
       val context = ConfigMigrationContext(dataDirectory, general, generalFile, store)
       migration.migrate(context)
-      val backup = if (context.generalChanged) backup(generalFile, migration.version) else null
+      val backup = if (holdsSettings) backup(generalFile, migration.version) else null
       setVersion(general, migration.version)
       store.write(generalFile, ConfigYaml.write(general).toByteArray(Charsets.UTF_8), generalFile)
 
@@ -100,15 +109,30 @@ internal constructor(
     return ConfigMigrationResult(maxOf(fileVersion, latest), backups, warnings)
   }
 
-  private fun readGeneral(generalFile: Path): MappingNode =
-    when (val root = ConfigYaml.read(generalFile)) {
-      null -> ConfigYaml.mapping()
-      is MappingNode -> root
+  private fun refuseShared(generalFile: Path) {
+    val how = sharing(generalFile) ?: return
+    throw ConfigMigrationException(
+      "$GENERAL is $how. NavAuth has to move settings from it into new files next to it, which " +
+        "other proxies or a new container using the same $GENERAL would not get: they would " +
+        "start with defaults, such as an empty H2 database. NavAuth changed nothing. Make " +
+        "$GENERAL a plain file in the plugin folder (share or mount the whole folder instead), " +
+        "or split it by hand as the config files page of the NavAuth docs shows, then start " +
+        "again: $DOCS"
+    )
+  }
+
+  private fun readGeneral(generalFile: Path): MappingNode {
+    val root = ConfigYaml.read(generalFile)
+    return when {
+      // empty, or `---` or `~` alone: okaeri reads such a file as empty too
+      root == null || ConfigYaml.isNull(root) -> ConfigYaml.mapping()
+      root is MappingNode -> root
       else ->
         throw ConfigMigrationException(
           "$GENERAL must hold key: value lines at the top level; fix it, then start again"
         )
     }
+  }
 
   private fun readVersion(general: MappingNode): Int {
     val node =
@@ -171,6 +195,7 @@ internal constructor(
     // frozen: the file and key the version lives in never move
     const val GENERAL = "general.yml"
     const val VERSION_KEY = "configVersion"
+    const val DOCS = "https://navio1430.github.io/NavAuth/docs/configuration/config-files.html"
   }
 }
 

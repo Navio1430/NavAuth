@@ -36,10 +36,6 @@ internal constructor(
   private val store: ConfigFileStore,
 ) {
 
-  /** Whether the step removed or changed anything in `general.yml` (then it is backed up). */
-  internal var generalChanged: Boolean = false
-    private set
-
   /** Warnings for the admin, logged by [ConfigMigrator] once the step is done. */
   internal val warnings: MutableList<String> = mutableListOf()
 
@@ -48,11 +44,8 @@ internal constructor(
     general.value.lastOrNull { ConfigYaml.keyOf(it) == key }?.valueNode
 
   /** Removes the top-level [key] of `general.yml`, every copy of it. */
-  fun removeFromGeneral(key: String): Boolean {
-    val removed = general.value.removeIf { ConfigYaml.keyOf(it) == key }
-    if (removed) generalChanged = true
-    return removed
-  }
+  fun removeFromGeneral(key: String): Boolean =
+    general.value.removeIf { ConfigYaml.keyOf(it) == key }
 
   /**
    * [fileName] of the plugin folder as a node tree; null when it does not exist or is empty.
@@ -64,7 +57,10 @@ internal constructor(
     return if (Files.exists(path)) ConfigYaml.read(path) else null
   }
 
-  /** Writes [document] to [fileName], replacing it; atomic. Back it up first if it holds values. */
+  /**
+   * Writes [document] to [fileName], replacing it (atomic where the file system allows it, see
+   * [AtomicConfigFileStore]). Back the file up first if it holds settings.
+   */
   fun write(fileName: String, document: Node) {
     store.write(
       dataDirectory.resolve(fileName),
@@ -74,28 +70,38 @@ internal constructor(
   }
 
   /**
-   * Creates [fileName] with [document], built from [movedFrom] of `general.yml`, unless the file
-   * already holds something:
-   * - the same content (written by an interrupted run of this step): kept;
-   * - other content (made by the admin, or left from an earlier upgrade): kept as it is, never
-   *   overwritten; a warning names the file and [movedFrom], whose values stay in the backup.
+   * Whether [fileName] holds settings that creating it with [document] would lose: it exists, holds
+   * settings (an empty file, comments only, `~`, `---` or `{}` hold none) and not every value of
+   * [document]. A step calls it for every file it creates before it writes anything, and stops with
+   * a [ConfigMigrationException] when one does: NavAuth never picks between two sets of settings by
+   * itself.
+   *
+   * @throws ConfigMigrationException when the file is not valid YAML
+   */
+  fun holdsOtherSettings(fileName: String, document: Node): Boolean {
+    val existing = read(fileName) ?: return false
+    return ConfigYaml.holdsSettings(existing) && !ConfigYaml.includes(existing, document)
+  }
+
+  /**
+   * Creates [fileName] with [document]. A file that already holds every value of [document] (one
+   * written by an interrupted run of the step) is kept as it is; one that holds no settings is
+   * replaced.
    *
    * @return whether the file was written
-   * @throws ConfigMigrationException when the existing file is not valid YAML
+   * @throws ConfigMigrationException when the file holds other settings ([holdsOtherSettings]) or
+   *   is not valid YAML
    */
-  fun createFile(fileName: String, document: Node, movedFrom: String): Boolean {
+  fun createFile(fileName: String, document: Node): Boolean {
+    if (holdsOtherSettings(fileName, document)) {
+      throw ConfigMigrationException(
+        "$fileName already holds other settings; NavAuth does not replace it"
+      )
+    }
     val existing = read(fileName)
-    if (existing == null) {
-      write(fileName, document)
-      return true
-    }
-    if (!ConfigYaml.sameContent(existing, document)) {
-      warnings +=
-        "$fileName already exists and differs from $movedFrom of general.yml: NavAuth keeps " +
-          "$fileName as it is and uses it. The values of $movedFrom are only in the backup of " +
-          "general.yml."
-    }
-    return false
+    if (existing != null && ConfigYaml.holdsSettings(existing)) return false
+    write(fileName, document)
+    return true
   }
 
   /** Adds a warning for the admin to the startup log. Never put config values into it. */

@@ -76,14 +76,42 @@ internal object ConfigYaml {
     return writer.toString()
   }
 
-  /** Whether [a] and [b] read as the same data (key order and formatting do not matter). */
-  fun sameContent(a: Node, b: Node): Boolean =
+  /**
+   * Whether [node] holds any setting. A document of only `~`, `---` or `{}` holds none (okaeri
+   * treats such a file as empty and fills it with defaults).
+   */
+  fun holdsSettings(node: Node): Boolean =
     try {
-      val yaml = Yaml(SafeConstructor(LoaderOptions()))
-      yaml.load<Any?>(write(a)) == yaml.load<Any?>(write(b))
+      when (val data = data(node)) {
+        null -> false
+        is Map<*, *> -> data.isNotEmpty()
+        else -> true
+      }
+    } catch (e: YAMLException) {
+      true
+    }
+
+  /**
+   * Whether [container] holds every value of [part] (key order and formatting do not matter): the
+   * same data, or for mappings every key of [part] with a value [container] holds in turn. Keys
+   * only [container] has do not matter.
+   */
+  fun includes(container: Node, part: Node): Boolean =
+    try {
+      includes(data(container), data(part))
     } catch (e: YAMLException) {
       false
     }
+
+  private fun includes(container: Any?, part: Any?): Boolean =
+    if (container is Map<*, *> && part is Map<*, *>) {
+      part.all { (key, value) -> container.containsKey(key) && includes(container[key], value) }
+    } else {
+      container == part
+    }
+
+  /** [node] as plain data (maps, lists, strings, numbers), as okaeri would read it. */
+  private fun data(node: Node): Any? = Yaml(SafeConstructor(LoaderOptions())).load(write(node))
 
   fun keyOf(tuple: NodeTuple): String? = (tuple.keyNode as? ScalarNode)?.value
 
