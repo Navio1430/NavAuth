@@ -123,7 +123,10 @@ object AccountIntegrity {
         jdbc.long(
           "SELECT COUNT(*) FROM `navauth_users` WHERE `username` LIKE '$PLACEHOLDER_PREFIX%'"
         ),
-      backupRows = jdbc.long("SELECT COUNT(*) FROM `$BACKUP_TABLE`"),
+      // a NAVAUTH copy plans on a source from before the backup table
+      backupRows =
+        if (jdbc.tableExists(BACKUP_TABLE)) jdbc.long("SELECT COUNT(*) FROM `$BACKUP_TABLE`")
+        else 0,
     )
   }
 

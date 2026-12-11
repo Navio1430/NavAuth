@@ -63,10 +63,17 @@ abstract class AbstractRepositoryIntegrationTest {
   protected open val cached: Boolean = false
   private var readCache: DatabaseReadCache? = null
 
+  /**
+   * Runs before the migrations: an empty database by default. The `Upgraded…` classes build an
+   * older release's schema with problem rows here, so every test runs on an upgraded database.
+   */
+  protected open fun prepareSchema(fixtures: SchemaFixtures) = Unit
+
   @BeforeAll
   fun setUp() {
     testDatabase = TestDatabase(backend)
     val dataSource = testDatabase.dataSource
+    prepareSchema(SchemaFixtures(dataSource, backend.driverType))
     SchemaMigrations.migrate(dataSource, backend.driverType)
 
     database = DatabaseManager.connectExposed(dataSource)

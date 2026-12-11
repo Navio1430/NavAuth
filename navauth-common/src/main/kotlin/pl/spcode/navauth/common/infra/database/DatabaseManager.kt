@@ -63,6 +63,9 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
       // layout differs on MariaDB 11.4+
       dataSource.addDataSourceProperty("useInformationSchema", "false")
     }
+    connectionProperties(config.driverType).forEach { (key, value) ->
+      dataSource.addDataSourceProperty(key, value)
+    }
 
     dataSource.maximumPoolSize = config.poolSize
     dataSource.connectionTimeout = config.connectionTimeout
@@ -175,6 +178,21 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
     private object SilentSqlLogger : SqlLogger {
       override fun log(context: StatementContext, transaction: Transaction) = Unit
     }
+
+    /**
+     * Driver settings every NavAuth connection to [driverType] needs, the tests' included:
+     * - SQLite enforces foreign keys only on connections that turn them on (`PRAGMA foreign_keys`),
+     *   so every connection does.
+     * - PostgreSQL's driver puts the server's error detail into exception messages; for a CHECK
+     *   violation that is the whole row, password hash and 2FA secret included. NavAuth leaves it
+     *   out, so no exception it logs can carry one.
+     */
+    fun connectionProperties(driverType: DatabaseDriverType): Map<String, String> =
+      when (driverType) {
+        DatabaseDriverType.SQLITE -> mapOf("foreign_keys" to "true")
+        DatabaseDriverType.POSTGRESQL -> mapOf("logServerErrorDetail" to "false")
+        else -> emptyMap()
+      }
 
     /** Connects Exposed to [dataSource] with [exposedDatabaseConfig]. */
     fun connectExposed(dataSource: DataSource): Database =

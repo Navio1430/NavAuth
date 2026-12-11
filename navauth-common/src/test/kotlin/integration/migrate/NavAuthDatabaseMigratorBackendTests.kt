@@ -18,6 +18,10 @@
 
 package integration.migrate
 
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import integration.database.ProblemRows
+import integration.database.SchemaFixtures
 import integration.database.TestBackend
 import integration.database.TestDatabase
 import java.nio.file.Files
@@ -46,7 +50,9 @@ import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.crypto.PasswordHash
 import pl.spcode.navauth.common.infra.database.DatabaseConfig
+import pl.spcode.navauth.common.infra.database.DatabaseDriverType
 import pl.spcode.navauth.common.infra.database.DatabaseManager
+import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsBackupTable
 import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
 import pl.spcode.navauth.common.infra.persistence.exposed.UsersTable
 import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
@@ -94,6 +100,7 @@ abstract class NavAuthDatabaseMigratorBackendTests {
     transaction(backendManager.database) {
       CredentialsTable.deleteAll()
       UsersTable.deleteAll()
+      CredentialsBackupTable.deleteAll()
     }
   }
 
@@ -188,6 +195,41 @@ abstract class NavAuthDatabaseMigratorBackendTests {
     assertFailsWith<MigrationException> { migrate(sqliteConfig, backendManager) }
 
     assertCopied(accounts, backendManager)
+  }
+
+  /** Runs [block] on a SQLite file outside NavAuth: no migration, rows written as they are. */
+  private fun <T> rawSqlite(file: Path, block: (SchemaFixtures) -> T): T =
+    HikariDataSource(
+        HikariConfig().apply {
+          jdbcUrl = "jdbc:sqlite:$file"
+          driverClassName = DatabaseDriverType.SQLITE.driverClassName
+          maximumPoolSize = 1
+        }
+      )
+      .use { block(SchemaFixtures(it, DatabaseDriverType.SQLITE)) }
+
+  @Test
+  fun `copies a 0_3_0 database with problem rows, resolved as the upgrade resolves them`() {
+    val file = directory.resolve("sqlite-${UUID.randomUUID()}.db")
+    val (usersBefore, credentialsBefore) =
+      rawSqlite(file) { source ->
+        source.createOrmLiteSchema()
+        ProblemRows.seed(source)
+        source.users() to source.credentials()
+      }
+
+    migrate(SqliteSourceConfig(file), backendManager)
+
+    ProblemRows.assertResolved(
+      SchemaFixtures(backendManager.dataSource, backend.driverType),
+      usersBefore,
+      credentialsBefore,
+    )
+    // the source is only read
+    rawSqlite(file) { source ->
+      assertEquals(usersBefore, source.users())
+      assertEquals(credentialsBefore, source.credentials())
+    }
   }
 
   @Test

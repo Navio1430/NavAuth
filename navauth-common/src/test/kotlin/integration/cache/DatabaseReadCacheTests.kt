@@ -40,6 +40,7 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import pl.spcode.navauth.common.application.user.UsernameAlreadyTakenException
 import pl.spcode.navauth.common.config.DatabaseCacheConfig
 import pl.spcode.navauth.common.domain.credentials.CredentialsSummary
 import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
@@ -155,24 +156,27 @@ class DatabaseReadCacheTests {
   }
 
   @Test
-  fun `duplicate names answer the same row as the database`() {
+  fun `a refused second account for a name leaves the cached answer as the database's`() {
     val proxy = Stack(longTtl())
-    val low =
-      User.nonPremium(
-        UserUuid(UUID.fromString("00000000-0000-0000-0000-000000000001")),
-        Username("Twin"),
-      )
-    val high =
+    val first =
       User.nonPremium(
         UserUuid(UUID.fromString("ffffffff-0000-0000-0000-000000000001")),
-        Username("TWIN"),
+        Username("Twin"),
       )
-    proxy.users.insert(high)
-    assertEquals(high, proxy.users.findByUsernameIgnoreCaseCached("twin").value)
+    proxy.users.insert(first)
+    assertEquals(first, proxy.users.findByUsernameIgnoreCaseCached("twin").value)
 
-    proxy.users.insert(low)
+    // a lower uuid would have won the lookups before the database refused duplicates
+    assertFailsWith<UsernameAlreadyTakenException> {
+      proxy.users.insert(
+        User.nonPremium(
+          UserUuid(UUID.fromString("00000000-0000-0000-0000-000000000001")),
+          Username("TWIN"),
+        )
+      )
+    }
 
-    assertEquals(low, proxy.users.findByUsernameIgnoreCaseCached("twin").value)
+    assertEquals(first, proxy.users.findByUsernameIgnoreCaseCached("twin").value)
     assertEquals(
       proxy.users.findByUsernameIgnoreCase("twin"),
       proxy.users.findByUsernameIgnoreCaseCached("twin").value,

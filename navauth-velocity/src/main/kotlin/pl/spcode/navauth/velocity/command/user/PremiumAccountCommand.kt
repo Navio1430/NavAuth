@@ -28,6 +28,7 @@ import dev.rollczi.litecommands.annotations.execute.Execute
 import pl.spcode.navauth.common.annotation.Description
 import pl.spcode.navauth.common.application.mojang.ProfileApiFetchException
 import pl.spcode.navauth.common.application.mojang.ProfileService
+import pl.spcode.navauth.common.application.user.MojangAccountAlreadyLinkedException
 import pl.spcode.navauth.common.application.user.UserService
 import pl.spcode.navauth.common.command.exception.MissingPermissionException
 import pl.spcode.navauth.common.domain.user.Username
@@ -86,7 +87,13 @@ constructor(
       return
     }
 
-    userService.migrateToPremium(user, mojangProfile.uuid)
+    try {
+      userService.migrateToPremium(user, mojangProfile.uuid)
+    } catch (_: MojangAccountAlreadyLinkedException) {
+      // another account was linked to it after the check above; the database refused this one
+      multification.send(sender) { it.multification.mojangAccountAlreadyLinkedError }
+      return
+    }
     multification.create(sender) { it.multification.accountMigrationSuccess }.send()
   }
 }

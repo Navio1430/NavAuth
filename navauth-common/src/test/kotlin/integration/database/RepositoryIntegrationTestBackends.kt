@@ -172,3 +172,78 @@ class CachedPostgreSqlUserCredentialsRepositoryTests : UserCredentialsRepository
   override val backend = TestBackend.POSTGRESQL
   override val cached = true
 }
+
+// ---------------------------------------------------------------------------------------------
+// The same repository tests on a database upgraded from 0.3.0 (OrmLite) with problem rows
+// ---------------------------------------------------------------------------------------------
+
+private fun upgradeFromOrmLite(fixtures: SchemaFixtures) {
+  fixtures.createOrmLiteSchema()
+  ProblemRows.seed(fixtures)
+}
+
+class UpgradedH2UserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.H2_MEM
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+class UpgradedH2UserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.H2_MEM
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+class UpgradedSqliteUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.SQLITE
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+class UpgradedSqliteUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.SQLITE
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedMySqlUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.MYSQL
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedMySqlUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.MYSQL
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedMariaDbUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.MARIADB
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedMariaDbUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.MARIADB
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedPostgreSqlUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.POSTGRESQL
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedPostgreSqlUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.POSTGRESQL
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}

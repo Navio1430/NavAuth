@@ -24,6 +24,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import org.junit.jupiter.api.Test
+import pl.spcode.navauth.common.application.user.MojangAccountAlreadyLinkedException
+import pl.spcode.navauth.common.application.user.UsernameAlreadyTakenException
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserUuid
@@ -121,25 +123,31 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
   }
 
   @Test
-  fun `duplicate usernames resolve to the lowest uuid in any letter case`() {
-    val low = UserUuid(UUID.fromString("00000000-0000-0000-0000-000000000001"))
-    val high = UserUuid(UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"))
-    users.insert(User.nonPremium(high, Username("Twin")))
-    users.insert(User.nonPremium(low, Username("TWIN")))
+  fun `a second account for a name in another letter case is refused, the first stays`() {
+    val first = User.nonPremium(UserUuid(UUID.randomUUID()), Username("Twin"))
+    users.insert(first)
 
-    assertEquals(low, users.findByUsernameIgnoreCase("twin")?.uuid)
-    assertEquals(high, users.findByExactUsername("Twin")?.uuid)
+    assertFailsWith<UsernameAlreadyTakenException> {
+      users.insert(User.nonPremium(UserUuid(UUID.randomUUID()), Username("TWIN")))
+    }
+
+    assertEquals(first, users.findByUsernameIgnoreCase("twin"))
+    assertEquals(first, users.findByExactUsername("Twin"))
+    assertNull(users.findByExactUsername("TWIN"))
   }
 
   @Test
-  fun `duplicate mojang uuids resolve to the lowest uuid`() {
+  fun `a second account for a Mojang UUID is refused, the first stays`() {
     val mojangId = MojangId(UUID.randomUUID())
-    val low = UserUuid(UUID.fromString("00000000-0000-0000-0000-000000000002"))
-    val high = UserUuid(UUID.fromString("ffffffff-ffff-ffff-ffff-fffffffffffe"))
-    users.insert(User.premium(high, Username("Second"), mojangId))
-    users.insert(User.premium(low, Username("First"), mojangId))
+    val first = User.premium(UserUuid(UUID.randomUUID()), Username("First"), mojangId)
+    users.insert(first)
 
-    assertEquals(low, users.findByMojangUuid(mojangId)?.uuid)
+    assertFailsWith<MojangAccountAlreadyLinkedException> {
+      users.insert(User.premium(UserUuid(UUID.randomUUID()), Username("Second"), mojangId))
+    }
+
+    assertEquals(first, users.findByMojangUuid(mojangId))
+    assertNull(users.findByUsernameIgnoreCase("second"))
   }
 
   @Test

@@ -38,6 +38,7 @@ import pl.spcode.navauth.common.application.auth.username.PostUsernameResolution
 import pl.spcode.navauth.common.application.auth.username.UsernameResFailureReason
 import pl.spcode.navauth.common.application.auth.username.UsernameResResult
 import pl.spcode.navauth.common.application.auth.username.UsernameResolutionService
+import pl.spcode.navauth.common.application.user.MojangAccountAlreadyLinkedException
 import pl.spcode.navauth.common.application.user.UserChangedException
 import pl.spcode.navauth.common.application.user.UserService
 import pl.spcode.navauth.common.application.user.UsernameAlreadyTakenException
@@ -331,16 +332,19 @@ class LoginScenarioTests {
   }
 
   @Test
-  fun `registering replaces a credentials row that belongs to no account`() {
+  fun `a credentials row without its account cannot be stored, registering stores both`() {
     val name = newName()
     val uuid = UserUuid(offlineUuid(name))
-    credentialsRepository.save(
-      UserCredentials.create(
-        uuid,
-        HashedPassword(PasswordHash("left-behind"), HashingAlgorithm.BCRYPT),
-        null,
+
+    assertFails {
+      credentialsRepository.save(
+        UserCredentials.create(
+          uuid,
+          HashedPassword(PasswordHash("left-behind"), HashingAlgorithm.BCRYPT),
+          null,
+        )
       )
-    )
+    }
 
     val user = User.nonPremium(uuid, Username(name))
     userService.createAndStoreUserWithNewCredentials(user, password())
@@ -839,16 +843,25 @@ class LoginScenarioTests {
   }
 
   @Test
-  fun `duplicate rows for one name resolve to the lowest uuid and logins keep working`() {
+  fun `a second account for a name or a Mojang UUID is refused and logins keep working`() {
     val name = newName()
     val id = mojangAccount(name)
-    val low = UserUuid(UUID.fromString("00000000-0000-0000-0000-${randomHex(12)}"))
-    val high = UserUuid(UUID.fromString("ffffffff-ffff-ffff-ffff-${randomHex(12)}"))
-    userRepository.insert(User.premium(high, Username(name), MojangId(UUID.randomUUID())))
-    userRepository.insert(User.premium(low, Username(name), id))
+    val first = UserUuid(UUID.fromString("ffffffff-ffff-ffff-ffff-${randomHex(12)}"))
+    userRepository.insert(User.premium(first, Username(name), id))
 
-    assertEquals(low, stored(name)!!.uuid)
-    assertEquals(low, premiumLogin(name, id).uuid)
+    // a lower uuid would have won the lookups before the database refused duplicates
+    val low = UserUuid(UUID.fromString("00000000-0000-0000-0000-${randomHex(12)}"))
+    assertFailsWith<UsernameAlreadyTakenException> {
+      userRepository.insert(
+        User.premium(low, Username(invertCase(name)), MojangId(UUID.randomUUID()))
+      )
+    }
+    assertFailsWith<MojangAccountAlreadyLinkedException> {
+      userRepository.insert(User.premium(low, Username(newName()), id))
+    }
+
+    assertEquals(first, stored(name)!!.uuid)
+    assertEquals(first, premiumLogin(name, id).uuid)
   }
 
   @Test

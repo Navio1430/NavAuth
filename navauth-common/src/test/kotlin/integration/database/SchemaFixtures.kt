@@ -31,7 +31,7 @@ class SchemaFixtures(val dataSource: DataSource, val driverType: DatabaseDriverT
 
   companion object {
     /** The newest migration's version: every install and upgrade ends there. */
-    const val LATEST_VERSION = 3
+    const val LATEST_VERSION = 4
   }
 
   data class UserRow(

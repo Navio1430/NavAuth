@@ -25,10 +25,21 @@ interface UserRepository {
    * Changes the stored account that has [user]'s uuid to [user]. Never creates an account.
    *
    * @throws IllegalStateException when no account has that uuid
+   * @throws pl.spcode.navauth.common.application.user.UsernameAlreadyTakenException when another
+   *   account holds the name in any letter case
+   * @throws pl.spcode.navauth.common.application.user.MojangAccountAlreadyLinkedException when
+   *   another account holds the Mojang UUID
    */
   fun update(user: User)
 
-  /** Stores a new user; fails when a user with the same uuid exists, which stays unchanged. */
+  /**
+   * Stores a new user; fails when a user with the same uuid exists, which stays unchanged.
+   *
+   * @throws pl.spcode.navauth.common.application.user.UsernameAlreadyTakenException when another
+   *   account holds the name in any letter case
+   * @throws pl.spcode.navauth.common.application.user.MojangAccountAlreadyLinkedException when
+   *   another account holds the Mojang UUID
+   */
   fun insert(user: User)
 
   fun findByExactUsername(username: String): User?

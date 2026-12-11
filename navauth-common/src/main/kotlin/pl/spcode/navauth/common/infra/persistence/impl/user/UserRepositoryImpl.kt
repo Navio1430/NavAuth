@@ -34,6 +34,7 @@ import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserRepository
 import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.infra.persistence.exposed.UsersTable
+import pl.spcode.navauth.common.infra.persistence.impl.mapAccountKeyViolations
 import pl.spcode.navauth.common.infra.persistence.mapper.toUser
 
 class UserRepositoryImpl @Inject constructor(private val database: Database) : UserRepository {
@@ -46,6 +47,10 @@ class UserRepositoryImpl @Inject constructor(private val database: Database) : U
    * holds would change that other account's row.
    */
   override fun update(user: User) {
+    mapAccountKeyViolations { updateNoMapping(user) }
+  }
+
+  private fun updateNoMapping(user: User) {
     transaction(database) {
       val matched =
         UsersTable.update({ UsersTable.uuid eq user.uuid.value }) { stmt ->
@@ -60,6 +65,10 @@ class UserRepositoryImpl @Inject constructor(private val database: Database) : U
   }
 
   override fun insert(user: User) {
+    mapAccountKeyViolations { insertNoMapping(user) }
+  }
+
+  private fun insertNoMapping(user: User) {
     transaction(database) {
       UsersTable.insert { stmt ->
         stmt[UsersTable.uuid] = user.uuid.value

@@ -18,7 +18,9 @@
 
 package integration.database
 
-import integration.database.SchemaFixtures.BackupRow
+import integration.database.ProblemRows.hash
+import integration.database.ProblemRows.secret
+import integration.database.ProblemRows.uuid
 import integration.database.SchemaFixtures.CredentialsRow
 import io.mockk.mockk
 import io.mockk.verify
@@ -88,57 +90,6 @@ abstract class AccountIntegrityTests {
     service = DatabaseIntegrityService(manager, readCache)
   }
 
-  private fun uuid(group: Int, n: Int) = "${group}0000000-0000-0000-0000-00000000000$n"
-
-  private fun hash(n: Int) =
-    "\$2a\$10\$" + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0".dropLast(1) + n
-
-  private fun secret(n: Int) = "JBSWY3DPEHPK3PX$n"
-
-  /** Every kind of row the constraints refuse, next to valid accounts. */
-  private fun seedProblems() {
-    with(fixtures) {
-      // one name in three letter cases; the lowest uuid keeps it
-      insertUser(uuid(1, 1), null, "Twin", true)
-      insertCredentials(uuid(1, 1), hash(11), "BCRYPT", null)
-      insertUser(uuid(1, 2), null, "TWIN", true)
-      insertCredentials(uuid(1, 2), hash(12), "BCRYPT", null)
-      insertUser(uuid(1, 3), "a0000000-0000-0000-0000-000000000003", "twin", false)
-      // one Mojang UUID on three accounts
-      insertUser(uuid(2, 1), MOJANG_1, "Alpha", false)
-      insertUser(uuid(2, 2), MOJANG_1, "Beta", true)
-      insertCredentials(uuid(2, 2), hash(22), "BCRYPT", null)
-      insertUser(uuid(2, 3), MOJANG_1, "Gamma", false)
-      // a Mojang UUID and a name collide: the Mojang UUID is resolved first, then the name stays
-      // with the account that is left
-      insertUser(uuid(3, 1), MOJANG_P, "Other", false)
-      insertUser(uuid(3, 2), MOJANG_P, "Clash", false)
-      insertUser(uuid(3, 3), null, "clash", true)
-      insertCredentials(uuid(3, 3), hash(33), "ARGON2", null)
-      // credentials without an account
-      insertCredentials(uuid(4, 1), hash(41), "BCRYPT", secret(1))
-      // broken credentials
-      insertUser(uuid(5, 1), null, "NoAlgoTwoFactor", true)
-      insertCredentials(uuid(5, 1), hash(51), null, secret(2))
-      insertUser(uuid(5, 2), null, "NoAlgo", true)
-      insertCredentials(uuid(5, 2), hash(52), null, null)
-      insertUser(uuid(5, 3), "a0000000-0000-0000-0000-000000000053", "AlgoOnly", true)
-      insertCredentials(uuid(5, 3), null, "BCRYPT", secret(3))
-      insertUser(uuid(5, 4), "a0000000-0000-0000-0000-000000000054", "EmptyPremium", true)
-      insertCredentials(uuid(5, 4), null, null, null)
-      insertUser(uuid(5, 5), null, "EmptyCracked", true)
-      insertCredentials(uuid(5, 5), null, "ARGON2", null)
-      // valid accounts
-      insertUser(uuid(6, 1), null, "Valid", true)
-      insertCredentials(uuid(6, 1), hash(61), "BCRYPT", secret(4))
-      insertUser(uuid(6, 2), "a0000000-0000-0000-0000-000000000062", "ValidPremium", false)
-      insertUser(uuid(6, 3), null, "TwoFactorOnly", true)
-      insertCredentials(uuid(6, 3), null, null, secret(5))
-      // valid row, but nobody can log in to it
-      insertUser(uuid(6, 4), null, "Locked", true)
-    }
-  }
-
   private fun <T> withJdbc(block: (Jdbc) -> T): T =
     manager.dataSource.connection.use { conn -> block(Jdbc(conn)) }
 
@@ -162,7 +113,7 @@ abstract class AccountIntegrityTests {
 
   @Test
   fun `the counts and the plan find every problem row and change nothing`() {
-    seedProblems()
+    ProblemRows.seed(fixtures)
     val users = fixtures.users()
     val credentials = fixtures.credentials()
 
@@ -226,79 +177,20 @@ abstract class AccountIntegrityTests {
 
   @Test
   fun `fix resolves every problem, keeps every account and copies every credentials row it touches`() {
-    seedProblems()
+    ProblemRows.seed(fixtures)
     val usersBefore = fixtures.users()
     val credentialsBefore = fixtures.credentials()
 
     service.fix()
 
-    val users = fixtures.users()
-    assertEquals(usersBefore.keys, users.keys)
-    // the lowest uuid keeps the name, the others hold placeholders and keep their Mojang UUID
-    assertEquals("Twin", users.getValue(uuid(1, 1)).username)
-    assertEquals("~100000000000000", users.getValue(uuid(1, 2)).username)
-    assertEquals("~100000000000000", users.getValue(uuid(1, 2)).usernameLowercase)
-    assertEquals("~10000000000000000000000000000003", users.getValue(uuid(1, 3)).username)
-    assertEquals("a0000000-0000-0000-0000-000000000003", users.getValue(uuid(1, 3)).mojangUuid)
-    // the lowest uuid keeps the Mojang UUID, the others are cracked accounts with placeholders
-    assertEquals(MOJANG_1, users.getValue(uuid(2, 1)).mojangUuid)
-    assertEquals("Alpha", users.getValue(uuid(2, 1)).username)
-    listOf(uuid(2, 2), uuid(2, 3), uuid(3, 2)).forEach {
-      assertEquals(null, users.getValue(it).mojangUuid)
-      assertTrue(users.getValue(it).credentialsRequired)
-      assertTrue(users.getValue(it).username.startsWith("~"))
-    }
-    assertEquals("clash", users.getValue(uuid(3, 3)).username)
-    assertEquals(MOJANG_P, users.getValue(uuid(3, 1)).mojangUuid)
-    // a premium account whose credentials went logs in automatically
-    assertFalse(users.getValue(uuid(5, 4)).credentialsRequired)
-    // nothing else changed
-    val changedUsers = setOf(uuid(1, 2), uuid(1, 3), uuid(2, 2), uuid(2, 3), uuid(3, 2), uuid(5, 4))
-    usersBefore
-      .filterKeys { it !in changedUsers }
-      .forEach { (uuid, row) -> assertEquals(row, users[uuid]) }
-
-    val credentials = fixtures.credentials()
-    assertEquals(
-      setOf(
-        uuid(1, 1),
-        uuid(1, 2),
-        uuid(2, 2),
-        uuid(3, 3),
-        uuid(5, 1),
-        uuid(5, 3),
-        uuid(6, 1),
-        uuid(6, 3),
-      ),
-      credentials.keys,
-    )
-    assertEquals(CredentialsRow(uuid(5, 1), null, null, secret(2)), credentials[uuid(5, 1)])
-    assertEquals(CredentialsRow(uuid(5, 3), null, null, secret(3)), credentials[uuid(5, 3)])
-    credentialsBefore
-      .filterKeys {
-        it !in setOf(uuid(4, 1), uuid(5, 1), uuid(5, 2), uuid(5, 3), uuid(5, 4), uuid(5, 5))
-      }
-      .forEach { (uuid, row) -> assertEquals(row, credentials[uuid]) }
-    // every touched row, byte for byte as it was
-    assertEquals(
-      listOf(
-        BackupRow(credentialsBefore.getValue(uuid(4, 1)), "orphan"),
-        BackupRow(credentialsBefore.getValue(uuid(5, 1)), "password_without_algorithm"),
-        BackupRow(credentialsBefore.getValue(uuid(5, 2)), "password_without_algorithm"),
-        BackupRow(credentialsBefore.getValue(uuid(5, 3)), "algorithm_without_password"),
-        BackupRow(credentialsBefore.getValue(uuid(5, 4)), "empty"),
-        BackupRow(credentialsBefore.getValue(uuid(5, 5)), "empty"),
-      ),
-      fixtures.backupRows(),
-    )
-
+    ProblemRows.assertResolved(fixtures, usersBefore, credentialsBefore)
     assertEquals(IntegrityCounts(0, 0, 0, 0), service.counts())
     verify(exactly = 1) { readCache.changedAll() }
   }
 
   @Test
   fun `a second fix changes nothing`() {
-    seedProblems()
+    ProblemRows.seed(fixtures)
     service.fix()
     val users = fixtures.users()
     val credentials = fixtures.credentials()
@@ -317,7 +209,7 @@ abstract class AccountIntegrityTests {
 
   @Test
   fun `a row that changed after the plan was made is skipped`() {
-    seedProblems()
+    ProblemRows.seed(fixtures)
     val plan = withJdbc { AccountIntegrity.plan(it) }
     // a player renames account 1-2 and sets a password on 5-5 in the meantime
     fixtures.execute(
@@ -377,8 +269,6 @@ abstract class AccountIntegrityTests {
   private companion object {
     /** The release that added the account check: no constraints yet. */
     const val SCHEMA_WITHOUT_CONSTRAINTS = "3"
-    const val MOJANG_1 = "b0000000-0000-0000-0000-000000000001"
-    const val MOJANG_P = "b0000000-0000-0000-0000-000000000002"
   }
 }
 

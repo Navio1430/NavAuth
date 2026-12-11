@@ -22,6 +22,7 @@ import javax.sql.DataSource
 import org.flywaydb.core.Flyway
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import pl.spcode.navauth.common.infra.database.migration.V004SchemaConstraints
 
 /**
  * Brings a NavAuth schema to the newest version with Flyway. Both the plugin ([DatabaseManager])
@@ -32,6 +33,10 @@ import org.slf4j.LoggerFactory
  *   it is baselined at version 1 and V001 is skipped.
  * - otherwise: a fresh install. The schema may be empty or shared with other plugins' tables, so it
  *   is baselined at version 0 and V001 creates the NavAuth tables.
+ *
+ * Versions: SQL scripts in `migration/<dialect>/`, plus Java migrations registered in [flyway]
+ * (V004). A new version must be higher than every released one: Flyway refuses to start on a
+ * database that has a higher version applied and a lower one missing.
  */
 object SchemaMigrations {
 
@@ -40,7 +45,16 @@ object SchemaMigrations {
   /** Present in every NavAuth schema since the first release; marks a pre-Flyway install. */
   private const val LEGACY_MARKER_TABLE = "navauth_users"
 
-  /** Tables NavAuth cannot start without. Checked after migrating. */
+  /**
+   * Migrations that may run again after a start that stopped in the middle of them: MySQL, MariaDB
+   * and H2 commit every DDL statement, so Flyway records such a migration as failed and refuses to
+   * start until its row is removed. These check what exists before each step.
+   */
+  private val RESUMABLE_VERSIONS = listOf("3", "4")
+
+  /**
+   * Tables NavAuth cannot start without. Checked before migrating an existing install and after.
+   */
   private val REQUIRED_TABLES = listOf("navauth_users", "navauth_credentials")
 
   private val logger: Logger = LoggerFactory.getLogger(SchemaMigrations::class.java)
@@ -53,6 +67,10 @@ object SchemaMigrations {
     val location = "classpath:migration/${driverType.migrationDir}"
     val legacyInstall = tableExists(dataSource, LEGACY_MARKER_TABLE)
     logger.info("Running database migrations from {}", location)
+    // every NavAuth schema has both tables: with one of them, migrating the other one's data would
+    // only stop half way
+    if (legacyInstall) checkRequiredTables(dataSource)
+    resumeFailedMigrations(dataSource)
 
     val result = flyway(dataSource, driverType, if (legacyInstall) "1" else "0", target).migrate()
     logger.info(
@@ -61,11 +79,46 @@ object SchemaMigrations {
       result.migrationsExecuted,
     )
 
+    checkRequiredTables(dataSource)
+  }
+
+  private fun checkRequiredTables(dataSource: DataSource) {
     val missing = REQUIRED_TABLES.filterNot { tableExists(dataSource, it) }
     check(missing.isEmpty()) {
-      "NavAuth tables $missing are missing after the database migration. " +
+      "NavAuth tables $missing are missing. " +
         "The schema history table '$HISTORY_TABLE' does not match the tables in this database. " +
         "Restore the database from a backup or contact NavAuth developers."
+    }
+  }
+
+  /**
+   * Removes the history rows of [RESUMABLE_VERSIONS] that Flyway recorded as failed, so they run
+   * again. Other failed rows stay: Flyway then refuses to start, as it should.
+   */
+  private fun resumeFailedMigrations(dataSource: DataSource) {
+    if (!tableExists(dataSource, HISTORY_TABLE)) return
+    dataSource.connection.use { conn ->
+      // Flyway creates the history table with quoted lower-case names on every database
+      val q = conn.metaData.identifierQuoteString.trim()
+      RESUMABLE_VERSIONS.forEach { version ->
+        val removed =
+          conn
+            .prepareStatement(
+              "DELETE FROM $q$HISTORY_TABLE$q WHERE ${q}version$q = ? AND ${q}success$q = ?"
+            )
+            .use { stmt ->
+              stmt.setString(1, version)
+              stmt.setBoolean(2, false)
+              stmt.executeUpdate()
+            }
+        if (removed > 0) {
+          logger.warn(
+            "A previous start stopped in the middle of database migration {}; it runs again now",
+            version,
+          )
+        }
+      }
+      if (!conn.autoCommit) conn.commit()
     }
   }
 
@@ -87,6 +140,7 @@ object SchemaMigrations {
       .sqlMigrationSeparator("_")
       .baselineOnMigrate(true)
       .baselineVersion(baselineVersion)
+      .javaMigrations(V004SchemaConstraints())
       .apply { if (target != null) target(target) }
       .load()
 

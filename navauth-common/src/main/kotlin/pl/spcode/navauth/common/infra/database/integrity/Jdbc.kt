@@ -75,6 +75,15 @@ class Jdbc(val connection: Connection) {
       stmt.executeUpdate()
     }
 
+  /** Looks the table up in the current catalog and schema, in both letter cases (H2: upper). */
+  fun tableExists(table: String): Boolean {
+    val meta = connection.metaData
+    val schema = runCatching { connection.schema }.getOrNull()
+    return listOf(table, table.uppercase()).distinct().any { name ->
+      meta.getTables(connection.catalog, schema, name, null).use { it.next() }
+    }
+  }
+
   /** Runs DDL or other statements without parameters. */
   fun execute(text: String) {
     connection.createStatement().use { it.execute(sql(text)) }
