@@ -21,13 +21,19 @@ package pl.spcode.navauth.common.config
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
 import java.time.Duration
-import pl.spcode.navauth.common.infra.database.DatabaseConfig
+import pl.spcode.navauth.common.config.migration.ConfigMigrations
 
+/**
+ * `general.yml`: the general login settings. Database, passwords, 2FA, usernames and premium name
+ * lookups have their own files ([pl.spcode.navauth.common.module.ConfigModules]).
+ */
 open class GeneralConfig : OkaeriConfig() {
 
-  @Comment("Database connection config")
-  var databaseConfig: DatabaseConfig = DatabaseConfig()
-    protected set
+  @Comment(
+    "Layout version of NavAuth's config files. Do not change it: NavAuth updates older files on",
+    "start (it moves settings between files) and then sets it.",
+  )
+  var configVersion: Int = ConfigMigrations.LATEST_VERSION
 
   @Comment(
     "The backend servers players should be sent to after successful authentication.",
@@ -69,18 +75,6 @@ open class GeneralConfig : OkaeriConfig() {
   )
   var maxPreAuthHold: Duration = Duration.ofSeconds(60)
 
-  @Comment("Usernames config") var usernamesConfig: UsernamesConfig = UsernamesConfig()
-
-  @Comment("Two-factor (2FA) TOTP authentication config")
-  var twoFactorAuthConfig: TwoFactorAuthConfig = TwoFactorAuthConfig()
-
-  @Comment("Passwords config") var passwordsConfig: PasswordsConfig = PasswordsConfig()
-
-  @Comment(
-    "Encryption queue config - limits concurrent encryption operations (especially bcrypt/argon2) to prevent OOM"
-  )
-  var encryptionQueueConfig: EncryptionQueueConfig = EncryptionQueueConfig()
-
   @Comment(
     "When a non-premium user tries to join with a premium nickname,",
     "an 'invalid session' error occurs. This is default Minecraft behavior.",
@@ -96,7 +90,4 @@ open class GeneralConfig : OkaeriConfig() {
     "(You can set this a little higher than the reconnect throttle from other plugins.)",
   )
   var descriptiveInvalidSessionCacheTimeMs = 8000
-
-  @Comment("Mojang API and profile resolution config")
-  var mojangAPIConfig: MojangAPIConfig = MojangAPIConfig()
 }

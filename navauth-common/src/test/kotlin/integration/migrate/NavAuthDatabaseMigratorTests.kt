@@ -56,7 +56,7 @@ import utils.generateRandomString
 
 /**
  * Database type migration (`NAVAUTH` origin): every user and credentials row is copied from the
- * database in `migration.yml` (a SQLite file here) to the one in `general.yml` (H2 here).
+ * database in `migration.yml` (a SQLite file here) to the one in `database.yml` (H2 here).
  */
 @ExtendWith(DataPersistenceTestExtension::class)
 class NavAuthDatabaseMigratorTests {

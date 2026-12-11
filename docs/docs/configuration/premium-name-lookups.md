@@ -5,7 +5,7 @@ account. The answer decides whether the player must log in with Mojang (premium)
 (cracked). It is only a hint: who a premium player really is, is always proven by Mojang's session
 server during the login.
 
-The settings are in the `mojangAPIConfig` section of `general.yml`.
+The settings are in `premium-lookups.yml` ([config files](/configuration/config-files)).
 
 ## Providers
 
@@ -20,15 +20,14 @@ fails, it asks the next one. The first one that finds the name wins. PlayerDB ca
 some names that do not exist; NavAuth then simply asks the next provider.
 
 ```yml
-mojangAPIConfig:
-  apiOrder:
-  - PLAYERDB
-  - MINETOOLS
-  - MOJANG
+apiOrder:
+- PLAYERDB
+- MINETOOLS
+- MOJANG
 ```
 
-New installs use `PLAYERDB, MINETOOLS, MOJANG`. An existing `general.yml` keeps its own list: add
-`- PLAYERDB` at the top to use it first.
+New installs use `PLAYERDB, MINETOOLS, MOJANG`. An existing install keeps its own list (moved from
+`general.yml` with every other setting): add `- PLAYERDB` at the top to use it first.
 
 Keep `MOJANG` in the list. Its "no such name" is final: when it says so, the name is treated as
 cracked even if another provider failed. Without Mojang, any failing provider makes the lookup fail.
@@ -48,10 +47,9 @@ cannot read) is asked after the other providers for `failureCooldown` (30 s by d
 slow provider does not slow down every join. Set it to `0s` to always ask in the `apiOrder` order.
 
 ```yml
-mojangAPIConfig:
-  apiTimeout: 5s
-  rateLimitCooldown: 1m
-  failureCooldown: 30s
+apiTimeout: 5s
+rateLimitCooldown: 1m
+failureCooldown: 30s
 ```
 
 When no provider can answer, because every one failed or is waiting for its rate limit, the player

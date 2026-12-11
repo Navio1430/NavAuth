@@ -56,6 +56,17 @@
 + A player disconnected during login no longer causes warnings about choosing or connecting to a server
 ```
 
+**Config files**
+```diff
++ The big topics of general.yml have files of their own: database.yml, passwords.yml (with the
+  encryption queue), two-factor.yml, usernames.yml and premium-lookups.yml. messages.yml stays one
+  file
++ general.yml has configVersion. On start NavAuth updates older config files to the current layout
+  by itself, keeps the old general.yml as a backup and finishes the update after a crash
++ Config files are no longer left open after loading (on Windows they could not be replaced while
+  the proxy ran)
+```
+
 **Premium name lookups**
 ```diff
 + PlayerDB (playerdb.co) as a new profile API; new installs ask it first (PLAYERDB, MINETOOLS, MOJANG)
@@ -67,12 +78,45 @@
 ```
 
 ### Config
-**General** config:
+**General** config (`general.yml`):
 ```diff
-+ twoFactorAuthConfig.accountName
++ configVersion
 + maxPreAuthHold
-+ mojangAPIConfig.rateLimitCooldown
-+ mojangAPIConfig.failureCooldown
+- databaseConfig
+- passwordsConfig
+- encryptionQueueConfig
+- twoFactorAuthConfig
+- usernamesConfig
+- mojangAPIConfig
+```
+
+**Database** config (`database.yml`, new file):
+```diff
++ the keys of databaseConfig
+```
+
+**Passwords** config (`passwords.yml`, new file):
+```diff
++ the keys of passwordsConfig
++ encryptionQueueConfig
+```
+
+**Two-factor** config (`two-factor.yml`, new file):
+```diff
++ the keys of twoFactorAuthConfig
++ accountName
+```
+
+**Usernames** config (`usernames.yml`, new file):
+```diff
++ the keys of usernamesConfig
+```
+
+**Premium lookups** config (`premium-lookups.yml`, new file):
+```diff
++ the keys of mojangAPIConfig
++ rateLimitCooldown
++ failureCooldown
 ```
 
 **Messages** config:
@@ -94,12 +138,23 @@
 ```
 
 ### Upgrade notes
+- On the first start, `general.yml` is split: `databaseConfig` moves to `database.yml`,
+  `passwordsConfig` and `encryptionQueueConfig` to `passwords.yml`, `twoFactorAuthConfig` to
+  `two-factor.yml`, `usernamesConfig` to `usernames.yml`, `mojangAPIConfig` to
+  `premium-lookups.yml`. Every value is kept as you set it, nothing has to be done. The old file
+  stays as `general.yml.bak-before-v1`. A new file that already exists (made by hand) is kept and
+  used, and a warning names it. See the [config files](https://navio1430.github.io/NavAuth/docs/configuration/config-files.html) page.
+- **Downgrading** to 0.4.0 or older: stop the proxy, copy `general.yml.bak-before-v1` over
+  `general.yml`, move `database.yml`, `passwords.yml`, `two-factor.yml`, `usernames.yml` and
+  `premium-lookups.yml` out of the folder, then start the older jar. Settings changed after the
+  upgrade must be set in `general.yml` again. An older NavAuth started without the backup creates
+  default sections, for example an H2 database instead of yours.
 - Install [PacketEvents](https://modrinth.com/plugin/packetevents) on the proxy to keep `/setup2fa`
   working. Without it nothing else changes: players who have 2FA still log in with their codes.
 - A changed `twoFactorSetupInstruction` text is not carried over: the new `twoFactorSetupScanMap`
   starts with its default text.
-- `mojangAPIConfig.apiOrder` in an existing `general.yml` stays as it is. Add `- PLAYERDB` to the
-  list (first, to ask it first) to use PlayerDB.
+- `apiOrder` (now in `premium-lookups.yml`) of an existing install stays as it is. Add `- PLAYERDB`
+  to the list (first, to ask it first) to use PlayerDB.
 
 
 ## 0.4.0

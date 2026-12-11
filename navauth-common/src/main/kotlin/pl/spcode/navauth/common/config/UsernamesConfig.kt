@@ -20,7 +20,12 @@ package pl.spcode.navauth.common.config
 
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
+import eu.okaeri.configs.annotation.Header
 
+@Header(
+  "NavAuth usernames: which names players may join with.",
+  "https://navio1430.github.io/NavAuth/docs/configuration/config-files.html",
+)
 class UsernamesConfig : OkaeriConfig() {
 
   @Comment(

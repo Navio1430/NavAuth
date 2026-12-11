@@ -43,10 +43,7 @@ import pl.spcode.navauth.common.command.exception.UserResolveException
 import pl.spcode.navauth.common.command.handler.UserResolveExceptionHandler
 import pl.spcode.navauth.common.command.user.UsernameOrUuidParser
 import pl.spcode.navauth.common.command.user.UsernameOrUuidRaw
-import pl.spcode.navauth.common.config.CommandsConfig
-import pl.spcode.navauth.common.config.GeneralConfig
-import pl.spcode.navauth.common.config.MessagesConfig
-import pl.spcode.navauth.common.config.MigrationConfig
+import pl.spcode.navauth.common.config.TwoFactorAuthConfig
 import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.module.*
 import pl.spcode.navauth.common.shared.qr.QRCodeGenerator
@@ -97,22 +94,10 @@ constructor(
     try {
       logger.info("Initializing NavAuth plugin...")
 
-      val generalConfigModule =
-        YamlConfigModule(
-          GeneralConfig::class,
-          dataDirectory.resolve("general.yml").toFile(),
-          autoBindSubconfigs = true,
-        )
+      // brings older config files to the current layout before anything loads them
+      val configModules = ConfigModules.create(dataDirectory)
 
       val velocityViewerProvider = VelocityViewerProvider(proxyServer)
-      val messagesConfigModule =
-        YamlConfigModule(MessagesConfig::class, dataDirectory.resolve("messages.yml").toFile())
-
-      val migrationConfigModule =
-        YamlConfigModule(MigrationConfig::class, dataDirectory.resolve("migration.yml").toFile())
-
-      val commandsConfigModule =
-        YamlConfigModule(CommandsConfig::class, dataDirectory.resolve("commands.yml").toFile())
 
       val packetEventsLoaded = proxyServer.pluginManager.isLoaded(PacketEventsIntegration.PLUGIN_ID)
 
@@ -120,10 +105,7 @@ constructor(
         parentInjector.createChildInjector(
           PluginDirectoryModule(dataDirectory),
           // loading hierarchy here is crucial
-          generalConfigModule,
-          messagesConfigModule,
-          migrationConfigModule,
-          commandsConfigModule,
+          *configModules.toTypedArray(),
           ExecutorsModule(),
           EventsModule(),
           VelocityMultificationsModule(velocityViewerProvider),
@@ -197,10 +179,10 @@ constructor(
     if (packetEventsLoaded) {
       PacketEventsIntegration.register(injector)
       logger.info("PacketEvents found: the 2FA setup (/setup2fa) shows its QR code on a map")
-      val twoFactor = injector.getInstance(GeneralConfig::class.java).twoFactorAuthConfig
+      val twoFactor = injector.getInstance(TwoFactorAuthConfig::class.java)
       if (twoFactor.issuer.length > QRCodeGenerator.MAX_ISSUER_LENGTH) {
         logger.warn(
-          "twoFactorAuthConfig.issuer is longer than {} characters; the QR code uses the first {}",
+          "issuer in two-factor.yml is longer than {} characters; the QR code uses the first {}",
           QRCodeGenerator.MAX_ISSUER_LENGTH,
           QRCodeGenerator.MAX_ISSUER_LENGTH,
         )

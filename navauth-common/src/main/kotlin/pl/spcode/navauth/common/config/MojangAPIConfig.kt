@@ -20,9 +20,14 @@ package pl.spcode.navauth.common.config
 
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
+import eu.okaeri.configs.annotation.Header
 import java.time.Duration
 import pl.spcode.navauth.common.domain.mojang.MojangProfileApi
 
+@Header(
+  "NavAuth premium name lookups: the profile APIs that tell whether a name is premium.",
+  "https://navio1430.github.io/NavAuth/docs/configuration/premium-name-lookups.html",
+)
 class MojangAPIConfig : OkaeriConfig() {
 
   @Comment("How long to cache resolved Mojang profiles before re-fetching")

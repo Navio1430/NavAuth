@@ -35,8 +35,8 @@ path always equals the package name.
 ## Guice modules
 
 Built in `velocity/NavAuthVelocity.kt` as a child injector of Velocity's, in this order:
-`PluginDirectoryModule`, four `YamlConfigModule`s (`general.yml` with subconfigs bound, `messages.yml`,
-`migration.yml`, `commands.yml`), `ExecutorsModule`, `EventsModule`, `VelocityMultificationsModule`,
+`PluginDirectoryModule`, one `YamlConfigModule` per config file from `ConfigModules.create` (which
+first runs the config migrations: [configs-and-messages.md](configs-and-messages.md)), `ExecutorsModule`, `EventsModule`, `VelocityMultificationsModule`,
 `VelocityCommandsModule`, `SchedulerModule`, `GsonModule`, `HttpClientModule`,
 `DataPersistenceModule`, `ServicesModule`, `VelocityServicesModule`, `MigrationModule`. The order
 matters: later modules read configs bound by earlier ones.
@@ -44,7 +44,8 @@ matters: later modules read configs bound by earlier ones.
 ## Startup and shutdown
 
 `NavAuthVelocity.onProxyInitializeEvent`:
-1. builds the injector (configs are created or updated on disk here);
+1. runs the config migrations, then builds the injector (configs are created or updated on disk
+   here);
 2. `DatabaseManager.connectAndInit()`: Hikari pool, Flyway migrations, Exposed `Database`
    ([persistence.md](persistence.md)). **Nothing may resolve a repository before this**, because
    repositories get the bound Exposed `Database`;

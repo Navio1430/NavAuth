@@ -20,7 +20,13 @@ package pl.spcode.navauth.common.infra.database
 
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
+import eu.okaeri.configs.annotation.Header
 
+// the header is written only when this is the root of a file (database.yml), not as a section
+@Header(
+  "NavAuth database connection.",
+  "https://navio1430.github.io/NavAuth/docs/general/database.html",
+)
 open class DatabaseConfig : OkaeriConfig() {
 
   @Comment(

@@ -11,7 +11,7 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 | `common/infra/database/DatabaseManager.kt` | Hikari pool (`configureDataSource`, opens no connection), migrations (`migrate`), Exposed `Database` (`connectAndInit`); `connectExposed` / `exposedDatabaseConfig` (silent `sqlLogger`) in its companion |
 | `common/infra/database/SchemaMigrations.kt` | Flyway setup and baseline rules, `schemaVersion`, `tableExists`; used by the plugin and the tests |
 | `common/infra/database/DatabaseDriverType.kt` | driver class, JDBC URL format, migration directory per driver |
-| `common/infra/database/DatabaseConfig.kt` | `databaseConfig` section of `general.yml` (driver, pool, credentials, SSL) |
+| `common/infra/database/DatabaseConfig.kt` | `database.yml` (driver, pool, credentials, SSL) |
 | `navauth-common/src/main/resources/migration/<h2\|mysql\|mariadb\|postgresql\|sqlite>/` | Flyway scripts, `V001_initial.sql` (the statements 0.3.0/OrmLite ran, verbatim) |
 | `common/infra/persistence/exposed/UsersTable.kt`, `CredentialsTable.kt` | table objects |
 | `common/infra/persistence/exposed/UuidVarchar.kt`, `DialectSupport.kt` | UUIDs as `VARCHAR(48)` text; `isMysqlFamily()` for upserts |

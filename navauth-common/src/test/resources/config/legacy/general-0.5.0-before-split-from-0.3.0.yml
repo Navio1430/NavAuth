@@ -1,0 +1,163 @@
+# Database connection config
+databaseConfig:
+  # Database driver type. Available drivers:
+  #  - H2_FILE (File-based database, USE FOR SMALL ENVIRONMENTS OR TESTING)
+  #  - SQLITE (File-based database, USE FOR SMALL ENVIRONMENTS OR TESTING)
+  #  - MYSQL
+  #  - MARIADB (We use the same driver as for MYSQL. Both should be protocol compatible)
+  #  - POSTGRESQL
+  driverType: MARIADB
+  # Connection pool size
+  poolSize: 7
+  # Connection timeout in milliseconds.
+  # This is the maximum time to wait for a connection from the pool.
+  connectionTimeout: 12345
+  # Database username that should be used.
+  username: nav_user
+  # Password to authenticate with the provided username.
+  password: 'p@ss: ''w0rd'' #1'
+  # Hostname (ip/domain) of the database.
+  # Not applicable for H2_FILE or SQLITE.
+  hostname: db.example.com
+  # Port number of the database server. Common ports:
+  #  - H2_FILE: Not applicable
+  #  - SQLITE: Not applicable
+  #  - MYSQL: 3306
+  #  - MARIADB: 3306
+  #  - POSTGRESQL: 5432
+  port: 3307
+  # Should SSL be enabled? Applicable types:
+  #  - MYSQL
+  #  - MARIADB
+  #  - POSTGRESQL
+  # MYSQL and MARIADB with ssl: false allow the driver to fetch the server's public key
+  # (allowPublicKeyRetrieval=true), which MySQL 8 needs to log in without TLS. Use ssl: true
+  # when the connection to the database crosses an untrusted network.
+  ssl: true
+  # Database name.
+  #  - H2_FILE:
+  #  - SQLITE: If you're using SQLite or H2, this property
+  #    specifies the database filename e.g., database.db
+  database: navauth_prod
+# The backend servers players should be sent to after successful authentication.
+# Players are LoadBalanced with 'least conn' by default.
+# If no servers are defined, then we won't do anything on the initial server event.
+initialServers:
+- lobby-1
+- lobby-2
+# The limbo server players should be sent to while waiting for an authentication.
+# Players are LoadBalanced with 'least conn' by default.
+# There must be at least 1 properly registered server available.
+limboServers:
+- auth-limbo
+# Maximum number of login attempts before kicking the player.
+maxLoginAttempts: 5
+# Maximum time of registration.
+maxRegistrationDuration: 45s
+# Interval between each register instruction multification.
+intervalBetweenRegisterMultification: 2s
+# Maximum time of login.
+maxLoginDuration: 1m
+# Interval between each login instruction multification.
+intervalBetweenLoginMultification: 4s
+# Delay before sending multification on a successful premium authentication.
+premiumAuthMultificationDelay: 1500ms
+# Longest time other plugins (e.g. an antibot check on the limbo) may hold a player
+# through NavAuth's API before the login or registration starts, or before a premium
+# player is marked as logged in. A player still held after this time is disconnected.
+maxPreAuthHold: 1m30s
+# Usernames config
+usernamesConfig:
+  # Regex used to validate connection usernames.
+  # Do not change this if you don't know what you're doing!
+  usernamePattern: ^[a-zA-Z0-9_.]{3,16}$
+# Two-factor (2FA) TOTP authentication config
+twoFactorAuthConfig:
+  # Name of the server in the authenticator app. At most 64 characters (a longer one is cut):
+  # the QR code on the 128x128 map must stay large enough to scan. Letters, digits and - . _ ~
+  # keep the code smallest; a space or another character takes 3 characters in the code.
+  issuer: My Server
+  # Name of the account in the authenticator app; %USERNAME% is the player's name. At most 64
+  # characters (a longer one is cut). A ':' is written as is: "%USERNAME%" shows the issuer
+  # next to the name in most apps, "MyServer:%USERNAME%" puts it into the name itself.
+  accountName: MyServer:%USERNAME%
+# Passwords config
+passwordsConfig:
+  # Hashing algorithm to use for passwords. Available algorithms:
+  #  - ARGON2
+  #  - BCRYPT
+  hashingAlgorithm: ARGON2
+  # Argon2 settings — used only when hashingAlgorithm is set to ARGON2.
+  # Leave these unchanged unless you know what you're doing.
+  # Changing any of these properties can significantly increase CPU usage or reduce security.
+  # Default Argon version: Argon2ID
+  # Default salt bytes: 16
+  argon2:
+    # Hash length in bytes
+    # default: 16
+    hashLength: 32
+    # Memory cost in KB
+    # default: 65536 = 64 MiB
+    memoryKb: 131072
+    # Time cost (iterations)
+    # default: 3
+    iterations: 4
+    # Parallelism (threads)
+    # default: 4
+    parallelism: 2
+  # Minimum length
+  minLength: 8
+  # Require uppercase letters?
+  requireUppercase: true
+  # Require lowercase letters?
+  requireLowercase: false
+  # Require digits?
+  requireDigit: false
+  # Require special chars?
+  # e.g. !@#$%^&*
+  requireSpecial: true
+# Encryption queue config - limits concurrent encryption operations (especially bcrypt/argon2) to prevent OOM
+encryptionQueueConfig:
+  # Number of threads the encryption pool starts first; they hash and verify passwords.
+  # Idle threads stop after 60 seconds.
+  # (Bcrypt and Argon2 are very memory-intensive. 2-4 is a safe range.)
+  encryptionQueueMinThreads: 3
+  # Maximum number of passwords hashed or verified at the same time.
+  # When every thread is busy, the pool grows up to this number; further tasks wait in the queue.
+  # With ARGON2 each running hash uses passwordsConfig.argon2.memoryKb of memory.
+  # Set higher if you have a powerful server with many concurrent registrations/logins.
+  encryptionQueueMaxThreads: 6
+# When a non-premium user tries to join with a premium nickname,
+# an 'invalid session' error occurs. This is default Minecraft behavior.
+# Should we cache premium connections and send a more descriptive message
+# when they try to join again after getting disconnected right after the preLogin event?
+
+# We cache player uuid, IP and protocol version.
+descriptiveInvalidSessionEnabled: false
+# Max time (milliseconds) to consider a reconnect as an invalid session connection.
+# (You can set this a little higher than the reconnect throttle from other plugins.)
+descriptiveInvalidSessionCacheTimeMs: 12000
+# Mojang API and profile resolution config
+mojangAPIConfig:
+  # How long to cache resolved Mojang profiles before re-fetching
+  profileCacheTTL: 10m
+  # Order of API providers to use when resolving a Mojang profile.
+  # Available providers: PLAYERDB, MINETOOLS, MOJANG
+  # The first provider in this list that returns a result will be used.
+  # A provider that is rate limited or recently failed is skipped or asked last (see below).
+  apiOrder:
+  - MOJANG
+  - MINETOOLS
+  # Timeout for each individual API call
+  apiTimeout: 3s
+  # A provider that answers HTTP 429 (too many requests) is not asked until the time in its
+  # Retry-After header has passed (at most 1 hour). Without that header (Mojang sends none) it is
+  # not asked for this long; every further 429 in a row doubles it, up to 10 minutes.
+  rateLimitCooldown: 2m
+  # A provider that failed (timeout, server error, unreadable answer) is asked after the others
+  # for this long. 0s keeps asking it in its place in apiOrder.
+  failureCooldown: '0'
+sessionsConfig:
+  userActivitySessionsEnabled: true
+  sessionMinimumTimeMs: 60000
+configVersion: 0

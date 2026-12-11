@@ -1,9 +1,11 @@
 # Configs and messages
 
-NavAuth reads four YAML files that admins edit, all in the plugin data folder (`plugins/navauth/`):
-`general.yml`, `messages.yml`, `commands.yml` and `migration.yml`. Each one is an okaeri-configs
-class loaded once at startup by `YamlConfigModule` and bound in Guice as a single shared instance;
-only `messages.yml` can be reloaded at runtime. Kick (disconnect) texts are `TextComponent`
+NavAuth reads nine YAML files that admins edit, all in the plugin data folder (`plugins/navauth/`):
+`general.yml`, `database.yml`, `passwords.yml`, `two-factor.yml`, `usernames.yml`,
+`premium-lookups.yml`, `messages.yml`, `commands.yml` and `migration.yml`. Before anything loads
+them, versioned config migrations bring older files to the current layout. Each file is an
+okaeri-configs class loaded once at startup by `YamlConfigModule` and bound in Guice as a single
+shared instance; only `messages.yml` can be reloaded at runtime. Kick (disconnect) texts are `TextComponent`
 MiniMessage strings, chat/title/action bar/sound notices are multification `Notice`s.
 
 Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/…`, `velocity/…` =
@@ -13,8 +15,13 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 
 | Path | What |
 | --- | --- |
-| `common/module/YamlConfigModule.kt` | Guice module: loads one file into one config class, binds the instance (and, for `general.yml`, its subconfigs) |
-| `common/config/GeneralConfig.kt` | `general.yml`. Sections are classes in the same folder (`UsernamesConfig`, `TwoFactorAuthConfig`, `PasswordsConfig` with nested `Argon2Config`, `EncryptionQueueConfig`, `MojangAPIConfig`) plus `common/infra/database/DatabaseConfig.kt` |
+| `common/module/ConfigModules.kt` | the file names; `create(dataDirectory)` runs `ConfigMigrator`, then returns one `YamlConfigModule` per file |
+| `common/module/YamlConfigModule.kt` | Guice module: loads one file into one config class, binds the instance (and, for `passwords.yml`, its subconfigs) |
+| `common/config/migration/` | config migrations: `ConfigMigrator` (runs them), `ConfigMigration` (one step), `ConfigMigrations.ALL` (the list), `ConfigMigrationContext` (what a step works with), `ConfigYaml` (YAML node trees), `ConfigFileStore` (atomic writes), `SplitGeneralConfigMigration` (version 1) |
+| `common/config/GeneralConfig.kt` | `general.yml`: `configVersion`, servers, login/registration times and attempts, `maxPreAuthHold`, `descriptiveInvalidSession*` |
+| `common/infra/database/DatabaseConfig.kt` | `database.yml` (also `sourceDatabaseConfig` of `migration.yml`) |
+| `common/config/PasswordsConfig.kt` | `passwords.yml`: password rules, `hashingAlgorithm`, nested `Argon2Config` (`argon2`) and `EncryptionQueueConfig` (`encryptionQueueConfig`) |
+| `common/config/TwoFactorAuthConfig.kt`, `UsernamesConfig.kt`, `MojangAPIConfig.kt` | `two-factor.yml`, `usernames.yml`, `premium-lookups.yml` |
 | `common/config/MessagesConfig.kt` | `messages.yml`: top-level `TextComponent` kick texts, `multification:` section (`NoticesConfig`) of `Notice`s |
 | `common/config/CommandsConfig.kt`, `common/command/configurer/CommandConfig.kt` | `commands.yml`: per command `name`, `enabled`, `aliases` ([commands-and-permissions.md](commands-and-permissions.md)) |
 | `common/config/MigrationConfig.kt` | `migration.yml`: `chunkSize`, `sourceDatabaseConfig`, `originPluginType` ([migrators.md](migrators.md)) |
@@ -25,13 +32,15 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | `velocity/multification/VelocityViewerProvider.kt` | console/player lookup for multification |
 | `common/component/MultificationProvider.kt`, `common/component/AudienceProvider.kt` | adapt a LiteCommands `Invocation` to a notice broadcast / Adventure audience for the handlers in `common/command/handler/` |
 | `velocity/command/admin/ReloadConfigAdminCommand.kt` | `/navauth reload` |
-| `navauth-common/src/test/kotlin/unit/config/ConfigUpgradeTests.kt` | loads files of an older release exactly as the plugin does (TESTING.md section C) |
+| `navauth-common/src/test/kotlin/unit/config/ConfigUpgradeTests.kt`, `ConfigMigrationTests.kt` | start the config loading as the plugin does on files of older releases, and every migration edge case (TESTING.md section C) |
+| `navauth-common/src/test/resources/config/legacy/` | `general.yml` as written by the config classes of 0.3.0, 0.4.0 (fresh and upgraded) and 0.5.0 before the split, non-default values in every section |
 
 ## How loading works
 
-`NavAuthVelocity.onProxyInitializeEvent` builds one `YamlConfigModule` per file and installs them
-right after `PluginDirectoryModule`, before every other module. The module does all the work in
-`configure()`:
+`NavAuthVelocity.onProxyInitializeEvent` calls `ConfigModules.create(dataDirectory)`, which first
+runs the config migrations ([below](#config-versions-and-migrations)) and then returns one
+`YamlConfigModule` per file; they are installed right after `PluginDirectoryModule`, before every
+other module. The module does all the work in `configure()`:
 
 ```kotlin
 ConfigManager.create(configClass.java) {
@@ -41,34 +50,91 @@ ConfigManager.create(configClass.java) {
     opt.bindFile(configFile)
   }
   it.saveDefaults()
-  it.load(true)
+  it.load(configFile.readBytes())
+  it.save()
 }
 ```
 
 - `saveDefaults()` writes the class defaults only when the file does not exist yet.
-- `load(true)` reads the file and saves it back: a key missing from the admin's file gets its
-  default written in, comments come from the `@Comment`/`@Header` annotations, values present are
-  kept. Keys the class no longer declares stay in the file untouched and are never read (old
-  installs still carry `sessionsConfig` and `databaseConfig.connectionTimeoutMs`).
+- `load(bytes)` + `save()` is okaeri's `load(true)`: it reads the file and saves it back. A key
+  missing from the admin's file gets its default written in, comments come from the
+  `@Comment`/`@Header` annotations (the admin's own comments are dropped), values present are kept.
+  Keys the class no longer declares stay in the file untouched and are never read (old installs
+  still carry `sessionsConfig` in `general.yml` and `connectionTimeoutMs` in `database.yml`).
+  `@Header` is written only for the root class of a file, so `DatabaseConfig`'s header appears in
+  `database.yml` but not in `migration.yml`.
 - `SerdesCommons` handles `Duration` (written `30s`, `5m`) and the other common types; enums are
   stored by name; `MultificationSerdesPack` parses `Notice`s; `TextComponentSerdesPack` maps
   `TextComponent` to and from a plain string.
 - A file that does not parse throws while the child injector is created; the startup `catch` in
   `NavAuthVelocity` shuts the proxy down.
 - The loaded object is bound with `toInstance`, so every class injects the same instance.
-  `general.yml` is loaded with `autoBindSubconfigs = true`: `bindSubconfigsRecursively` walks
-  `declaredFields` and binds every nested `OkaeriConfig` by its declared field type
-  (`DatabaseConfig`, `UsernamesConfig`, `PasswordsConfig`, `Argon2Config`, …), so a service injects
-  only the section it needs. The other three files bind only their root class.
+  Every file binds its root class (`GeneralConfig`, `DatabaseConfig`, `PasswordsConfig`,
+  `TwoFactorAuthConfig`, `UsernamesConfig`, `MojangAPIConfig`, `MessagesConfig`, …), so a service
+  injects only the file it needs. `passwords.yml` is loaded with `autoBindSubconfigs = true`:
+  `bindSubconfigsRecursively` walks `declaredFields` and also binds `Argon2Config` and
+  `EncryptionQueueConfig` by their declared field types.
 
-### Config versions
+### Config versions and migrations
 
-No config file has a version field. 0.3.0 wrote `configVersion: 0` into `general.yml` and
-`messages.yml`; nothing ever read it, 0.4.0 removed the field, and the line stays in old files as an
-orphan that okaeri keeps and ignores (`ConfigUpgradeTests`). The first change that needs a config
-migration adds the step (in `YamlConfigModule`, before `load(true)` saves the file) and recognises
-old files by their keys; a new version field must not be named `configVersion`, which old files
-already hold as `0`.
+`general.yml` holds `configVersion`, the version of the file layout. Every release up to 0.4.0
+wrote `configVersion: 0` (0.3.0) or nothing (0.4.0); both mean the single-file layout, so the old
+line is the real version. A fresh install gets `GeneralConfig.configVersion`'s default,
+`ConfigMigrations.LATEST_VERSION`.
+
+`ConfigMigrator.migrate()` runs in `ConfigModules.create` before any file is loaded:
+
+1. No `general.yml`: a fresh install, nothing to do (the modules create every file in the current
+   layout).
+2. `general.yml` is read as a SnakeYAML node tree (`compose`, no objects constructed) and
+   `configVersion` is taken from it as written (missing or empty: 0), never from a class default.
+   Not a whole number of 0 or more: `ConfigMigrationException`. Higher than the latest step (a file
+   of a newer release): nothing is migrated, a warning.
+3. Every step of `ConfigMigrations.ALL` above that version runs in order, on one in-memory
+   `general.yml` tree. After each step: if the step changed `general.yml`, it is copied as it is on
+   disk to `general.yml.bak-before-v<N>` (a backup with the same bytes is reused; a different file
+   of that name is never replaced: `-2`, `-3`, …); then `general.yml` is written with
+   `configVersion: N`. That write is always the last one of a step, so a restart after a crash runs
+   the unfinished step again.
+4. Keys of `movedKeys` of any step found in `general.yml` afterwards (an older NavAuth wrote its
+   default sections back after a downgrade) are ignored; a warning names each and its file.
+
+Every write goes through `ConfigFileStore` (`AtomicConfigFileStore`: `<name>.tmp` next to the
+target, `force`, then an atomic move over the target), so a reader or a restart finds the old file
+or the new one, never a part. A new file gets the POSIX permissions of `general.yml` (it may hold
+the database password). A `ConfigMigrationException` (or any other error) stops the startup: the
+proxy shuts down, as for any config error. Its message names the file and never quotes a line
+(SnakeYAML's own message would show the line, which may hold a password).
+
+**Version 1, `SplitGeneralConfigMigration`:** the sections `databaseConfig`, `passwordsConfig` +
+`encryptionQueueConfig`, `twoFactorAuthConfig`, `usernamesConfig`, `mojangAPIConfig` of
+`general.yml` become `database.yml`, `passwords.yml` (with an `encryptionQueueConfig` section),
+`two-factor.yml`, `usernames.yml`, `premium-lookups.yml`; the keys of a section become the
+top-level keys of its file. The values move as YAML nodes, so scalars keep their exact text, quotes
+and type, lists and unknown keys of a section move along. First every section is checked (one that
+is not a mapping stops the migration) and every existing target file is parsed (an unreadable one
+stops it), so nothing is written before both pass. Then `ConfigMigrationContext.createFile` writes
+each file that does not exist or is empty; an existing file with the same data (from an interrupted
+run) is kept, one with other data is kept as it is and a warning names it (the section's values
+stay only in the backup). Finally the sections are removed from `general.yml`; an empty section
+(`twoFactorAuthConfig:`) is removed without creating a file. Unknown top-level keys
+(`sessionsConfig`, keys of other builds) stay in `general.yml`.
+
+**Adding to the layout:**
+
+- A new key in an existing file: a field with a default that keeps the previous behaviour. No step.
+- A new file (for example `redis.yml`): a new config class (with an `@Header`), a constant and one
+  `YamlConfigModule` in `ConfigModules.create`, a binding in the test `TestsConfigModule`, a row in
+  `docs/docs/configuration/config-files.md`. `saveDefaults` creates it on existing installs too. No
+  step.
+- Moving, renaming or retyping existing keys: a new `ConfigMigration` with the next version,
+  appended to `ConfigMigrations.ALL` (the migrator refuses gaps). Use the context: `generalValue`,
+  `removeFromGeneral`, `read`, `createFile`, `write` (back up a file the step rewrites in place,
+  and make the step idempotent: it may run again on its own half-done result). Add a fixture of the
+  previous layout and tests to `ConfigMigrationTests`/`ConfigUpgradeTests`, a TESTING.md row and an
+  *Upgrade notes* entry (with how to downgrade).
+- A released step is frozen: it names files and keys as they were at its version, never through
+  today's constants or classes, because a later step may move them again.
 
 ## Messages
 
@@ -119,7 +185,7 @@ today's text.
 file). Code that reads `messagesConfig.<key>` at send time gets the new text. What does not change
 without a restart:
 
-- `general.yml`, `commands.yml`, `migration.yml`: never reloaded. Values are also copied at
+- Every file but `messages.yml` is never reloaded. Values are also copied at
   construction: `UsernameValidator` compiles `usernamePattern` once, `CommandsListeners` computes its
   whitelist once, LiteCommands applies names and aliases at registration, login/register sessions
   read their durations when they start, and `/migration start` uses the `MigrationConfig`
@@ -138,11 +204,11 @@ without a restart:
 | `intervalBetweenLoginMultification`, `intervalBetweenRegisterMultification` (3s) | Repeat interval of the instruction notice; the first one is sent after 1 s. |
 | `premiumAuthMultificationDelay` (1s) | Delay before `premiumAuthSuccess`. |
 | `maxPreAuthHold` (60s) | Only used when another plugin holds a session through the API: a player still held after this time is kicked with `preAuthHoldTimeoutError` (there is no option to let them continue). A plugin's check that fails kicks with `preAuthHoldFailedError`. `cantUseThisCommandNowError` answers `/login`, `/2fa`, `/register` while held ([login-flow.md](login-flow.md#pre-auth-hold)). |
-| `usernamesConfig.usernamePattern` | Invalid regex: warning and fallback `^[a-zA-Z0-9_]{3,16}$`. It also decides whether a command argument is a username or a UUID ([commands-and-permissions.md](commands-and-permissions.md)). |
-| `passwordsConfig.*` | Rules for passwords a player or admin chooses (`PasswordValidator` in `/register`, `/changepassword`, `/forcesetpassword`, `/forcecracked <name> <password>`; whitespace is always rejected; with `BCRYPT` at most 72 bytes). `hashingAlgorithm` affects new hashes only ([accounts.md](accounts.md)). The `registerPasswordInvalidError` text is not generated from these rules: its default describes the default rules (5 characters, a lowercase letter, a digit, no spaces), so an admin who changes the rules changes the text too. |
-| `twoFactorAuthConfig.issuer`, `twoFactorAuthConfig.accountName` | Written into the 2FA QR code; each cut to 64 characters (a longer issuer logs a warning at startup). `accountName` takes `%USERNAME%`. |
+| `usernames.yml` `usernamePattern` | Invalid regex: warning and fallback `^[a-zA-Z0-9_]{3,16}$`. It also decides whether a command argument is a username or a UUID ([commands-and-permissions.md](commands-and-permissions.md)). |
+| `passwords.yml` | Rules for passwords a player or admin chooses (`PasswordValidator` in `/register`, `/changepassword`, `/forcesetpassword`, `/forcecracked <name> <password>`; whitespace is always rejected; with `BCRYPT` at most 72 bytes). `hashingAlgorithm` affects new hashes only ([accounts.md](accounts.md)). The `registerPasswordInvalidError` text is not generated from these rules: its default describes the default rules (5 characters, a lowercase letter, a digit, no spaces), so an admin who changes the rules changes the text too. |
+| `two-factor.yml` `issuer`, `accountName` | Written into the 2FA QR code; each cut to 64 characters (a longer issuer logs a warning at startup). `accountName` takes `%USERNAME%`. |
 | `descriptiveInvalidSession*` | [login-flow.md](login-flow.md). |
-| `databaseConfig`, `encryptionQueueConfig`, `mojangAPIConfig` | [persistence.md](persistence.md), [accounts.md](accounts.md), [mojang-profiles.md](mojang-profiles.md). |
+| `database.yml`, `passwords.yml` `encryptionQueueConfig`, `premium-lookups.yml` | [persistence.md](persistence.md), [accounts.md](accounts.md), [mojang-profiles.md](mojang-profiles.md). |
 | `messages.yml` `usernameUnavailableKickMessage`, `mojangAccountAlreadyLinkedError`, `adminCmdMojangAccountAlreadyLinkedError`, `twoFactorDisablePasswordRequiredError` | Keys with English defaults, written into an existing `messages.yml` on the next start ([login-flow.md](login-flow.md), [accounts.md](accounts.md)). |
 | `messages.yml` `missingPermissionError` | Gets `%PERM%` (the missing node); the default text does not show it. |
 | `commands.yml` `commands` | Map keyed by the command's code name; a missing entry leaves the command as coded ([commands-and-permissions.md](commands-and-permissions.md)). |
@@ -152,10 +218,13 @@ without a restart:
 
 - **A new key gets a default that keeps the previous behaviour on existing installs**: `load(true)`
   writes that default into every admin's file on the next start.
-- **Renaming, moving or removing a key, or changing its type, needs a config migration or must
-  keep reading the old key.** Never silently reset an admin's value: after
-  a plain rename, `load(true)` writes the new key with its default and leaves the admin's value
-  under the old key, which nothing reads.
+- **Renaming, moving or removing a key, or changing its type, needs a config migration step**
+  ([above](#config-versions-and-migrations)). Never silently reset an admin's value: after a plain
+  rename, `load(true)` writes the new key with its default and leaves the admin's value under the
+  old key, which nothing reads.
+- **A migration never loses or overwrites:** values move as YAML nodes, every write is atomic,
+  `general.yml` with the new version is written last, a file the admin made is never replaced, and
+  a backup is never overwritten.
 - **Changing a default changes only new installs**; existing files keep their value. Say so in the
   changelog *Config* section when it matters.
 - **Kick messages are `TextComponent`, chat notices are multification `Notice`s** under
@@ -179,10 +248,17 @@ without a restart:
 - Placeholder values are inserted before MiniMessage parsing, in `TextComponent` and in notices: a
   value containing tags is parsed as MiniMessage. Pass only values that cannot hold tags (validated
   usernames, UUIDs) or escape them.
-- `autoBindSubconfigs` binds by declared type: two fields of the same `OkaeriConfig` type anywhere
-  in `GeneralConfig` make Guice fail at startup. `MigrationConfig.sourceDatabaseConfig` works only
-  because `migration.yml` is not auto-bound. Fields inherited from a superclass are not bound
-  (`declaredFields` only).
+- `autoBindSubconfigs` binds by declared type: a nested `OkaeriConfig` whose type another file
+  already binds (or two fields of one type) makes Guice fail at startup. `DatabaseConfig` is bound
+  by `database.yml`; `MigrationConfig.sourceDatabaseConfig` works only because `migration.yml` is
+  not auto-bound. Fields inherited from a superclass are not bound (`declaredFields` only).
+- okaeri's `load(File)` (and so `load(true)` and `load()`) opens a `FileInputStream` it never
+  closes. On Windows an open file cannot be replaced or deleted, so `YamlConfigModule` reads the
+  bytes itself. `/navauth reload` still calls `MessagesConfig.load()` (one handle until garbage
+  collection).
+- YAML 1.1 reads unquoted `012345` as an octal number and `yes` as `true`; okaeri then turns that
+  value into the field's type (`"5349"`). This was so before the split as well; the migration moves
+  the text as written and changes nothing about it.
 - `/navauth reload` sends `adminCmdConfigReloadError` when `load()` throws and then still sends
   `adminCmdConfigReloadSuccess` (the `catch` does not return).
 - `VelocityMultification` is bound without a scope (a new instance per injection); this is harmless

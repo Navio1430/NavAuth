@@ -30,7 +30,7 @@ import pl.spcode.navauth.common.infra.crypto.hasher.SHACredentialsHasher
 class CredentialsHasherFactory @Inject constructor(val passwordsConfig: PasswordsConfig) {
 
   /**
-   * The hasher for new passwords, from `passwordsConfig.hashingAlgorithm`.
+   * The hasher for new passwords, from `hashingAlgorithm` of `passwords.yml`.
    *
    * @throws IllegalArgumentException if that algorithm can only verify imported hashes
    */
@@ -40,7 +40,7 @@ class CredentialsHasherFactory @Inject constructor(val passwordsConfig: Password
       HashingAlgorithm.ARGON2 -> argon2Hasher()
       else ->
         throw IllegalArgumentException(
-          "passwordsConfig.hashingAlgorithm $algorithm in general.yml cannot hash new passwords " +
+          "hashingAlgorithm $algorithm in passwords.yml cannot hash new passwords " +
             "(it only checks passwords imported from another plugin). Set it to BCRYPT or ARGON2."
         )
     }

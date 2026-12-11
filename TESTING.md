@@ -166,17 +166,31 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | D23 | MySQL 8.4 with `ssl: false`, first login of the user after a server start (no cached login) | connects: the URL allows public key retrieval without TLS; with TLS it requires TLS | ✅ JdbcUrlTests, MySqlWithoutTlsTests |
 | D24 | A fresh install rolled back to 0.3.0, which creates its session log, then started on 0.4.0 again | starts; version 1; the session log is left alone | ✅ SchemaMigrationTests |
 | D25 | Many players register at the same moment on an empty table (MySQL/MariaDB lock gaps on a DELETE that finds no row) | every registration succeeds, no deadlock | ✅ UserCredentialsRepositoryTests (all five databases); 🖐 300 bots, proxy stress test |
+| D26 | Database settings split from `general.yml` (H2 file with its own name) | `database.yml` opens the same database file; no `default` file is created | ✅ ConfigMigrationTests (H2) |
 
 ### C — Configs
 
 | # | Case | Expected | Test |
 | --- | --- | --- | --- |
-| C01 | `general.yml` from 0.3.0 with `sessionsConfig` | loads; admin values kept | ✅ ConfigUpgradeTests |
+| C01 | `general.yml` from 0.3.0 with `sessionsConfig` | loads; admin values kept; `sessionsConfig` stays in `general.yml`, unread | ✅ ConfigUpgradeTests |
 | C02 | `messages.yml` without a key added later | default added; admin texts kept | ✅ ConfigUpgradeTests |
 | C03 | Invalid `usernamePattern` | falls back to the Minecraft pattern | ✅ ValidatorTests |
-| C04 | `general.yml` or `messages.yml` from 0.3.0 with `configVersion` | loads; the leftover line stays and is ignored | ✅ ConfigUpgradeTests |
+| C04 | `messages.yml` from 0.3.0 with `configVersion` | loads; the leftover line stays and is ignored (in `general.yml`, `configVersion: 0` is the layout version: C08) | ✅ ConfigUpgradeTests |
 | C05 | Message with placeholders and a literal `%`, or a `%NAME%` the code does not fill | renders; both stay as written; values are inserted literally | ✅ PlaceholdersTests |
-| C06 | `general.yml` from 0.4.0 (`apiOrder: [MINETOOLS, MOJANG]`, no cooldown keys) | keeps its `apiOrder` without PLAYERDB; `rateLimitCooldown` and `failureCooldown` added with their defaults | ✅ ConfigUpgradeTests |
+| C06 | `general.yml` from 0.4.0 (`apiOrder` without PLAYERDB, no cooldown keys) | `premium-lookups.yml` keeps its `apiOrder` without PLAYERDB; `rateLimitCooldown` and `failureCooldown` added with their defaults | ✅ ConfigUpgradeTests |
+| C07 | Fresh install (empty plugin folder) | every file created in the current layout with defaults, `configVersion` the latest version, no backup; a second start changes no byte | ✅ ConfigMigrationTests |
+| C08 | `general.yml` of 0.3.0, 0.4.0 (fresh and upgraded from 0.3.0) and 0.5.0 before the split, non-default values in every section | every value is read from its new file (`database.yml`, `passwords.yml` with `encryptionQueueConfig`, `two-factor.yml`, `usernames.yml`, `premium-lookups.yml`) and equals the old one, typed and as raw YAML (durations, lists, `apiOrder` as set, quoted passwords, `'0'`); the rest stays in `general.yml` with `configVersion: 1`; `general.yml.bak-before-v1` is the old file byte for byte | ✅ ConfigUpgradeTests; 🖐 shaded jar on a real Velocity with an old `general.yml` |
+| C09 | Second start after the split | no file changes, no new backup, no migration logged | ✅ ConfigUpgradeTests; 🖐 shaded jar on a real Velocity |
+| C10 | The proxy stops at any write of the split (each new file, the backup, `general.yml`), also leaving a half-written temporary file | the next start ends with exactly the files of an uninterrupted run, one backup, no warning | ✅ ConfigMigrationTests |
+| C11 | A file of the new layout already exists when `general.yml` is split: same data / other data / empty | same data: kept, no warning; other data: kept byte for byte and used, a warning names the file and the section (whose values stay in the backup); empty: filled from the section | ✅ ConfigMigrationTests |
+| C12 | Unreadable YAML in `general.yml` or in an existing new file; `general.yml` not a mapping; a section that is not a mapping | startup stops with the file name, no line or value in the message; no file is written or changed | ✅ ConfigMigrationTests |
+| C13 | `configVersion` not a whole number of 0 or more / newer than this NavAuth | startup stops / nothing migrated, a warning, no file changed | ✅ ConfigMigrationTests |
+| C14 | Empty or partial `general.yml` (some sections missing, an empty section) | present values move, missing ones get their defaults; an empty section is removed without a file; a file without sections and version gets only the version, no backup | ✅ ConfigMigrationTests |
+| C15 | Unknown keys inside a section, flow style, quoted and block scalars, compound durations | move with their section and read back the same (unquoted `012345` reads as octal before and after) | ✅ ConfigMigrationTests; 🖐 shaded jar on a real Velocity (keys of other builds in `twoFactorAuthConfig`) |
+| C16 | `general.yml` of the new layout with an old section written back by an older NavAuth after a downgrade | ignored; a warning names the section and its file; the new file is read; no migration runs again | ✅ ConfigMigrationTests |
+| C17 | Downgrade as the upgrade notes say (backup restored, new files removed), then upgrade again | the same files as after the first upgrade, the backup reused | ✅ ConfigMigrationTests |
+| C18 | Backup name taken by another file | that file stays; the backup is `general.yml.bak-before-v1-2` | ✅ ConfigMigrationTests |
+| C19 | POSIX file system, `general.yml` readable by its owner only | new files and the backup get the same permissions | ✅ ConfigMigrationTests (skipped on Windows) |
 
 ### A — API and events
 

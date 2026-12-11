@@ -23,7 +23,7 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | `common/infra/crypto/TOTP2FA.kt` | TOTP codes and secrets |
 | `common/shared/qr/QRCodeGenerator.kt`, `QrMapRenderer.kt` | `otpauth://` URI, QR code drawn on a 128×128 map |
 | `common/application/validator/UsernameValidator.kt`, `PasswordValidator.kt` | name and password rules |
-| `common/config/PasswordsConfig.kt`, `EncryptionQueueConfig.kt`, `TwoFactorAuthConfig.kt`, `UsernamesConfig.kt` | their sections of `general.yml` (read at startup only) |
+| `common/config/PasswordsConfig.kt` (with `EncryptionQueueConfig.kt`), `TwoFactorAuthConfig.kt`, `UsernamesConfig.kt` | `passwords.yml` (its `encryptionQueueConfig` section), `two-factor.yml`, `usernames.yml` (read at startup only) |
 | `velocity/command/user/*`, `velocity/command/admin/*` | account commands |
 | `velocity/application/totp/TotpSetupSessionService.kt` | 2FA setup sessions |
 | `velocity/application/totp/TwoFactorSetupService.kt` | `/setup2fa`, `/generate2faqr`, `/verify2fa`: session, map, messages |
@@ -128,7 +128,7 @@ looked up as the account `uuid`, never as the Mojang UUID. Permissions: [command
   `LIBRELOGIN_LOGIT_SHA256` or a LibreLogin hash without a salt (two parts): after a rollback those
   accounts fail at login, as their passwords did on 0.3.0.
 - `createHasher(algo)` picks the verifier from the stored algorithm. `createDefaultHasher()` uses
-  `passwordsConfig.hashingAlgorithm` (default `BCRYPT`) and accepts only `BCRYPT` and `ARGON2`.
+  `hashingAlgorithm` of `passwords.yml` (default `BCRYPT`) and accepts only `BCRYPT` and `ARGON2`.
   With any other value `enqueueHashPassword` logs an error naming the setting and returns a failed
   future without queueing anything; every command that hashes a new password (`/register`,
   `/changepassword`, `/forcesetpassword`, `/forcecracked`) then answers `unexpectedErrorOccurred`
@@ -136,7 +136,7 @@ looked up as the account `uuid`, never as the Mojang UUID. Permissions: [command
 - BCrypt reads at most 72 bytes of the UTF-8 password and the library throws for longer ones:
   with `BCRYPT` configured, `PasswordValidator` refuses them, and `verify` returns false for them
   (no stored BCrypt hash came from such a password).
-- Argon2 settings (`passwordsConfig.argon2`): `hashLength` 16, `memoryKb` 65536 (64 MiB per running
+- Argon2 settings (`argon2` in `passwords.yml`): `hashLength` 16, `memoryKb` 65536 (64 MiB per running
   hash), `iterations` 3, `parallelism` 4. They apply to new hashes only; verification reads the
   parameters from the stored string, so changing them never breaks stored hashes.
 - Nothing rehashes today: a hash keeps its algorithm until the password changes (`/changepassword`,
@@ -215,11 +215,11 @@ verification goes through `UserCredentialsService.enqueue*` into `EncryptionQueu
 
 ## Validation
 
-- `UsernameValidator`: full match of `usernamesConfig.usernamePattern` (default
+- `UsernameValidator`: full match of `usernamePattern` in `usernames.yml` (default
   `^[a-zA-Z0-9_]{3,16}$`); an invalid regex logs a warning and falls back to the default. Used at
   PreLogin, by `UserArgumentResolver` (name vs. UUID), `/migrateuser` and migrators. A wider
   pattern also changes what reaches the profile API ([mojang-profiles.md](mojang-profiles.md#traps)).
-- `PasswordValidator` (`passwordsConfig`): `minLength` 5, `requireLowercase` true, `requireDigit`
+- `PasswordValidator` (`passwords.yml`): `minLength` 5, `requireLowercase` true, `requireDigit`
   true, `requireUppercase` false, `requireSpecial` false (special = not a letter or digit);
   whitespace is always rejected; no maximum length. Only `/register` calls it.
 

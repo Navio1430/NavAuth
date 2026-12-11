@@ -20,8 +20,13 @@ package pl.spcode.navauth.common.config
 
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
+import eu.okaeri.configs.annotation.Header
 import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 
+@Header(
+  "NavAuth passwords: rules for new passwords, hashing and the encryption queue.",
+  "https://navio1430.github.io/NavAuth/docs/configuration/config-files.html",
+)
 class PasswordsConfig : OkaeriConfig() {
 
   @Comment(
@@ -59,4 +64,9 @@ class PasswordsConfig : OkaeriConfig() {
   @Comment("Require digits?") var requireDigit: Boolean = true
 
   @Comment("Require special chars?", "e.g. !@#$%^&*") var requireSpecial: Boolean = false
+
+  @Comment(
+    "Encryption queue config - limits concurrent encryption operations (especially bcrypt/argon2) to prevent OOM"
+  )
+  var encryptionQueueConfig: EncryptionQueueConfig = EncryptionQueueConfig()
 }

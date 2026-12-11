@@ -22,7 +22,7 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | `common/infra/mojang/MojangProfileServiceImpl.kt` | `GET https://api.minecraftservices.com/minecraft/profile/lookup/name/<name>` |
 | `common/infra/mojang/MineToolsProfileService.kt` | `GET https://api.minetools.eu/uuid/<name>` |
 | `common/infra/mojang/ProfileCache.kt` | found / not-found cache |
-| `common/config/MojangAPIConfig.kt` | `mojangAPIConfig` section of `general.yml` |
+| `common/config/MojangAPIConfig.kt` | `premium-lookups.yml` |
 | `common/module/ServicesModule.kt`, `HttpClientModule.kt` | `ProfileService` → `CompositeProfileService`; the `HttpClient` |
 | `navauth-common/src/test/kotlin/unit/mojang/*`, `fake/FakeProfileService.kt` | unit tests; the fake used by login scenario tests |
 
@@ -155,8 +155,8 @@ PreLogin can refuse a login or demand online mode; it never hands out a stored i
   names cause it often, and a failure cooldown would keep PlayerDB last most of the time.
 - With `MOJANG` rate limited, a cracked name gets no authoritative "not found": unless another
   API finds it, the lookup fails (`ProfileAPIFailure` at PreLogin) until Mojang is asked again.
-- Changing the default `apiOrder` reaches only new installs; existing `general.yml` files keep
-  their list (`ConfigUpgradeTests`).
+- Changing the default `apiOrder` reaches only new installs; existing installs keep their list
+  (`ConfigUpgradeTests`).
 
 ## Related
 

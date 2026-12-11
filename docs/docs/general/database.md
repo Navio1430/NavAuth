@@ -1,7 +1,7 @@
 # Database
 
 NavAuth stores accounts in H2 (file), SQLite, MySQL, MariaDB or PostgreSQL, configured in
-`databaseConfig` of `general.yml`. A MySQL or PostgreSQL database can be shared with other
+`database.yml` ([config files](/configuration/config-files)). A MySQL or PostgreSQL database can be shared with other
 plugins: NavAuth only touches its own tables.
 
 ## Tables
@@ -32,7 +32,7 @@ NavAuth creates and upgrades its tables itself on startup with
 
 ## SSL
 
-`ssl` in `databaseConfig` applies to MySQL, MariaDB and PostgreSQL. With `ssl: true` the connection
+`ssl` in `database.yml` applies to MySQL, MariaDB and PostgreSQL. With `ssl: true` the connection
 must use TLS.
 
 With `ssl: false`, MySQL and MariaDB connections allow the driver to fetch the server's public key

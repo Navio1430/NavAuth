@@ -51,7 +51,10 @@ class YamlConfigModule<T : OkaeriConfig>(
           opt.bindFile(configFile)
         }
         it.saveDefaults()
-        it.load(true)
+        // load(true) reads and saves the file, but okaeri's load(File) never closes its stream:
+        // read the bytes here so no handle stays open (Windows cannot replace an open file)
+        it.load(configFile.readBytes())
+        it.save()
       }
 
     bind(configClass.java).toInstance(configInstance)

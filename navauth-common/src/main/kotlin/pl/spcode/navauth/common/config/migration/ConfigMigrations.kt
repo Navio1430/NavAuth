@@ -1,6 +1,6 @@
 /*
  * NavAuth
- * Copyright © 2025 Oliwier Fijas (Navio1430)
+ * Copyright © 2026 Oliwier Fijas (Navio1430)
  *
  * NavAuth is free software; You can redistribute it and/or modify it under the terms of:
  * the GNU Affero General Public License version 3 as published by the Free Software Foundation.
@@ -16,23 +16,13 @@
  *
  */
 
-package config
+package pl.spcode.navauth.common.config.migration
 
-import pl.spcode.navauth.common.config.GeneralConfig
-import pl.spcode.navauth.common.infra.database.DatabaseConfig
-import pl.spcode.navauth.common.infra.database.DatabaseDriverType
+/** Every config migration of NavAuth. A new step gets the next version and is appended here. */
+object ConfigMigrations {
 
-class TestConfig : GeneralConfig() {
+  val ALL: List<ConfigMigration> = listOf(SplitGeneralConfigMigration)
 
-  private class TestDatabaseConfig : DatabaseConfig() {
-    init {
-      this.driverType = DatabaseDriverType.H2_MEM
-      this.database = "testdb"
-      this.username = "test"
-    }
-  }
-
-  init {
-    this.databaseConfig = TestDatabaseConfig()
-  }
+  /** `configVersion` of a fresh install and of every file after the migrations. */
+  val LATEST_VERSION: Int = ALL.maxOf { it.version }
 }

@@ -20,7 +20,12 @@ package pl.spcode.navauth.common.config
 
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
+import eu.okaeri.configs.annotation.Header
 
+@Header(
+  "NavAuth two-factor authentication (2FA): what authenticator apps show.",
+  "https://navio1430.github.io/NavAuth/docs/general/2fa.html",
+)
 class TwoFactorAuthConfig : OkaeriConfig() {
 
   @Comment(
