@@ -56,11 +56,21 @@ bundled library that is not relocated can clash with another plugin's copy.
   on the proxy.
 - **Jackson 3** (`tools.jackson`, from Flyway) and `com.fasterxml` annotations are kept and
   relocated.
-- **Lettuce** (Redis client) brings its own Netty, Reactor, Reactive Streams, JSpecify and
-  `redis.clients` (authx): `io.lettuce`, `io.netty`, `reactor`, `org.reactivestreams`,
-  `org.jspecify` and `redis.clients` are relocated. Velocity's Netty is never used: another plugin
-  or a Velocity update may ship another version. Lettuce's service files for optional
-  integrations (`javax.enterprise`, `io.micrometer`) stay as they are and are never loaded.
+- **Lettuce** (Redis client) brings Reactor, Reactive Streams, JSpecify and `redis.clients`
+  (authx): `io.lettuce`, `reactor`, `org.reactivestreams`, `org.jspecify` and `redis.clients` are
+  relocated. Lettuce's service files for optional integrations (`javax.enterprise`,
+  `io.micrometer`) stay as they are and are never loaded.
+- **Netty is Velocity's, never relocated:** offline encryption puts NavAuth's handler into the
+  connection's pipeline, so NavAuth's classes must name Velocity's Netty classes, and a relocation
+  of `io.netty` renames that reference in every class of the jar (the handler would then be a
+  class of a private Netty copy). Lettuce therefore runs on Velocity's Netty (Velocity 4 ships
+  Netty 4.2, Lettuce 7 needs 4.2). The shadow dependency filter leaves out every `io.netty` module
+  except `netty-resolver-dns` and `netty-codec-dns`: Velocity does not ship the DNS resolver and
+  Lettuce creates one in a static initializer (`DefaultClientResources`), so without them every
+  Redis start fails with `NoClassDefFoundError`. They are bundled unrelocated; if Velocity ever
+  ships them, its copies win (parent first). `shadowJar` fails when the jar has other `io.netty`
+  classes or a class names a relocated Netty. After a Lettuce update, check that it still needs
+  only these modules (`unzip -l` the jar for `io/netty`, start it with Redis enabled).
 - **`META-INF/services` files must be merged** (`DuplicatesStrategy.INCLUDE` for them, relocation
   rewrites their names and contents). With only one jar's copy Flyway finds no database plugin and
   every driver fails at startup. Check with `unzip -p target/<jar> META-INF/services/<name>` after
@@ -85,7 +95,8 @@ bundled library that is not relocated can clash with another plugin's copy.
   offline encryption works on the connection's pipeline. The catalog pins a 4.2 release
   (4.2.17.Final) while Velocity 4.1.2 bundles 4.2.18: NavAuth uses only long-stable Netty API, so
   a patch release apart does not matter. Velocity provides it at runtime; never bundle or relocate
-  it (NavAuth's handler must be Velocity's Netty classes).
+  it (NavAuth's handler must be Velocity's Netty classes). Lettuce pulls Netty in at runtime too;
+  only its DNS resolver ships ([shading](#shading)).
 - `buildSrc` reads the root version catalog (`buildSrc/settings.gradle.kts`) and applies Shadow
   through the library `shadow-gradle-plugin`, which shares `shadow` with the `[plugins]` entry.
   A Shadow update changes the shaded jar: compare its file list and service files with the

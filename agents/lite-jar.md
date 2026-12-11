@@ -101,6 +101,13 @@ plugin) and disconnects at `PostLoginEvent`. If even that registration fails, th
   `ResolvedComponentResultInternal.repositoryName`** (no public API). A Gradle update without it
   fails `relocateLibraries`. A library Gradle took from another repository (even a Maven Central
   proxy) is bundled, never downloaded.
+- **H2's `data.zip`** (its messages) is rewritten by `RelocatedH2DataTransformer` in the full
+  jar only; the runtime relocation writes the zip as H2 ships it. `liteJar` therefore keeps the
+  full jar's copy (about 240 KB), which comes first on the class path. A transformer `ShadingRules`
+  accepts must only write resources, never classes.
+- Netty's DNS resolver (`netty-resolver-dns`, `netty-codec-dns`) is downloaded like any library and
+  stays unrelocated; the rest of Netty is Velocity's
+  ([build-and-release.md](build-and-release.md#shading)).
 - `org.sqlite` stays unrelocated in both flavours (see [build-and-release.md](build-and-release.md#shading));
   its native library is extracted as in the full jar.
 

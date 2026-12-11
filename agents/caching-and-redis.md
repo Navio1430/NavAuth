@@ -97,7 +97,10 @@ tier `SharedProfileTier.NONE`, nothing is published and `coherent` is false.
 `close()` at shutdown, before the database closes. `LettuceRedis` connects on its own daemon thread
 (`NavAuth Redis`) and retries after 2, 4, 8, 16, then every 30 s: one warning, then debug lines.
 NavAuth starts and works while Redis is down. Once connected, Lettuce reconnects by itself
-(`autoReconnect`), rejects commands while disconnected, and has a TCP keepalive.
+(`autoReconnect`), rejects commands while disconnected, and has a TCP keepalive. Lettuce runs on
+Velocity's own Netty; only Netty's DNS resolver ships with NavAuth
+([build-and-release.md](build-and-release.md#shading)), so a Lettuce update that needs another
+Netty module fails only on a real proxy.
 
 **Two connections.** One for commands; one subscribed to `<keyPrefix>invalidate:v1`. `subscribed`
 becomes true on Redis' subscribe confirmation and false when the pub/sub connection drops or the

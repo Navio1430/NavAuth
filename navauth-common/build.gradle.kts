@@ -44,7 +44,8 @@ dependencies {
   // qr code generation
   api(libs.zxing.core)
 
-  // Redis (optional shared cache); its Netty and Reactor are shaded and relocated
+  // Redis (optional shared cache); Reactor is shaded and relocated, Netty is Velocity's (see
+  // navauth-shadow)
   implementation(libs.lettuce.core)
 
   // tests

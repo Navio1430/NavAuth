@@ -18,6 +18,7 @@
 
 package buildsrc.libraries
 
+import buildsrc.RelocatedH2DataTransformer
 import com.github.jengelman.gradle.plugins.shadow.relocation.SimpleRelocator
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import com.github.jengelman.gradle.plugins.shadow.transformers.KotlinModuleMetadataTransformer
@@ -61,6 +62,9 @@ object ShadingRules {
           services = true
         }
         is KotlinModuleMetadataTransformer -> kotlinModules = true
+        // H2's data.zip with relocated entries: the runtime relocation writes the zip as it is,
+        // so liteJar keeps the full jar's copy, which comes first on the class path
+        is RelocatedH2DataTransformer -> {}
         else -> unsupported("transformer ${transformer.javaClass.name}")
       }
     }

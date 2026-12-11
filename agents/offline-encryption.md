@@ -93,7 +93,8 @@ byte must be `0` and `1`. A renamed field, or an encoder that ignores it, makes 
 
 Netty is `compileOnly` and `testImplementation` (`libs.netty.transport`, a 4.2 release like the
 one Velocity bundles, see [build-and-release.md](build-and-release.md)); Velocity provides it at
-runtime and it is never shaded.
+runtime and it is never shaded or relocated. The Redis client runs on the same Netty for that
+reason: a relocation of `io.netty` for it would rename this feature's references too.
 
 ## ViaVersion
 

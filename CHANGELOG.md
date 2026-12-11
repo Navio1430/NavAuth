@@ -109,7 +109,8 @@
   the answer for its name
 + /navauth cache clear [name] forgets cached answers and accounts (on every proxy with Redis), for
   example after editing the database by hand; /navauth cache stats shows the caches and Redis
-+ The Redis client (Lettuce) and its Netty are bundled and relocated like every other library
++ The Redis client (Lettuce) is bundled and relocated like every other library and uses the
+  proxy's own Netty
 ```
 
 **Account check and database rules**
