@@ -21,6 +21,7 @@ Paths are shortened: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/na
 | [migrators.md](migrators.md) | imports from other plugins and database type migration |
 | [api-and-events.md](api-and-events.md) | `navauth-api`, events, the AjQueue integration |
 | [build-and-release.md](build-and-release.md) | Gradle, shading and relocation, the jar, local network, CI, versioning, changelog, releases |
+| [lite-jar.md](lite-jar.md) | the lite jar: `navauth-loader`, runtime library download, verification and relocation, `libraries.json`, the `liteJar` build check |
 | [security.md](security.md) | security invariants, privacy, how security fixes are released and described |
 | [known-issues.md](known-issues.md) | bugs and inconsistencies that exist today (no security weaknesses) |
 | [docs-site.md](docs-site.md) | the VitePress user docs and the generated pages |

@@ -24,6 +24,9 @@ mockk = "1.14.11"
 ajqueue-api = "2.9.1"
 # optional plugin (QR code maps)
 packetevents = "2.14.0"
+# lite jar: relocates the downloaded libraries at runtime. Same ASM as Shadow's relocation (9.10.x),
+# so the runtime relocation reproduces the full jar's classes byte for byte; update with Shadow
+asm = "9.10.1"
 # plugins
 shadow = "9.6.1"
 blossom = "2.2.0"
@@ -67,6 +70,8 @@ kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version.
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 packetevents-velocity = { module = "com.github.retrooper:packetevents-velocity", version.ref = "packetevents" }
 ajqueue-api = { module = "us.ajg0702.queue.api:api", version.ref = "ajqueue-api" }
+asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
+asm-commons = { module = "org.ow2.asm:asm-commons", version.ref = "asm" }
 # buildSrc applies Shadow as a library, so its version is the one of the shadow plugin
 shadow-gradle-plugin = { module = "com.gradleup.shadow:shadow-gradle-plugin", version.ref = "shadow" }
 

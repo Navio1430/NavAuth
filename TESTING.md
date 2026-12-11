@@ -13,6 +13,9 @@ dates, versions or results of a particular playtest (🖐 only says a case is ch
 | Without Docker | the same command: the MySQL, MariaDB and PostgreSQL classes are skipped (`@Testcontainers(disabledWithoutDocker = true)`) | nothing |
 | One class | `./gradlew :navauth-common:test --tests 'integration.auth.LoginScenarioTests'` | |
 | Velocity listeners | `./gradlew :navauth-velocity:test` | nothing |
+| Lite jar loader | `./gradlew :navauth-loader:test` | nothing |
+| Lite jar build check | `./gradlew :navauth-velocity:liteJar` (part of `build`) | nothing |
+| Lite jar libraries on Maven Central | `./gradlew :navauth-velocity:verifyLibraryDownloads` | internet |
 | Whole build, formatting | `./gradlew build`, `./gradlew formatAll` | |
 
 Reports: `navauth-common/build/reports/tests/test/index.html`,
@@ -27,6 +30,8 @@ Reports: `navauth-common/build/reports/tests/test/index.html`,
 | Repositories and schema | `integration/database/*`, one subclass per backend in `RepositoryIntegrationTestBackends.kt` | H2, SQLite in-process; MySQL, MariaDB, PostgreSQL in Docker | SQL and dialect differences, installs and upgrades |
 | Migrators | `integration/migrate/*` | SQLite source → H2 target | imports from other auth plugins |
 | Velocity listeners | `navauth-velocity/src/test/kotlin/unit/**` | JVM only, mocked Velocity API | session ids, fail-closed login and session listeners, listener priorities, commands allowed before login |
+| Lite jar loader | `navauth-loader/src/test/kotlin/**` | JVM only, fake repository, local HTTP server | library verification, downloads, runtime relocation, `libraries.properties`, refused logins when loading fails |
+| Lite jar build check | `liteJar` task | the build | every class a downloaded library provides is byte-identical to the full jar's after runtime relocation; no library adds an entry or service provider the full jar lacks |
 | Velocity runtime | manual, see [below](#velocity-runtime-checks) | real proxy | listeners, kicks, limbo routing, the shaded jar |
 
 **How `LoginScenarioTests` works.** `join(name, client)` performs what the Velocity login listeners
@@ -167,6 +172,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | D24 | A fresh install rolled back to 0.3.0, which creates its session log, then started on 0.4.0 again | starts; version 1; the session log is left alone | ✅ SchemaMigrationTests |
 | D25 | Many players register at the same moment on an empty table (MySQL/MariaDB lock gaps on a DELETE that finds no row) | every registration succeeds, no deadlock | ✅ UserCredentialsRepositoryTests (all five databases); 🖐 300 bots, proxy stress test |
 | D26 | Database settings split from `general.yml` (H2 file with its own name) | `database.yml` opens the same database file; no `default` file is created | ✅ ConfigMigrationTests (H2) |
+| D30 | A database used by the full jar is used by the lite jar, and back | same schema, no migration; every account logs in on either | ✅ the lite jar's classes are the full jar's byte for byte (lite jar build check); 🖐 V29 on H2 and SQLite |
 
 ### C — Configs
 
@@ -191,6 +197,11 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | C17 | Backup name taken by another file | that file stays; the backup is `general.yml.bak-before-v1-2` | ✅ ConfigMigrationTests |
 | C18 | `general.yml` is a symbolic link, a hard link or a mount point (a single-file Docker volume), with a migration pending | startup stops before anything is written; the message says why and points to the manual split; the shared file is unchanged. At the current version such a file starts as usual | ✅ ConfigMigrationTests (symbolic and hard links only where the system allows them; the mount check with its `/proc/self/mountinfo` parsing) |
 | C19 | Config files on disk: POSIX file system with `general.yml` readable by its owner only; a new file that is a hard link; a config file after loading and after `/navauth reload` | new files and the backup get the same permissions; the link is written through, not replaced; the file is not left open (Windows can move and delete it) | ✅ ConfigMigrationTests (POSIX parts skipped on Windows) |
+| C30 | Lite jar, no `libraries.properties` | created with Maven Central and `download=true`; an existing file is read and never rewritten; a missing key keeps its default | ✅ LoaderSettingsTests |
+| C31 | `-Dnavauth.libraries.repositories` / `-Dnavauth.libraries.download` | override the file | ✅ LoaderSettingsTests |
+| C32 | A repository with `http://`, a user name and password, `?` or `#` | refused, NavAuth stays off and refuses logins; the password never appears in the log | ✅ LoaderSettingsTests, LibraryLoaderTests |
+| C33 | `download` not `true`/`false`; no repository left | refused with the key named | ✅ LoaderSettingsTests |
+| C34 | A repository address without a trailing `/` | the library path is resolved below it | ✅ LoaderSettingsTests |
 
 ### A — API and events
 
@@ -234,9 +245,29 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | M20 | Unknown algorithm with a 2FA secret, `LOGIT-SHA-512`, BCrypt without salt, SHA hash that is not hex, empty `premium_uuid`, short secret | each row skipped, the rest imported | ✅ LibreLoginSourceBackendTests |
 | M21 | A migration ends, normally or with an error | the source database's connection pool is closed (no idle connections left, a SQLite source file is released) | ✅ MigrationManagerTests, LibreLoginMigratorTests |
 
+### V — Lite jar: libraries at runtime
+
+| # | Case | Expected | Test |
+| --- | --- | --- | --- |
+| V14 | First start: no library files | downloaded from the first repository, relocated, added in the full jar's class path order | ✅ LibraryLoaderTests |
+| V15 | Restart with matching files | nothing downloaded or relocated | ✅ LibraryLoaderTests |
+| V16 | A library file changed on disk (one byte) or truncated | not used; downloaded again | ✅ LibraryLoaderTests |
+| V17 | A repository serves a file with another SHA-256, a larger or a shorter file | not used, the next repository is asked | ✅ LibraryLoaderTests |
+| V18 | No repository serves a matching file | NavAuth stays off; the error names each repository's answer; nothing is kept, no temp file | ✅ LibraryLoaderTests |
+| V19 | A repository that stops sending, or answers an HTTP error | given up after the read timeout; the status is named | ✅ HttpTransportTests |
+| V20 | `download=false` | missing files fail the start without any request; files already there (also copied by hand) are used | ✅ LibraryLoaderTests |
+| V21 | A relocated copy changed on disk | prepared again from the verified library file, without a download | ✅ LibraryLoaderTests |
+| V22 | The runtime relocation gives another result than the build | NavAuth stays off (pinned digest) | ✅ LibraryLoaderTests |
+| V23 | Relocation tools (ASM) | downloaded and verified only when something must be relocated | ✅ LibraryLoaderTests |
+| V24 | Files of other versions; `*.navauth-tmp` leftovers of an interrupted start | kept and reported with their size; leftovers deleted | ✅ LibraryLoaderTests |
+| V25 | A library path with `..` or an absolute path in the library list; a jar entry leaving its folder | refused | ✅ LoaderSettingsTests, JarRelocatorTests |
+| V26 | Relocation rules as in the full jar's build: class names, string constants, resources, prefix match (`kotlin` covers `kotlinx`), excludes, service files merged, first copy of a name wins, dropped entries, multi-release folders; the same input twice | as Shadow does; the same digest | ✅ JarRelocatorTests; every downloaded class against the full jar: lite jar build check |
+| V27 | The libraries cannot be loaded (any reason above, or a Velocity without the class loader method the loader uses) | the proxy keeps running; every login is refused at PreLogin, Login and PostLogin with one message; if that cannot be registered, the proxy shuts down | ✅ NavAuthLoaderTests |
+
 ### Velocity runtime checks
 
-Manual, with the shaded jar from `./gradlew :navauth-velocity:shadowJar` on the local network in
+Manual, with the shaded jar from `./gradlew :navauth-velocity:shadowJar` (and the lite jar from
+`liteJar` where a check names it) on the local network in
 `navauth-velocity/docker-compose.yaml` (Velocity, Paper, limbo, PostgreSQL). Cracked clients can be
 any offline-mode client; premium checks need real Mojang accounts (L27 needs two).
 
@@ -255,3 +286,5 @@ any offline-mode client; premium checks need real Mojang accounts (L27 needs two
 | V11 | 2FA QR map (PacketEvents on the proxy): appears with the title in survival, creative and spectator on 1.21.x and a pre-1.20.5 client and scans; dropping, swapping, another hotbar slot, an inventory click, a server switch and the end of the setup give the backend's real item back |
 | V12 | A plugin holds sessions through `PreAuthSessionEvent`: register, login and premium sessions held (no prompts, no time limit, `cantUseThisCommandNowError` for `/login`, `/2fa` and `/register`) start after the release; a premium player waits on the limbo unauthenticated and is auto-logged in after it; a deny and the `maxPreAuthHold` timeout kick with their reasons; two holds start after the second release; leaving while held ends the hold |
 | V13 | L43 on a proxy: PlayerA registered and renamed to PlayerB with `/migrateuser`; a new PlayerA gets a fresh UUID, registers and logs in again with it; PlayerB still logs in with PlayerA's offline UUID and old password |
+| V28 | Lite jar: the first start downloads into `plugins/navauth/libraries/`; a restart downloads nothing; a byte changed in a library with `download=false` keeps NavAuth off and kicks every login with the refusal message, with `download=true` the file is downloaded again; a changed relocated copy is prepared again; an unreachable repository with every file present starts, with one file missing refuses logins; restart time compared with the full jar |
+| V29 | Full → lite → full on one H2 and one SQLite database: cracked accounts registered on either flavour log in on the other (a wrong password is refused), a premium account is auto-logged in on both |

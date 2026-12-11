@@ -63,7 +63,7 @@ import pl.spcode.navauth.velocity.module.VelocityServicesModule
 import pl.spcode.navauth.velocity.multification.VelocityViewerProvider
 
 @Plugin(
-  id = "navauth",
+  id = NavAuthVelocity.PLUGIN_ID,
   name = "NavAuth",
   version = BuildParameters.VERSION,
   url = "https://spcode.pl/navauth",
@@ -88,6 +88,14 @@ constructor(
   lateinit var injector: Injector
 
   lateinit var liteCommands: LiteCommands<CommandSource>
+
+  /**
+   * The object Velocity registered as NavAuth's plugin: this class in the full jar, the library
+   * loader that created this class in the lite jar. Known once Velocity has created the plugins.
+   */
+  private val pluginInstance: Any by lazy {
+    proxyServer.pluginManager.getPlugin(PLUGIN_ID).flatMap { it.instance }.orElse(this)
+  }
 
   @Subscribe
   fun onProxyInitializeEvent(event: ProxyInitializeEvent) {
@@ -129,7 +137,7 @@ constructor(
 
       // initialize bstats
       val pluginId = 28777
-      metricsFactory.make(this, pluginId)
+      metricsFactory.make(pluginInstance, pluginId)
 
       registerListeners(injector)
       registerCommands(injector)
@@ -171,7 +179,7 @@ constructor(
 
   fun registerListeners(injector: Injector) {
     val listeners = VelocityListenersRegistry.getWithInjection(injector)
-    listeners.forEach { proxyServer.eventManager.register(this, it) }
+    listeners.forEach { proxyServer.eventManager.register(pluginInstance, it) }
   }
 
   /** The 2FA setup shows its QR code on a map, sent through the optional PacketEvents plugin. */
@@ -211,7 +219,11 @@ constructor(
     logger.info("Goodbye!")
   }
 
-  override fun provideInstance(): NavAuthVelocity {
-    return this
+  override fun provideInstance(): Any {
+    return pluginInstance
+  }
+
+  companion object {
+    const val PLUGIN_ID = "navauth"
   }
 }

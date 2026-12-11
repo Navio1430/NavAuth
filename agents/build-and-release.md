@@ -1,7 +1,7 @@
 # Build and release
 
-One Gradle build (Kotlin DSL, JDK 25 toolchain) produces the shaded plugin jar, the published API
-and the generated docs. Releases go from a version branch through a tag, a draft GitHub release and
+One Gradle build (Kotlin DSL, JDK 25 toolchain) produces the shaded plugin jar in two flavours
+(full and lite), the published API and the generated docs. Releases go from a version branch through a tag, a draft GitHub release and
 Modrinth.
 
 ## Where it lives
@@ -11,6 +11,8 @@ Modrinth.
 | `build.gradle.kts` | `allprojects { version = … }` (the single version), repositories, JDK 25 toolchain, spotless, `formatAll` |
 | `gradle/libs.versions.toml` | every dependency and plugin version, pinned exactly |
 | `buildSrc/src/main/kotlin/navauth-shadow.gradle.kts` | shading convention: relocations, excludes, service-file merging |
+| `buildSrc/src/main/kotlin/navauth-libraries.gradle.kts`, `buildSrc/.../buildsrc/libraries/` | the lite jar: `relocateLibraries`, `liteJar`, `verifyLibraryDownloads` ([lite-jar.md](lite-jar.md)) |
+| `navauth-loader/` | the lite jar's bootstrap (plain Java) |
 | `navauth-velocity/build.gradle.kts` | `shadowJar` → `target/navauth-velocity-<version>.jar`, copy into `navauth-velocity/run/velocity/plugins` when that folder exists; Blossom template `src/main/kotlin-templates/.../BuildParameters.kt.peb` (version); kapt for `velocity-plugin.json` |
 | `navauth-api/build.gradle.kts` | `maven-publish` to GitHub Packages |
 | `navauth-velocity/docker-compose.yaml`, `navauth-velocity/run/` | local test network (Velocity, Paper, limbo, PostgreSQL); `run/` is git-ignored |
@@ -24,7 +26,10 @@ Modrinth.
 | `./gradlew build` | compile and test everything |
 | `./gradlew formatAll` | spotless: ktfmt (Google style) and google-java-format; run before every commit |
 | `./gradlew :navauth-common:test`, `:navauth-velocity:test` | tests (see [../TESTING.md](../TESTING.md)) |
-| `./gradlew :navauth-velocity:shadowJar` | the plugin jar in `target/` |
+| `./gradlew :navauth-velocity:shadowJar` | the full plugin jar in `target/` |
+| `./gradlew :navauth-velocity:liteJar` | also the lite jar in `target/` (part of `assemble` and `build`); fails when the two flavours would differ |
+| `./gradlew :navauth-velocity:verifyLibraryDownloads` | downloads the lite jar's pinned libraries from Maven Central and compares their SHA-256 (needs internet) |
+| `./gradlew :navauth-loader:test` | the lite jar's loader |
 | `./gradlew :navauth-docs-gen:generate` | regenerate `docs/docs/generated/` |
 
 ## Shading
@@ -49,10 +54,12 @@ bundled library that is not relocated can clash with another plugin's copy.
   rewrites their names and contents). With only one jar's copy Flyway finds no database plugin and
   every driver fails at startup. Check with `unzip -p target/<jar> META-INF/services/<name>` after
   changing dependencies.
-- Nothing is downloaded at runtime; everything ships in the jar.
+- The full jar downloads nothing at runtime; everything ships in it. The lite jar downloads the
+  libraries Maven Central serves and relocates them at runtime with the same rules
+  ([lite-jar.md](lite-jar.md)); a shading change that its relocator cannot repeat fails the build.
 - Unit tests run on unshaded classes. After any change to dependencies, shading or startup order,
   start the shaded jar on a real Velocity with every driver (fresh, shared schema, upgrade from the
-  previous release).
+  previous release), and the lite jar at least on H2 (first start with downloads, restart).
 
 ## Dependencies
 
@@ -62,7 +69,10 @@ bundled library that is not relocated can clash with another plugin's copy.
 - `buildSrc` reads the root version catalog (`buildSrc/settings.gradle.kts`) and applies Shadow
   through the library `shadow-gradle-plugin`, which shares `shadow` with the `[plugins]` entry.
   A Shadow update changes the shaded jar: compare its file list and service files with the
-  previous jar and start it on a real Velocity.
+  previous jar and start it on a real Velocity. Shadow and the `asm` version move together
+  ([lite-jar.md](lite-jar.md#traps)).
+- Gradle dependency verification (`verification-metadata.xml`) is not enabled; the lite jar pins
+  the SHA-256 of the files Gradle resolved.
 
 ## Versioning and changelog
 
@@ -89,7 +99,7 @@ bundled library that is not relocated can clash with another plugin's copy.
   the owner. Agents never commit to `main`, never merge, never force-push, never push without being
   asked, and commit only when asked.
 - Release: push tag `v<version>` → `release.yml` builds the jars into the one **draft** release
-  of the tag → the owner publishes it → `modrinth.yml` uploads the `navauth-velocity` jar with the version's
+  of the tag → the owner publishes it → `modrinth.yml` uploads the full jar (primary file) and the lite jar with the version's
   `CHANGELOG.md` section (game versions 1.13.1 and newer, a pre-release becomes a Modrinth beta;
   needs the `MODRINTH_PROJECT_ID` variable and the `MODRINTH_TOKEN` secret; a version Modrinth
   already has is skipped).
@@ -114,11 +124,14 @@ needs accepting Gradle's terms of use (owner's decision).
 `release.yml`, for a tag `v<version>` (push, or started by hand with the tag):
 
 1. Refuses a tag whose release is already **published** (a published release is never changed).
-2. Checks out the tag and runs `./gradlew shadowJar`: the jars carry the version of the build,
-   `-SNAPSHOT` included; the tag is not compared with it. **No tests:** `build.yml` tests every
-   push and pull request (owner's decision).
-3. Requires exactly one `navauth-velocity-*.jar` and one `navauth-ajqueue-integration-*.jar` (`modrinth.yml` downloads `navauth-velocity-*.jar` and
-   needs exactly one), writes `SHA256SUMS.txt`.
+2. Checks out the tag and runs `./gradlew shadowJar liteJar`: the jars carry the version of the
+   build, `-SNAPSHOT` included; the tag is not compared with it. **No tests:** `build.yml` tests
+   every push and pull request (owner's decision). Then `verifyLibraryDownloads`: a lite jar whose
+   pinned libraries Maven Central does not serve byte for byte never reaches a release.
+3. Requires exactly one full `navauth-velocity-*.jar` (any name but `*-lite.jar`), one
+   `navauth-velocity-*-lite.jar` and one `navauth-ajqueue-integration-*.jar`, nothing else
+   (`modrinth.yml` downloads `navauth-velocity-*.jar` and needs exactly one of each flavour),
+   writes `SHA256SUMS.txt`.
 4. Notes: the `## <version>` section of `CHANGELOG.md` (CRLF stripped, same `awk` as
    `modrinth.yml`); a missing section gives an empty text and a warning, not a failure.
 5. Looks the tag up among **all** releases, drafts included (`gh api …/releases --paginate`:

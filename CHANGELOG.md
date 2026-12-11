@@ -21,6 +21,19 @@
 + Every GitHub release has SHA256SUMS.txt to check the downloaded jars
 ```
 
+**Lite jar**
+```diff
++ Every release (GitHub and Modrinth) also has navauth-velocity-X.Y.Z-lite.jar, about 2 MB instead
+  of about 50 MB. It downloads its libraries once from Maven Central (or the mirrors in the new
+  plugins/navauth/libraries.properties) into plugins/navauth/libraries/ and uses only files whose
+  SHA-256 matches the one built into the jar, checked on every start; a restart downloads nothing
++ When the lite jar cannot load its libraries, NavAuth stays off, the proxy keeps running and every
+  login is refused with a message pointing to the proxy log
++ Files of older versions in plugins/navauth/libraries/ are kept and their size is logged
++ The full jar is unchanged and stays the recommended download. Both jars contain the same NavAuth;
+  switching between them keeps every account and setting
+```
+
 **API docs**
 ```diff
 + The dependency examples show the current NavAuth version instead of an old one
@@ -119,6 +132,12 @@
 + failureCooldown
 ```
 
+**Libraries** config (`libraries.properties`, new file, lite jar only):
+```diff
++ repositories
++ download
+```
+
 **Messages** config:
 ```diff
 + preAuthHoldTimeoutError
@@ -157,6 +176,9 @@
   starts with its default text.
 - `apiOrder` (now in `premium-lookups.yml`) of an existing install stays as it is. Add `- PLAYERDB`
   to the list (first, to ask it first) to use PlayerDB.
+- The full jar keeps its name and needs nothing. To use the lite jar instead, replace the jar; the
+  proxy needs HTTPS access to Maven Central (or a mirror) on its first start. Plugins that use the
+  NavAuth plugin instance instead of the API get the library loader in the lite jar.
 
 
 ## 0.4.0
