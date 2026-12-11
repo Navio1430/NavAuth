@@ -112,10 +112,13 @@
   corrected. No account is deleted; every change is logged without password hashes or 2FA secrets
 + On start NavAuth warns when the database has such rows (for example written by another tool);
   /navauth db check lists them, /navauth db fix --dry-run lists every change, /navauth db fix makes
-  them. Both also list cracked accounts nobody can log in to (no usable password or 2FA)
+  them. Both also list cracked accounts nobody can log in to (no usable password or 2FA) and
+  cracked accounts a 2FA code alone logs in to (2FA but no usable password); the start warns about
+  both
 + /migration start with NAVAUTH copies only into an empty database (before: a second run copied the
   old accounts over the new ones), in one transaction (a failed copy leaves the new database
-  empty), and resolves such rows of the old database on the way
+  empty), resolves such rows of the old database on the way and also copies the backup table
+  navauth_credentials_orphans
 + /premium and /forcepremium answer mojangAccountAlreadyLinkedError also when another account took
   the Mojang account at the same moment
 + PostgreSQL errors in the log no longer include the values of the refused row
@@ -220,10 +223,12 @@
 - Version 4 (all five databases): first resolves the rows that break the new rules (see *Changes*),
   then adds `UNIQUE` on `navauth_users.username_lowercase` and `navauth_users.mojang_uuid`
   (replacing their plain indexes), a foreign key from `navauth_credentials.uuid` to
-  `navauth_users.uuid` (`ON DELETE CASCADE`) and two `CHECK` constraints on `navauth_credentials`.
-  SQLite rebuilds `navauth_credentials` and turns foreign keys on for NavAuth's connections. MySQL
-  before 8.0.16 and MariaDB before 10.2.1 ignore `CHECK`: there only the other rules are added, with
-  a warning. If a start stops in the middle of version 3 or 4, the next start runs it again.
+  `navauth_users.uuid` (`ON DELETE NO ACTION`: an account with credentials cannot be deleted) and
+  two `CHECK` constraints on `navauth_credentials`. SQLite rebuilds `navauth_credentials` (its
+  indexes, triggers and the views that read it are kept) and turns foreign keys on for NavAuth's
+  connections. MySQL before 8.0.16 and MariaDB before 10.2.1 ignore `CHECK`: there only the other
+  rules are added, with a warning. If a start stops in the middle of version 3 or 4, the next start
+  runs it again.
 - Rollback: possible. 0.4.0 and 0.3.0 start on the upgraded database (0.4.0 logs that the schema is
   newer than it knows) and use it as before, but the database now refuses what they would write
   wrong: an older NavAuth that tries to store a second account for a name or a Mojang UUID gets a
@@ -237,11 +242,19 @@
 - **Back up the database before upgrading.** The upgrade may rename accounts and move credentials
   rows (see *Database*); the log lists every change, `/navauth db check` shows the result.
   Accounts on a placeholder name (`~...`) are listed there; rename cracked ones with `/migrateuser`
-  or set a password with `/forcesetpassword`.
+  or set a password with `/forcesetpassword`, naming the account by its uuid (a placeholder is not
+  a valid player name). Cracked accounts listed without a password (also those with only 2FA, which
+  a code alone logs in to) need one from `/forcesetpassword`.
 - MySQL and MariaDB copy `navauth_users` and `navauth_credentials` once while adding the rules,
   blocking writes to them meanwhile: a few seconds per hundred thousand accounts. Large networks
-  should upgrade at a quiet time. The database user needs the `ALTER`, `INDEX` and `REFERENCES`
-  privileges (as it needed `CREATE` for the first start).
+  should upgrade at a quiet time. The database user needs the `ALTER`, `CREATE`, `INSERT` and
+  `REFERENCES` privileges on NavAuth's tables (a user with all privileges on the database has
+  them). On PostgreSQL the database user must own NavAuth's tables (the user that created them
+  does); otherwise the upgrade fails, is rolled back and the proxy stops.
+- MySQL 5.6, MariaDB 10.1 and older, or a `navauth_users` table converted to the `COMPACT` or
+  `REDUNDANT` row format, cannot index a whole name: the upgrade stops before changing anything and
+  the log says how to convert the table (`ROW_FORMAT=DYNAMIC`). On SQLite it stops the same way when
+  another table has a foreign key to `navauth_credentials`.
 - Several proxies on one database: update all of them together. A proxy still on 0.4.0 keeps
   working, but its writes that break the rules now fail.
 - `/migration start` with `NAVAUTH` stops with an error when `database.yml` points at a database
@@ -249,6 +262,9 @@
   new database.
 - Scripts and web panels that write `navauth_users` or `navauth_credentials` must respect the new
   rules (create the account before its credentials, no second account for a name or Mojang UUID).
+  Never use `REPLACE INTO` (MySQL, MariaDB) or `INSERT OR REPLACE` (SQLite) on `navauth_users`:
+  they delete every row with the same uuid, name or Mojang UUID first, which may be another
+  account. It fails while that account has credentials; use `UPDATE`.
 - On SQLite, tools other than NavAuth do not check the account rule of `navauth_credentials` unless
   they turn foreign keys on; NavAuth warns about such rows on its next start.
 - On the first start, `general.yml` is split: `databaseConfig` moves to `database.yml`,

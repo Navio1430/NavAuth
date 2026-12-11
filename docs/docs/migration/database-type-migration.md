@@ -21,14 +21,20 @@ has the new one.
    console and wait for `Migrated successfully!`. The log shows how many accounts were copied.
 
 Every account is copied with its password, 2FA secret and premium status, so players log in as
-before. The old player session log (`navauth_users_sessions`) is not copied. The old database is
-not changed: keep it as a backup.
+before. The backup copies in `navauth_credentials_orphans` are copied too. The old player session
+log (`navauth_users_sessions`) is not copied. The old database is not changed: keep it as a backup.
 
 The new database refuses two accounts with one name or one Mojang UUID, and broken credentials
 rows ([Rules the database enforces](/general/database#rules-the-database-enforces)). If the old
 database has such rows, the copy resolves them on the way exactly as the
 [account check](/general/database#account-check) does and logs each change; the old database keeps
 them as they are.
+
+MySQL and MariaDB usually compare names without accents (`é` equals `e`). If your
+`usernamePattern` lets in names that differ only that way, a copy into MySQL or MariaDB can fail
+on two such accounts even though the old database holds them apart, and nothing is written. Rename
+one of them with [/migrateuser](/general/commands.html#migrateuser) while the proxy still uses the
+old database, then run the copy again. With the default pattern this cannot happen.
 
 > [!WARNING]
 > The migration copies only into an empty database. If the new database already has NavAuth

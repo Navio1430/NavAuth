@@ -30,7 +30,7 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 | Table | Columns |
 | --- | --- |
 | `navauth_users` | `uuid` PK, `mojang_uuid` (null = cracked; `UNIQUE`), `username`, `username_lowercase` (`UNIQUE`), `credentials_required` |
-| `navauth_credentials` | `uuid` PK (the user's; foreign key to `navauth_users.uuid`, `ON DELETE CASCADE`), `passwordHash`, `algo` (`HashingAlgorithm` name), `twoFactorSecret` |
+| `navauth_credentials` | `uuid` PK (the user's; foreign key to `navauth_users.uuid`, `ON DELETE NO ACTION`), `passwordHash`, `algo` (`HashingAlgorithm` name), `twoFactorSecret` |
 | `navauth_credentials_orphans` | credentials rows the account cleanup took out (V003): `id`, `uuid`, `passwordHash`, `algo`, `twoFactorSecret` (as they were), `reason`, `moved_at` (epoch ms); NavAuth never reads it |
 | `navauth_users_sessions` | only on installs from 0.3.0 or older: the player session log (`uuid`, `joined_at`, `left_at`, `ip`; no PK); unused |
 | `navauth_flyway_schema_history` | Flyway's history |
@@ -44,7 +44,7 @@ adds the rules the code relies on:
 | --- | --- |
 | unique `username_lowercase` (replaces the plain index) | `navauth_users_username_lowercase_idx` |
 | unique `mojang_uuid`, several NULLs allowed on all five databases (replaces the plain index) | `navauth_users_mojang_uuid_idx` |
-| foreign key credentials → account, `ON DELETE CASCADE` | `navauth_credentials_user_fk` |
+| foreign key credentials → account, `ON DELETE NO ACTION` (an account with credentials cannot be deleted) | `navauth_credentials_user_fk` |
 | `CHECK`: a password has its algorithm and the reverse | `navauth_credentials_password_algo_chk` |
 | `CHECK`: a row holds a password or a 2FA secret | `navauth_credentials_not_empty_chk` |
 
@@ -94,16 +94,27 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
   (it then refuses to start). `SchemaMigrations.resumeFailedMigrations` deletes the failed history
   rows of these versions (`RESUMABLE_VERSIONS`) before migrating, with a warning; every step of
   both checks what exists first. PostgreSQL and SQLite roll the whole migration back instead.
-- **Version 4 (`SchemaConstraints.apply`):** the account cleanup below, then the unique indexes
-  (MySQL/MariaDB: one `ALTER TABLE` drops and adds both, one table copy), then the foreign key and
-  the `CHECK`s (MySQL/MariaDB: one `ALTER TABLE`; H2 and PostgreSQL: one per constraint; SQLite:
-  `navauth_credentials` is created again with them, filled with `INSERT ... SELECT`, the old table
-  dropped and the new one renamed). MySQL before 8.0.16 and MariaDB before 10.2.1 accept `CHECK`
-  and ignore it: there only the foreign key is added, with a warning.
+- **Version 4 (`SchemaConstraints.apply`):** first `checkPossible` stops with a message naming the
+  fix, before anything is changed, where a later step would fail on every start (MySQL/MariaDB
+  commit the cleanup at the first `ALTER TABLE`): a MySQL/MariaDB `navauth_users` that cannot index
+  a whole `username_lowercase` (`VARCHAR(255)`, 1020 bytes in `utf8mb4`; InnoDB `COMPACT` or
+  `REDUNDANT` row format or `innodb_large_prefix` off: 767 bytes, the defaults of MySQL 5.6 and
+  MariaDB 10.1; MyISAM: 1000), and on SQLite another table with a foreign key to
+  `navauth_credentials` (dropping it would delete or refuse that table's rows). Then the account
+  cleanup below, then the unique indexes (MySQL/MariaDB: one `ALTER TABLE` drops and adds both, one
+  table copy), then the foreign key and the `CHECK`s (MySQL/MariaDB: one `ALTER TABLE`; H2 and
+  PostgreSQL: one per constraint; SQLite: `navauth_credentials` is created again with them, filled
+  with `INSERT ... SELECT`, the old table dropped and the new one renamed, SQLite's documented way;
+  the table's own indexes and triggers are created again from their SQL in `sqlite_master`, and the
+  rename runs with `legacy_alter_table` on, so views and other tables' triggers that name the table
+  are not checked against the dropped one and find the new one by name). MySQL before 8.0.16 and
+  MariaDB before 10.2.1 accept `CHECK` and ignore it: there only the foreign key is added, with a
+  warning.
 - **Startup check:** after the migrations, `DatabaseIntegrityService.warnOnStartup` counts the four
   problems of the account cleanup and logs one warning when any is non-zero (after version 4 only
-  rows written past the constraints: SQLite without `foreign_keys`, MySQL without `CHECK`). It never
-  stops the startup.
+  rows written past the constraints: SQLite without `foreign_keys`, MySQL without `CHECK`), and one
+  when cracked accounts have no password NavAuth can verify (`crackedWithoutPassword`: a 2FA code
+  alone logs in, or nobody can). It never stops the startup.
 - **Flyway class loader:** `Flyway.configure(SchemaMigrations::class.java.classLoader)`. Velocity's
   context class loader cannot see the plugin jar; with it Flyway finds no scripts.
 - **Transactions:** repositories open `transaction(database)` themselves; work spanning
@@ -129,12 +140,20 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
     On MySQL/MariaDB it reads first (a plain `SELECT`): an `UPDATE` that finds nothing takes a gap
     lock (see Traps). Elsewhere it updates first: on SQLite a read before a write in a transaction
     fails at once with `SQLITE_BUSY` when another connection holds a read.
-  - Both user writes turn a violated unique key into the error of the check before the write:
-    `UsernameAlreadyTakenException` (name in any letter case) or
-    `MojangAccountAlreadyLinkedException` (`mapAccountKeyViolations`, by constraint name in the
-    driver's message, by column on SQLite). `/premium` and `/forcepremium` answer the latter with
-    their "already linked" message. Credentials violations (no account, `CHECK`) stay database
-    errors: the domain model cannot build such a row.
+  - Both user writes turn a violated key into the error of the check before the write:
+    `UsernameAlreadyTakenException` (name in any letter case; on insert also the uuid) or
+    `MojangAccountAlreadyLinkedException` (`mapAccountKeyViolations`). The violation is recognised
+    by code, never by message (`isDuplicateKey`: SQLState `23505` on H2 and PostgreSQL, vendor code
+    1062/1586 with SQLState `23xxx` on MySQL/MariaDB, extended result code
+    `SQLITE_CONSTRAINT_UNIQUE`/`_PRIMARYKEY` on SQLite); which key collided is then looked up
+    (another account with the name, the uuid on insert, the Mojang UUID). Exposed has rolled the
+    failed transaction back by then, an enclosing one too (it shares the connection), so the lookup
+    sees committed rows on every database (PostgreSQL aborts a transaction on an error, MySQL reads
+    a snapshot under REPEATABLE READ); the databases wait for a concurrent writer of the same key
+    before reporting the violation, so its row is committed. No holder found: the error passes
+    unchanged. `/premium` and `/forcepremium` answer the Mojang error with their "already linked"
+    message. Credentials violations (no account, `CHECK`) stay database errors: the domain model
+    cannot build such a row.
 
 ## Account cleanup (`AccountIntegrity`)
 
@@ -144,6 +163,10 @@ rows in the caller's transaction.
 
 - **Mojang UUID on several accounts** (resolved first): the lowest `uuid` keeps it; the others become
   cracked accounts (`mojang_uuid` NULL, `credentials_required` true) on a placeholder name.
+- **Account rows without a `uuid`** (SQLite only: its text primary key is nullable) are told apart
+  by `rowid`, sort after every account with a uuid and so never keep a name or Mojang UUID one of
+  those shares; rows that all lack a uuid keep the lowest `rowid`. Their placeholder is
+  `~rowid<n>`; `PlannedRename.uuid` is null and `rowId` set. Nobody can log in to such a row.
 - **Name on several accounts** (`username_lowercase`, among the rows left): the lowest `uuid` keeps
   it; the others move to a placeholder name and keep their Mojang UUID.
 - **Placeholder names:** `~` + the first 15 hex digits of the account uuid (16 characters, a valid
@@ -157,13 +180,19 @@ rows in the caller's transaction.
 - **Premium accounts left without credentials** that still require them log in automatically again
   (`credentials_required` false), as `/premium` leaves them.
 - **Accounts nobody can log in to** (cracked, no usable password or 2FA, also those the cleanup made
-  cracked) are listed for the admin (`/forcesetpassword`), never changed.
+  cracked: `withoutLogin`) and **cracked accounts with 2FA but no usable password** (a premium
+  account with 2FA made cracked, a password cleared for lack of its algorithm, or such a row as it
+  was: `twoFactorOnly`; a 2FA code alone logs in to them) are listed for the admin
+  (`/forcesetpassword`), never changed. A premium account with 2FA alone is normal: Mojang verifies
+  the player first.
 - `apply` guards every statement with the values the plan saw (`WHERE uuid = ? AND username = ?`,
   the credentials conditions again), so a row that changed in between is skipped with a warning
   instead of being overwritten. Each change is logged (`Account fix: ...`) with uuids and names,
   never hashes or secrets; the SQL never reads them either (only `IS NULL` flags).
 - The fix runs in one transaction and then calls `DatabaseReadCache.changedAll()`; version 4 runs
-  before the cache exists.
+  before the cache exists. On SQLite the fix first runs an `UPDATE` that matches no row: it takes
+  the write lock before the plan reads, so the fix waits for another connection's write instead of
+  failing with `SQLITE_BUSY` (a transaction that read first cannot wait for the lock).
 
 ## Rules
 
@@ -232,9 +261,16 @@ rows in the caller's transaction.
 - **SQLite foreign keys** are enforced only on connections with `foreign_keys` on. NavAuth's pool
   turns it on; another tool (an SQLite browser, a web panel) can still write credentials without an
   account. The startup check and `/navauth db check` find them. `CHECK`s are always enforced.
-- **SQLite account rows with a NULL `uuid`** (possible: the text primary key is nullable) are not
-  resolved by the cleanup; the foreign key ignores NULL child keys and `navauth_credentials.uuid`
-  is `NOT NULL` since version 4.
+- **SQLite account rows with a NULL `uuid`** (possible: the text primary key is nullable): `uuid <>`
+  comparisons are NULL for them, so the cleanup compares `rowid` on SQLite. The foreign key ignores
+  NULL child keys and `navauth_credentials.uuid` is `NOT NULL` since version 4.
+- **`REPLACE INTO` (MySQL/MariaDB) and `INSERT OR REPLACE` (SQLite)** delete every row that holds
+  the same primary key or unique key, then insert. With the unique name and Mojang UUID keys such a
+  statement written by an admin or a panel would delete *another* account; the foreign key is
+  `NO ACTION` so it fails instead when that account has credentials (a cascade would have deleted
+  them without a copy). SQLite checks `NO ACTION` at the end of the statement, so an
+  `INSERT OR REPLACE` of the same uuid succeeds and keeps the credentials; MySQL/MariaDB refuse it.
+  PostgreSQL and H2 have no such statement (`ON CONFLICT`/`MERGE` update in place).
 - **MySQL/MariaDB `ALTER TABLE`** copies the table and blocks writes to it while it runs (the unique
   indexes on `navauth_users`, the foreign key and `CHECK`s on `navauth_credentials`): seconds per
   hundred thousand rows. The foreign key also needs the `REFERENCES` privilege and identical column
@@ -247,7 +283,9 @@ rows in the caller's transaction.
   with relocated entries (`buildSrc/.../RelocatedH2DataTransformer`), without it every message is
   `(Message 23505 not found) [23505-240]`. **Never decide anything by a driver's message text**:
   it differs by database, version and server language. Use SQLState and vendor codes.
-- **MySQL/MariaDB collation** is case-insensitive: `username = ?` also matches other letter cases.
+- **MySQL/MariaDB collation** is case-insensitive (usually accent-insensitive too): `username = ?`
+  also matches other letter cases, and the unique index on `username_lowercase` refuses names that
+  differ only in accents (possible only with a non-default `usernamePattern`).
 - **MySQL/MariaDB DDL auto-commits** (H2 too): a failed script leaves half its changes; keep each
   statement safe to re-run or one change per script, and add the version to `RESUMABLE_VERSIONS`
   only when every step checks what exists first. **SQLite** has limited `ALTER TABLE`:

@@ -165,9 +165,8 @@ abstract class SchemaConstraintsTests {
   }
 
   @Test
-  fun `credentials without an account are refused and leave with their account`() {
+  fun `credentials without an account are refused`() {
     migrate()
-    val users = UserRepositoryImpl(database())
     val credentials = UserCredentialsRepositoryImpl(database())
     val nobody = User.nonPremium(randomUuid(), Username("Nobody"))
 
@@ -175,12 +174,50 @@ abstract class SchemaConstraintsTests {
     assertFails { credentials.save(UserCredentials.create(nobody, password(), null)) }
     assertFails { fixtures.insertCredentials(nobody.uuid.value, null, null, "JBSWY3DPEHPK3PXP") }
     assertNull(credentials.findByUser(nobody))
+  }
 
-    val user = User.nonPremium(randomUuid(), Username("Leaving")).also { users.insert(it) }
+  @Test
+  fun `an account with credentials is never deleted, not even by a REPLACE`() {
+    migrate()
+    val users = UserRepositoryImpl(database())
+    val credentials = UserCredentialsRepositoryImpl(database())
+    val user = User.nonPremium(randomUuid(), Username("Staying")).also { users.insert(it) }
     credentials.insert(UserCredentials.create(user, password(), null))
-    fixtures.execute("DELETE FROM \"navauth_users\" WHERE \"uuid\" = ?", user.uuid.value)
 
-    assertEquals(0, fixtures.countRows("navauth_credentials"))
+    assertFails {
+      fixtures.execute("DELETE FROM \"navauth_users\" WHERE \"uuid\" = ?", user.uuid.value)
+    }
+    val replace =
+      when (backend.driverType) {
+        DatabaseDriverType.MYSQL,
+        DatabaseDriverType.MARIADB -> "REPLACE INTO"
+        DatabaseDriverType.SQLITE -> "INSERT OR REPLACE INTO"
+        else -> null
+      }
+    if (replace != null) {
+      fun replaceRow(uuid: UUID, username: String) =
+        fixtures.execute(
+          "$replace \"navauth_users\" (\"uuid\", \"mojang_uuid\", \"username\", " +
+            "\"username_lowercase\", \"credentials_required\") VALUES (?, NULL, ?, ?, ?)",
+          uuid,
+          username,
+          username.lowercase(),
+          true,
+        )
+      // another account under the same name: the REPLACE would delete Staying's row
+      assertFails { replaceRow(UUID.randomUUID(), "STAYING") }
+      // the same uuid: SQLite checks the key at the end of the statement, when the row is back;
+      // MySQL and MariaDB refuse at once
+      if (mysqlFamily) {
+        assertFails { replaceRow(user.uuid.value, "Staying") }
+      } else {
+        replaceRow(user.uuid.value, "Staying")
+      }
+    }
+
+    assertEquals(user, users.findByUserUuid(user.uuid))
+    assertEquals(1, fixtures.countRows("navauth_users"))
+    assertNotNull(credentials.findByUser(user))
   }
 
   @Test
@@ -384,6 +421,117 @@ abstract class SchemaConstraintsTests {
     assertEquals(SchemaFixtures.LATEST_VERSION, schemaVersion())
     assertEquals(emptyList(), missingConstraints())
     // the second run found nothing left to resolve: every backup row exists once
+    ProblemRows.assertResolved(fixtures, usersBefore, credentialsBefore)
+  }
+
+  private fun messages(e: Throwable): String =
+    generateSequence(e) { it.cause }.take(10).mapNotNull { it.message }.joinToString("\n")
+
+  @Test
+  fun `the SQLite rebuild keeps the views, triggers and indexes that name the credentials table`() {
+    assumeTrue(backend.driverType == DatabaseDriverType.SQLITE, "only SQLite rebuilds the table")
+    migrate("3")
+    fixtures.insertUser(uuid(9, 1), null, "Viewed", true)
+    fixtures.insertCredentials(uuid(9, 1), ProblemRows.hash(91), "BCRYPT", null)
+    fixtures.executeAll(
+      listOf(
+        "CREATE VIEW credentials_view AS SELECT uuid, algo FROM navauth_credentials",
+        "CREATE VIEW credentials_count AS SELECT COUNT(*) AS n FROM credentials_view",
+        "CREATE TABLE credentials_log (uuid VARCHAR, source VARCHAR)",
+        "CREATE TRIGGER credentials_logged AFTER INSERT ON navauth_credentials " +
+          "BEGIN INSERT INTO credentials_log VALUES (NEW.uuid, 'credentials'); END",
+        "CREATE TRIGGER users_logged AFTER UPDATE ON navauth_users BEGIN INSERT INTO " +
+          "credentials_log SELECT uuid, 'users' FROM navauth_credentials WHERE uuid = NEW.uuid; END",
+        "CREATE INDEX credentials_by_algo ON navauth_credentials (algo)",
+      )
+    )
+    val credentialsBefore = fixtures.credentials()
+
+    migrate()
+
+    assertEquals(SchemaFixtures.LATEST_VERSION, schemaVersion())
+    assertEquals(emptyList(), missingConstraints())
+    assertEquals(credentialsBefore, fixtures.credentials())
+    fun count(sql: String) = fixtures.connection { conn ->
+      conn.createStatement().use {
+        it.executeQuery(sql).use { rs ->
+          rs.next()
+          rs.getLong(1)
+        }
+      }
+    }
+    assertEquals(
+      3,
+      count(
+        "SELECT COUNT(*) FROM sqlite_master WHERE name IN " +
+          "('credentials_logged', 'users_logged', 'credentials_by_algo')"
+      ),
+    )
+    assertEquals(1, count("SELECT n FROM credentials_count"))
+    assertEquals(0, count("SELECT COUNT(*) FROM credentials_log"))
+    // both triggers still fire, on the new table
+    fixtures.insertUser(uuid(9, 2), null, "Logged", true)
+    fixtures.insertCredentials(uuid(9, 2), ProblemRows.hash(92), "BCRYPT", null)
+    fixtures.execute("UPDATE navauth_users SET credentials_required = 1 WHERE uuid = ?", uuid(9, 1))
+    assertEquals(2, count("SELECT COUNT(*) FROM credentials_log"))
+  }
+
+  @Test
+  fun `on SQLite a foreign key of another table to the credentials table stops before any change`() {
+    assumeTrue(backend.driverType == DatabaseDriverType.SQLITE, "only SQLite rebuilds the table")
+    migrate("3")
+    ProblemRows.seed(fixtures)
+    fixtures.executeAll(
+      listOf(
+        "CREATE TABLE credentials_notes (uuid VARCHAR REFERENCES navauth_credentials (uuid) " +
+          "ON DELETE CASCADE, note VARCHAR)",
+        "INSERT INTO credentials_notes VALUES ('${uuid(1, 1)}', 'kept')",
+      )
+    )
+    val usersBefore = fixtures.users()
+    val credentialsBefore = fixtures.credentials()
+
+    val error = assertFails { migrate() }
+
+    assertTrue("credentials_notes" in messages(error), messages(error))
+    assertEquals(3, schemaVersion())
+    assertEquals(usersBefore, fixtures.users())
+    assertEquals(credentialsBefore, fixtures.credentials())
+    assertEquals(1, fixtures.countRows("credentials_notes"))
+    // the admin removes the foreign key: the next start upgrades
+    fixtures.executeAll(listOf("DROP TABLE credentials_notes"))
+    migrate()
+    assertEquals(SchemaFixtures.LATEST_VERSION, schemaVersion())
+    ProblemRows.assertResolved(fixtures, usersBefore, credentialsBefore)
+  }
+
+  @Test
+  fun `a MySQL table that cannot index a whole name stops the upgrade before any change`() {
+    assumeTrue(mysqlFamily, "the 767-byte key limit of InnoDB's COMPACT row format")
+    migrate("3")
+    // what MySQL 5.6 and MariaDB 10.1 created by default; their prefix index on the name is gone
+    fixtures.executeAll(
+      listOf(
+        "DROP INDEX `navauth_users_username_lowercase_idx` ON `navauth_users`",
+        "DROP INDEX `navauth_users_username_idx` ON `navauth_users`",
+        "ALTER TABLE `navauth_users` CONVERT TO CHARACTER SET utf8mb4, ROW_FORMAT=COMPACT",
+      )
+    )
+    ProblemRows.seed(fixtures)
+    val usersBefore = fixtures.users()
+    val credentialsBefore = fixtures.credentials()
+
+    val error = assertFails { migrate() }
+
+    assertTrue("ROW_FORMAT=DYNAMIC" in messages(error), messages(error))
+    assertEquals(usersBefore, fixtures.users())
+    assertEquals(credentialsBefore, fixtures.credentials())
+    assertEquals(0, fixtures.countRows("navauth_credentials_orphans"))
+    // the admin converts the table: the next start upgrades
+    fixtures.executeAll(listOf("ALTER TABLE `navauth_users` ROW_FORMAT=DYNAMIC"))
+    migrate()
+    assertEquals(SchemaFixtures.LATEST_VERSION, schemaVersion())
+    assertEquals(emptyList(), missingConstraints())
     ProblemRows.assertResolved(fixtures, usersBefore, credentialsBefore)
   }
 

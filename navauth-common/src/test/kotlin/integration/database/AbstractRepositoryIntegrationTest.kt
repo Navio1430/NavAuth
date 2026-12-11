@@ -53,6 +53,10 @@ abstract class AbstractRepositoryIntegrationTest {
   private lateinit var testDatabase: TestDatabase
   protected lateinit var database: Database
 
+  /** Writes past the repositories, on another connection of the pool (autocommit). */
+  protected val fixtures: SchemaFixtures
+    get() = SchemaFixtures(testDatabase.dataSource, backend.driverType)
+
   protected lateinit var users: UserRepository
   protected lateinit var credentials: UserCredentialsRepository
 

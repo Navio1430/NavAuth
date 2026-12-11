@@ -53,20 +53,26 @@ class SchemaFixtures(val dataSource: DataSource, val driverType: DatabaseDriverT
 
   fun <T> connection(block: (Connection) -> T): T = dataSource.connection.use(block)
 
-  /** Drops every table of the schema (children first: a later pass drops what an FK held). */
+  /**
+   * Drops every view and table of the schema (children first: a later pass drops what an FK held).
+   */
   fun emptySchema() {
     repeat(3) {
       connection { conn ->
         val q = conn.metaData.identifierQuoteString.trim()
         val schema = runCatching { conn.schema }.getOrNull()
-        val tables =
-          conn.metaData.getTables(conn.catalog, schema, "%", arrayOf("TABLE")).use { rs ->
-            buildList { while (rs.next()) add(rs.getString("TABLE_NAME")) }
+        val objects =
+          conn.metaData.getTables(conn.catalog, schema, "%", arrayOf("VIEW", "TABLE")).use { rs ->
+            buildList {
+              while (rs.next()) add(rs.getString("TABLE_NAME") to rs.getString("TABLE_TYPE"))
+            }
           }
-        tables
-          .filterNot { it.startsWith("sqlite_") }
-          .forEach { table ->
-            runCatching { conn.createStatement().use { it.execute("DROP TABLE $q$table$q") } }
+        objects
+          .filterNot { (name, _) -> name.startsWith("sqlite_") }
+          .sortedBy { (_, type) -> if (type == "VIEW") 0 else 1 }
+          .forEach { (name, type) ->
+            val kind = if (type == "VIEW") "VIEW" else "TABLE"
+            runCatching { conn.createStatement().use { it.execute("DROP $kind $q$name$q") } }
           }
       }
     }
@@ -166,7 +172,7 @@ class SchemaFixtures(val dataSource: DataSource, val driverType: DatabaseDriverT
   }
 
   fun insertUser(
-    uuid: Any,
+    uuid: Any?,
     mojangUuid: Any?,
     username: String,
     credentialsRequired: Boolean,

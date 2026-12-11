@@ -85,7 +85,8 @@ constructor(
 
   /**
    * Copies both tables into the target in one target transaction: a failure leaves the target
-   * empty, so the copy can simply run again.
+   * empty, so the copy can simply run again. The rows a source keeps in its backup table
+   * (`navauth_credentials_orphans`) are copied too, before those the copy itself moves there.
    *
    * The target enforces one account per name and per Mojang UUID and valid credentials; the source
    * may be an older database that does not. Its rows are resolved on the way exactly as the schema
@@ -96,15 +97,25 @@ constructor(
   fun migrateAll() {
     val plan = sourceDatabaseManager.dataSource.connection.use { AccountIntegrity.plan(Jdbc(it)) }
     plan.changes().forEach { logger.info("The copy resolves {}", it) }
-    val renames = plan.renames.associateBy { it.uuid }
+    // a source row without uuid (SQLite) cannot be copied anyway: every target needs one
+    val renames = plan.renames.mapNotNull { rename -> rename.uuid?.let { it to rename } }.toMap()
     val autoLogin = plan.autoLogin.map { it.uuid }.toSet()
     val credentialChanges = plan.credentials.associateBy { it.uuid }
     val movedAt = System.currentTimeMillis()
+    val sourceHasBackups =
+      sourceDatabaseManager.dataSource.connection.use {
+        Jdbc(it).tableExists(AccountIntegrity.BACKUP_TABLE)
+      }
 
     transaction(targetDatabase) {
       refuseNonEmptyTarget()
       migrateTable("navauth_users", { countRows(UsersTable) }) { offset, limit ->
         copyUsers(offset, limit) { user -> resolved(user, renames, autoLogin) }
+      }
+      if (sourceHasBackups) {
+        migrateTable(AccountIntegrity.BACKUP_TABLE, { countBackupRows() }) { offset, limit ->
+          copyBackupRows(offset, limit)
+        }
       }
       migrateTable("navauth_credentials", { countRows(CredentialsTable) }) { offset, limit ->
         copyCredentials(offset, limit, credentialChanges, movedAt)
@@ -148,6 +159,42 @@ constructor(
 
   private fun countRows(table: Table): Long =
     transaction(sourceDatabase) { table.selectAll().count() }
+
+  private fun countBackupRows(): Long =
+    sourceDatabaseManager.dataSource.connection.use {
+      Jdbc(it).long("SELECT COUNT(*) FROM `${AccountIntegrity.BACKUP_TABLE}`")
+    }
+
+  /** Rows of the source's backup table, oldest first, as they are. */
+  private fun copyBackupRows(offset: Long, limit: Long): Long {
+    val rows =
+      sourceDatabaseManager.dataSource.connection.use { conn ->
+        Jdbc(conn).query(
+          "SELECT `uuid`, `passwordHash`, `algo`, `twoFactorSecret`, `reason`, `moved_at` " +
+            "FROM `${AccountIntegrity.BACKUP_TABLE}` ORDER BY `id` LIMIT ? OFFSET ?",
+          limit,
+          offset,
+        ) { rs ->
+          Triple(
+            RawCredentials(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)),
+            rs.getString(5),
+            rs.getLong(6),
+          )
+        }
+      }
+    if (rows.isEmpty()) return 0
+
+    CredentialsBackupTable.batchInsert(rows, shouldReturnGeneratedValues = false) {
+      (row, reason, movedAt) ->
+      this[CredentialsBackupTable.uuid] = row.uuid
+      this[CredentialsBackupTable.passwordHash] = row.passwordHash
+      this[CredentialsBackupTable.algo] = row.algo
+      this[CredentialsBackupTable.twoFactorSecret] = row.twoFactorSecret
+      this[CredentialsBackupTable.reason] = reason
+      this[CredentialsBackupTable.movedAt] = movedAt
+    }
+    return rows.size.toLong()
+  }
 
   private fun verifyTableExists(table: Table) {
     try {
@@ -207,7 +254,10 @@ constructor(
     val passwordHash: String?,
     val algo: String?,
     val twoFactorSecret: String?,
-  )
+  ) {
+    /** Never the hash or the 2FA secret: this may end up in a log or an exception message. */
+    override fun toString(): String = "RawCredentials(uuid=$uuid)"
+  }
 
   private fun copyCredentials(
     offset: Long,

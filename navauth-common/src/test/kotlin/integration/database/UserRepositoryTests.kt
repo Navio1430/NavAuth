@@ -23,6 +23,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import pl.spcode.navauth.common.application.user.MojangAccountAlreadyLinkedException
 import pl.spcode.navauth.common.application.user.UsernameAlreadyTakenException
@@ -30,6 +32,7 @@ import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.domain.user.Username
+import pl.spcode.navauth.common.infra.database.DatabaseDriverType
 
 abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
 
@@ -148,6 +151,34 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
 
     assertEquals(first, users.findByMojangUuid(mojangId))
     assertNull(users.findByUsernameIgnoreCase("second"))
+  }
+
+  @Test
+  fun `a name another connection takes after the check is refused as taken, in a transaction`() {
+    // SQLite has one writer: no other connection commits while this transaction reads
+    assumeTrue(backend.driverType != DatabaseDriverType.SQLITE)
+    val winner = UUID.randomUUID()
+    val mojangId = MojangId(UUID.randomUUID())
+
+    assertFailsWith<UsernameAlreadyTakenException> {
+      transaction(database) {
+        // the check; on MySQL/MariaDB it also fixes this transaction's snapshot
+        assertNull(users.findByUsernameIgnoreCase("racer"))
+        fixtures.insertUser(winner, null, "racer", true)
+        users.insert(User.nonPremium(UserUuid(UUID.randomUUID()), Username("Racer")))
+      }
+    }
+    assertFailsWith<MojangAccountAlreadyLinkedException> {
+      transaction(database) {
+        assertNull(users.findByMojangUuid(mojangId))
+        fixtures.insertUser(UUID.randomUUID(), mojangId.value, "Winner", false)
+        users.insert(User.premium(UserUuid(UUID.randomUUID()), Username("Loser"), mojangId))
+      }
+    }
+
+    assertEquals(winner, users.findByUsernameIgnoreCase("racer")?.uuid?.value)
+    assertEquals("Winner", users.findByMojangUuid(mojangId)?.username?.value)
+    assertNull(users.findByUsernameIgnoreCase("loser"))
   }
 
   @Test

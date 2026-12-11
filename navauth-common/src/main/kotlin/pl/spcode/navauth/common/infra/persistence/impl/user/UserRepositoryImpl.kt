@@ -47,7 +47,7 @@ class UserRepositoryImpl @Inject constructor(private val database: Database) : U
    * holds would change that other account's row.
    */
   override fun update(user: User) {
-    mapAccountKeyViolations { updateNoMapping(user) }
+    mapAccountKeyViolations(database, user, inserting = false) { updateNoMapping(user) }
   }
 
   private fun updateNoMapping(user: User) {
@@ -65,7 +65,7 @@ class UserRepositoryImpl @Inject constructor(private val database: Database) : U
   }
 
   override fun insert(user: User) {
-    mapAccountKeyViolations { insertNoMapping(user) }
+    mapAccountKeyViolations(database, user, inserting = true) { insertNoMapping(user) }
   }
 
   private fun insertNoMapping(user: User) {
@@ -125,9 +125,10 @@ class UserRepositoryImpl @Inject constructor(private val database: Database) : U
     }
 
   /**
-   * No unique constraint has ever existed on `username_lowercase` or `mojang_uuid`, so a lookup can
-   * match several rows. Like OrmLite's `queryForFirst`, the first row wins; ordering by `uuid`
-   * makes that choice the same on every database. Duplicates are logged for the admin to resolve.
+   * The unique keys on `username_lowercase` and `mojang_uuid` exist only since schema version 4; a
+   * database whose upgrade has not finished, or whose keys an admin dropped, can still hold several
+   * rows for one name. Like OrmLite's `queryForFirst`, the first row wins; ordering by `uuid` makes
+   * that choice the same on every database. Duplicates are logged for the admin to resolve.
    */
   private fun Query.firstUser(lookupKind: String, lookupValue: Any): User? {
     val rows = orderBy(UsersTable.uuid to SortOrder.ASC).limit(2).map { it.toUser() }

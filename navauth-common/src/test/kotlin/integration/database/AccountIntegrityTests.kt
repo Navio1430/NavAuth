@@ -26,6 +26,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -46,6 +47,7 @@ import pl.spcode.navauth.common.infra.database.integrity.CredentialsAction
 import pl.spcode.navauth.common.infra.database.integrity.CredentialsProblem
 import pl.spcode.navauth.common.infra.database.integrity.IntegrityCounts
 import pl.spcode.navauth.common.infra.database.integrity.Jdbc
+import pl.spcode.navauth.common.infra.database.integrity.SchemaConstraints
 import pl.spcode.navauth.common.shared.PluginDirectory
 
 /**
@@ -103,10 +105,12 @@ abstract class AccountIntegrityTests {
       insertCredentials(uuid(6, 3), null, null, secret(5))
     }
 
-    assertEquals(IntegrityCounts(0, 0, 0, 0), service.counts())
+    assertEquals(IntegrityCounts(0, 0, 0, 0, 0), service.counts())
     val plan = service.plan()
     assertTrue(plan.isEmpty)
     assertTrue(plan.withoutLogin.isEmpty())
+    // a premium account with 2FA alone is fine: Mojang verifies the player first
+    assertTrue(plan.twoFactorOnly.isEmpty())
     service.fix()
     verify(exactly = 0) { readCache.changedAll() }
   }
@@ -117,7 +121,8 @@ abstract class AccountIntegrityTests {
     val users = fixtures.users()
     val credentials = fixtures.credentials()
 
-    assertEquals(IntegrityCounts(3, 3, 1, 5), service.counts())
+    // cracked without a verifiable password: 5-1, 5-2, 5-5, 6-3, 6-4
+    assertEquals(IntegrityCounts(3, 3, 1, 5, 5), service.counts())
     val plan = service.plan()
 
     assertEquals(
@@ -165,6 +170,11 @@ abstract class AccountIntegrityTests {
       ),
       plan.withoutLogin.map { it.uuid to it.username },
     )
+    // a 2FA code alone logs in to these: 5-1 once its password without algorithm is cleared
+    assertEquals(
+      listOf(uuid(5, 1) to "NoAlgoTwoFactor", uuid(6, 3) to "TwoFactorOnly"),
+      plan.twoFactorOnly.map { it.uuid to it.username },
+    )
     // no hash and no secret in what the plan shows
     val text = plan.changes().joinToString("\n")
     (1..9).forEach { assertFalse(secret(it) in text) }
@@ -184,7 +194,8 @@ abstract class AccountIntegrityTests {
     service.fix()
 
     ProblemRows.assertResolved(fixtures, usersBefore, credentialsBefore)
-    assertEquals(IntegrityCounts(0, 0, 0, 0), service.counts())
+    // reported until an admin sets passwords: 5 without login, 2 with 2FA only
+    assertEquals(IntegrityCounts(0, 0, 0, 0, 7), service.counts())
     verify(exactly = 1) { readCache.changedAll() }
   }
 
@@ -204,6 +215,7 @@ abstract class AccountIntegrityTests {
     assertEquals(5, plan.placeholderAccounts)
     // reported, not changed: nobody can log in to these until an admin sets a password
     assertEquals(5, plan.withoutLogin.size)
+    assertEquals(2, plan.twoFactorOnly.size)
     verify(exactly = 1) { readCache.changedAll() }
   }
 
@@ -264,6 +276,93 @@ abstract class AccountIntegrityTests {
 
     assertEquals(0, fixtures.countRows("navauth_credentials"))
     assertEquals(2, fixtures.backupRows().size)
+  }
+
+  @Test
+  fun `on SQLite a fix waits for another connection's write instead of failing`() {
+    assumeTrue(backend == TestBackend.SQLITE, "SQLite has one writer")
+    ProblemRows.seed(fixtures)
+    val usersBefore = fixtures.users()
+    val credentialsBefore = fixtures.credentials()
+    // another connection writes and commits a moment later
+    val writer = manager.dataSource.connection
+    writer.autoCommit = false
+    writer.createStatement().use {
+      it.executeUpdate("UPDATE navauth_users SET username = username WHERE uuid = '${uuid(6, 1)}'")
+    }
+    val commit = thread {
+      Thread.sleep(500)
+      writer.commit()
+      writer.autoCommit = true
+      writer.close()
+    }
+
+    service.fix()
+    commit.join()
+
+    ProblemRows.assertResolved(fixtures, usersBefore, credentialsBefore)
+  }
+
+  @Test
+  fun `account rows without uuid never keep what an account with a uuid shares`() {
+    assumeTrue(backend == TestBackend.SQLITE, "only SQLite lets a primary key column hold NULL")
+    val mojang = "c0000000-0000-0000-0000-000000000001"
+    with(fixtures) {
+      insertUser(null, null, "Steve", true) // rowid 1
+      insertUser(uuid(8, 1), null, "Steve", true)
+      insertUser(null, mojang, "Ghost", false) // rowid 3
+      insertUser(uuid(8, 2), mojang, "Real", false)
+      insertUser(null, null, "Twice", true) // rowid 5
+      insertUser(null, null, "Twice", true) // rowid 6
+    }
+
+    assertEquals(2, service.counts().duplicateNames)
+    assertEquals(1, service.counts().duplicateMojangUuids)
+    val plan = service.plan()
+    assertEquals(
+      listOf(
+        Triple(3L, "~rowid3", "c0000000-0000-0000-0000-000000000001"),
+        Triple(1L, "~rowid1", null),
+        Triple(6L, "~rowid6", null),
+      ),
+      plan.renames.map { Triple(it.rowId, it.to, it.mojangUuid) },
+    )
+    assertTrue(plan.renames.all { it.uuid == null })
+    assertTrue("account without uuid (rowid 3) 'Ghost'" in plan.changes().first())
+
+    service.fix()
+
+    // Steve (8-1) has no credentials: reported, rows without uuid are not counted
+    assertEquals(IntegrityCounts(0, 0, 0, 0, 1), service.counts())
+    val rows = fixtures.connection { conn ->
+      conn.createStatement().use { stmt ->
+        stmt
+          .executeQuery(
+            "SELECT rowid, uuid, username, mojang_uuid FROM navauth_users ORDER BY rowid"
+          )
+          .use { rs ->
+            buildList {
+              while (rs.next()) {
+                add(listOf(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4)))
+              }
+            }
+          }
+      }
+    }
+    assertEquals(
+      listOf(
+        listOf(1L, null, "~rowid1", null),
+        listOf(2L, uuid(8, 1), "Steve", null),
+        listOf(3L, null, "~rowid3", null),
+        listOf(4L, uuid(8, 2), "Real", mojang),
+        listOf(5L, null, "Twice", null),
+        listOf(6L, null, "~rowid6", null),
+      ),
+      rows,
+    )
+    // the constraints can be added now
+    SchemaMigrations.migrate(manager.dataSource, backend.driverType)
+    assertEquals(emptyList(), withJdbc { SchemaConstraints.missing(it) })
   }
 
   private companion object {

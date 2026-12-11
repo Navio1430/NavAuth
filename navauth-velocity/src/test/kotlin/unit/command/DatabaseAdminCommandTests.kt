@@ -63,10 +63,11 @@ class DatabaseAdminCommandTests :
           ),
         autoLogin = emptyList(),
         withoutLogin = listOf(AccountRef("uuid-4", "<red>~uuid4")),
+        twoFactorOnly = listOf(AccountRef("uuid-5", "Gamma")),
         placeholderAccounts = 0,
         backupRows = 0,
       )
-    val empty = IntegrityPlan(emptyList(), emptyList(), emptyList(), emptyList(), 2, 3)
+    val empty = IntegrityPlan(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), 2, 3)
 
     fun shown() = PlainTextComponentSerializer.plainText().serialize(message.captured)
 
@@ -87,6 +88,8 @@ class DatabaseAdminCommandTests :
       shown() shouldContain "Credentials rows to move to navauth_credentials_orphans: 1"
       shown() shouldContain "account uuid-2 'TWIN' -> '~uuid2': account uuid-1 keeps the name"
       shown() shouldContain "credentials uuid-9: no account has this uuid"
+      shown() shouldContain "Cracked accounts with 2FA but no password: 1 (a 2FA code alone logs in"
+      shown() shouldContain "2FA only: Gamma (uuid-5)"
       shown() shouldContain "Nothing was changed."
     }
 

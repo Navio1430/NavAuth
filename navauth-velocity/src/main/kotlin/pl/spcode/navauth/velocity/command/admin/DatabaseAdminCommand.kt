@@ -47,7 +47,8 @@ class DatabaseAdminCommand @Inject constructor(private val integrity: DatabaseIn
   @Description(
     "Checks the accounts in the database: names or Mojang UUIDs that several accounts hold,",
     "credentials without an account, with a password that cannot be verified or with neither",
-    "password nor 2FA, and cracked accounts nobody can log in to. Changes nothing.",
+    "password nor 2FA, and cracked accounts without a password (nobody can log in to them, or a",
+    "2FA code alone logs in). Changes nothing.",
   )
   fun check(@Context sender: CommandSource) {
     val plan = runOrReport(sender) { integrity.plan() } ?: return
@@ -110,6 +111,12 @@ class DatabaseAdminCommand @Inject constructor(private val integrity: DatabaseIn
         number(plan.withoutLogin.size) +
         (if (plan.withoutLogin.isNotEmpty()) " <gray>(nobody can log in; /forcesetpassword)</gray>"
         else "")
+    lines +=
+      "• <white>Cracked accounts with 2FA but no password:</white> " +
+        number(plan.twoFactorOnly.size) +
+        (if (plan.twoFactorOnly.isNotEmpty())
+          " <gray>(a 2FA code alone logs in; /forcesetpassword)</gray>"
+        else "")
     if (mode != Mode.FIX) {
       lines +=
         "• <white>Placeholder names now:</white> ${plan.placeholderAccounts}, " +
@@ -130,6 +137,12 @@ class DatabaseAdminCommand @Inject constructor(private val integrity: DatabaseIn
     }
     if (plan.withoutLogin.size > SHOWN) {
       lines += "<gray>... and ${plan.withoutLogin.size - SHOWN} more without login</gray>"
+    }
+    plan.twoFactorOnly.take(SHOWN).forEach {
+      lines += "<gray>- 2FA only: ${miniMessage.escapeTags("${it.username} (${it.uuid})")}</gray>"
+    }
+    if (plan.twoFactorOnly.size > SHOWN) {
+      lines += "<gray>... and ${plan.twoFactorOnly.size - SHOWN} more with 2FA only</gray>"
     }
 
     lines +=

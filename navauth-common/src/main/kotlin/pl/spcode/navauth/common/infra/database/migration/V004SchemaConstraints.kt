@@ -39,7 +39,7 @@ class V004SchemaConstraints : JavaMigration {
 
   override fun getDescription(): String = "schema constraints"
 
-  override fun getChecksum(): Int = 4_000_001
+  override fun getChecksum(): Int = 4_000_002
 
   /** PostgreSQL and SQLite run it as one transaction; the others commit every DDL statement. */
   override fun canExecuteInTransaction(): Boolean = true

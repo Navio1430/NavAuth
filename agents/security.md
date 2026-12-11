@@ -29,7 +29,10 @@ security fixes are handled.
   already see the input of a player who is not logged in as denied
   ([login-flow.md](login-flow.md#chat-and-commands-before-login)).
 - **Passwords:** a premium account never keeps a password (only a 2FA secret). Every stored hash
-  keeps verifying; legacy hashers stay until the owner removes them.
+  keeps verifying; legacy hashers stay until the owner removes them. A cracked account with a 2FA
+  secret but no usable password logs in with a code alone; NavAuth never creates one, but an older
+  database or the account cleanup (a premium account with 2FA made cracked) can hold one: the
+  startup warning and `/navauth db check` list them for the admin.
 - **Secrets:** compare secrets in constant time; use `SecureRandom` for anything secret.
 - **Caches are hints:** a password, 2FA code, premium switch, registration, rename or admin change
   is decided on the database row, never on a cached copy; a join that PreLogin decided on a cached
@@ -50,7 +53,10 @@ Details of each: [login-flow.md](login-flow.md), [accounts.md](accounts.md).
   Exposed's error text holds the statement with `?`, never the bound values. Code that reads
   credentials for a report or a log (the account cleanup) selects only `IS NULL` flags.
 - `navauth_credentials_orphans` keeps hashes and 2FA secrets of removed credentials rows, as
-  sensitive as `navauth_credentials`; NavAuth never reads it.
+  sensitive as `navauth_credentials`; NavAuth reads it only to copy it in the `NAVAUTH` migration.
+- A class that holds a hash or a 2FA secret is not a Kotlin `data class`, or overrides `toString`
+  (`RawCredentials`): the generated `toString` would print them into any log line or exception
+  message that shows the object.
 - Nothing about accounts goes to Redis but uuids and names: no rows, hashes, secrets or IP
   addresses. The Redis password and URI user info are never logged.
 - Store no personal data without a clear purpose, a config switch and a docs note for privacy

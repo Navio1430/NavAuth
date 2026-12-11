@@ -132,11 +132,20 @@ Mojang-verified login (`UserService.removeLeftoverPremiumPassword`, [accounts.md
   target has any row in `navauth_users` or `navauth_credentials`; rows in
   `navauth_credentials_orphans` do not count. A copy into a database that players used would mix
   two account sets.
-- **One target transaction** for the whole copy: all of `navauth_users`, then all of
-  `navauth_credentials`, `chunkSize` rows at a time ordered by `uuid`, each chunk read in its own
-  source transaction and written with `batchInsert` (plain `INSERT` batches; no upsert, so H2's
-  batch `MERGE` trap does not apply). A failure leaves the target empty: fix the cause and run it
-  again. Very large copies hold one long transaction on the target.
+- **One target transaction** for the whole copy: all of `navauth_users`, then the source's
+  `navauth_credentials_orphans` when it has one (oldest first, ordered by `id`; the target gives
+  new ids and keeps `reason` and `moved_at`), then all of `navauth_credentials`, `chunkSize` rows
+  at a time ordered by `uuid` (the backup table by `id`), each chunk read in its own source
+  transaction and written with `batchInsert` (plain `INSERT` batches; no upsert, so H2's batch
+  `MERGE` trap does not apply). A failure leaves the target empty: fix the cause and run it again.
+  Very large copies hold one long transaction on the target.
+- **Collations differ:** the cleanup compares `username_lowercase` exactly, the target's unique
+  index with the target's rules. MySQL/MariaDB collations are usually accent-insensitive as well
+  (some also ignore trailing spaces), so names that a non-default `usernamePattern` lets in (`é`
+  next to `e`) can be distinct in an H2/SQLite/PostgreSQL source and collide in a MySQL/MariaDB
+  target: the copy fails on the unique key and the target stays empty. Nothing resolves it
+  automatically; the admin renames one of the accounts in the source first. The default pattern
+  (`[a-zA-Z0-9_]`) never lets such names in.
 - **The source may be an older database with rows the constraints refuse.** Before copying,
   `AccountIntegrity.plan` runs read-only on the source and its changes are applied on the way, as
   version 4 applies them in place ([persistence.md](persistence.md#account-cleanup-accountintegrity)):

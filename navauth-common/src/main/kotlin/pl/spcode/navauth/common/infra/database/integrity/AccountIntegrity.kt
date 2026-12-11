@@ -31,7 +31,9 @@ import org.slf4j.LoggerFactory
  * - Duplicates: the account with the lowest uuid keeps the name or Mojang UUID (the one the lookups
  *   return). The others move to a placeholder name; those that shared a Mojang UUID also become
  *   cracked accounts. Mojang UUIDs are resolved first, so a name stays with the account that keeps
- *   its Mojang UUID when both collide.
+ *   its Mojang UUID when both collide. An account row without a uuid (SQLite only: its primary key
+ *   allows NULL) is told apart by its rowid and never keeps what an account with a uuid shares: no
+ *   player can log in to it.
  * - Credentials rows are copied as they are to [BACKUP_TABLE] before they are removed or changed;
  *   no account and no credentials row is deleted without a copy.
  * - Equality and order are the database's (its collation), so the rows found are exactly those a
@@ -54,6 +56,9 @@ object AccountIntegrity {
   private const val INVALID_CREDENTIALS =
     "((c.`passwordHash` IS NOT NULL AND c.`algo` IS NULL) OR " +
       "(c.`passwordHash` IS NULL AND (c.`algo` IS NOT NULL OR c.`twoFactorSecret` IS NULL)))"
+
+  /** The credentials row `c` holds a password NavAuth can verify. */
+  private const val VERIFIABLE_PASSWORD = "(c.`passwordHash` IS NOT NULL AND c.`algo` IS NOT NULL)"
 
   /** The account `u` has a credentials row it can log in with: a password or a 2FA secret. */
   private const val USABLE_CREDENTIALS =
@@ -79,14 +84,20 @@ object AccountIntegrity {
           "SELECT COUNT(*) FROM `navauth_credentials` c WHERE EXISTS " +
             "(SELECT 1 FROM `navauth_users` u WHERE u.`uuid` = c.`uuid`) AND $INVALID_CREDENTIALS"
         ),
+      crackedWithoutPassword =
+        jdbc.long(
+          "SELECT COUNT(*) FROM `navauth_users` u WHERE u.`mojang_uuid` IS NULL AND " +
+            "u.`uuid` IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `navauth_credentials` c " +
+            "WHERE c.`uuid` = u.`uuid` AND $VERIFIABLE_PASSWORD)"
+        ),
     )
 
   /** Works out every change a fix makes; reads only. */
   fun plan(jdbc: Jdbc): IntegrityPlan {
     val renames = planRenames(jdbc)
     val credentials = planCredentials(jdbc)
-    val renamed = renames.associateBy { it.uuid }
-    val madeCracked = renames.filter { it.makesCracked }.map { it.uuid }.toSet()
+    val renamed = renames.filter { it.uuid != null }.associateBy { it.uuid }
+    val madeCracked = renames.filter { it.makesCracked }.mapNotNull { it.uuid }.toSet()
 
     val autoLogin =
       credentials
@@ -105,20 +116,42 @@ object AccountIntegrity {
       }
     val madeCrackedWithoutLogin =
       renames
-        .filter { it.makesCracked }
+        .filter { it.makesCracked && it.uuid != null }
         .filter {
           jdbc.long(
             "SELECT COUNT(*) FROM `navauth_users` u WHERE u.`uuid` = ? AND NOT $USABLE_CREDENTIALS",
             it.uuid,
           ) > 0
         }
-        .map { AccountRef(it.uuid, it.to) }
+        .map { AccountRef(it.uuid!!, it.to) }
+
+    // a password the plan clears, or none (a premium account with 2FA made cracked)
+    val twoFactorOnly = "c.`twoFactorSecret` IS NOT NULL AND NOT $VERIFIABLE_PASSWORD"
+    val crackedTwoFactorOnly =
+      jdbc.query(
+        "SELECT u.`uuid`, u.`username` FROM `navauth_users` u JOIN `navauth_credentials` c " +
+          "ON c.`uuid` = u.`uuid` WHERE u.`mojang_uuid` IS NULL AND $twoFactorOnly ORDER BY u.`uuid`"
+      ) { rs ->
+        val uuid = rs.getString(1)
+        AccountRef(uuid, renamed[uuid]?.to ?: rs.getString(2))
+      }
+    val madeCrackedTwoFactorOnly =
+      renames
+        .filter { it.makesCracked && it.uuid != null }
+        .filter {
+          jdbc.long(
+            "SELECT COUNT(*) FROM `navauth_credentials` c WHERE c.`uuid` = ? AND $twoFactorOnly",
+            it.uuid,
+          ) > 0
+        }
+        .map { AccountRef(it.uuid!!, it.to) }
 
     return IntegrityPlan(
       renames = renames,
       credentials = credentials.map { it.first },
       autoLogin = autoLogin,
       withoutLogin = crackedWithoutLogin + madeCrackedWithoutLogin,
+      twoFactorOnly = crackedTwoFactorOnly + madeCrackedTwoFactorOnly,
       placeholderAccounts =
         jdbc.long(
           "SELECT COUNT(*) FROM `navauth_users` WHERE `username` LIKE '$PLACEHOLDER_PREFIX%'"
@@ -130,46 +163,72 @@ object AccountIntegrity {
     )
   }
 
+  /**
+   * An account row as the plan reads it; [rowId] only for a row without uuid (SQLite).
+   *
+   * @property group the rows the database finds equal in the duplicated column have the same group
+   */
   private class UserRow(
-    val uuid: String,
+    val uuid: String?,
+    val rowId: Long?,
     val username: String,
     val mojangUuid: String?,
     val group: String,
-  )
+  ) {
+    val key: String
+      get() = uuid ?: "rowid:$rowId"
 
-  /** The accounts that share [column] with another account, in uuid order, grouped by the DB. */
-  private fun duplicates(jdbc: Jdbc, column: String): List<UserRow> =
-    jdbc.query(
+    val shown: String
+      get() = uuid ?: "without uuid (rowid $rowId)"
+  }
+
+  /**
+   * The accounts that share [column] with another account, grouped by the database (its collation),
+   * accounts with a uuid first, in uuid order.
+   */
+  private fun duplicates(jdbc: Jdbc, column: String): List<UserRow> {
+    // only SQLite has account rows without uuid; its rowid tells them apart
+    val id = if (jdbc.family == SqlFamily.SQLITE) "rowid" else "`uuid`"
+    return jdbc.query(
       "SELECT u.`uuid`, u.`username`, u.`mojang_uuid`, " +
-        "(SELECT MIN(k.`uuid`) FROM `navauth_users` k WHERE k.`$column` = u.`$column`) " +
-        "FROM `navauth_users` u WHERE u.`uuid` IS NOT NULL AND u.`$column` IS NOT NULL AND EXISTS " +
-        "(SELECT 1 FROM `navauth_users` d WHERE d.`$column` = u.`$column` AND d.`uuid` <> u.`uuid`) " +
-        "ORDER BY u.`uuid`"
+        "(SELECT MIN(k.`uuid`) FROM `navauth_users` k WHERE k.`$column` = u.`$column`), " +
+        "u.$id, u.`$column` FROM `navauth_users` u WHERE u.`$column` IS NOT NULL AND EXISTS " +
+        "(SELECT 1 FROM `navauth_users` d WHERE d.`$column` = u.`$column` AND d.$id <> u.$id) " +
+        "ORDER BY CASE WHEN u.`uuid` IS NULL THEN 1 ELSE 0 END, u.`uuid`, u.$id"
     ) { rs ->
-      UserRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4))
+      val uuid = rs.getString(1)
+      UserRow(
+        uuid = uuid,
+        rowId = if (uuid == null) rs.getLong(5) else null,
+        username = rs.getString(2),
+        mojangUuid = rs.getString(3),
+        // rows that all lack a uuid have no MIN(uuid): SQLite compares them binary, as Kotlin does
+        group = rs.getString(4) ?: ("value:" + rs.getString(6)),
+      )
     }
+  }
 
   private fun planRenames(jdbc: Jdbc): List<PlannedRename> {
-    class Move(val row: UserRow, val keeper: String, val cracked: Boolean)
+    class Move(val row: UserRow, val keeper: UserRow, val cracked: Boolean)
     val moves = LinkedHashMap<String, Move>()
     duplicates(jdbc, "mojang_uuid")
       .groupBy { it.group }
       .values
       .forEach { rows ->
-        rows.drop(1).forEach { moves[it.uuid] = Move(it, rows.first().uuid, cracked = true) }
+        rows.drop(1).forEach { moves[it.key] = Move(it, rows.first(), cracked = true) }
       }
     duplicates(jdbc, "username_lowercase")
       .groupBy { it.group }
       .values
       .forEach { rows ->
-        val staying = rows.filterNot { it.uuid in moves }
-        staying.drop(1).forEach { moves[it.uuid] = Move(it, staying.first().uuid, cracked = false) }
+        val staying = rows.filterNot { it.key in moves }
+        staying.drop(1).forEach { moves[it.key] = Move(it, staying.first(), cracked = false) }
       }
 
     val taken = HashSet<String>()
     return moves.values.map { move ->
       val placeholder =
-        placeholderCandidates(move.row.uuid).first { candidate ->
+        placeholderCandidates(move.row.uuid ?: "rowid${move.row.rowId}").first { candidate ->
           candidate !in taken &&
             jdbc.long(
               "SELECT COUNT(*) FROM `navauth_users` WHERE `username_lowercase` = ?",
@@ -181,8 +240,9 @@ object AccountIntegrity {
         uuid = move.row.uuid,
         from = move.row.username,
         to = placeholder,
-        keeper = move.keeper,
+        keeper = move.keeper.shown,
         mojangUuid = if (move.cracked) move.row.mojangUuid else null,
+        rowId = move.row.rowId,
       )
     }
   }
@@ -248,26 +308,29 @@ object AccountIntegrity {
     }
 
     plan.renames.forEach { rename ->
+      // a row without uuid (SQLite) by its rowid
+      val row = if (rename.uuid != null) "`uuid` = ?" else "rowid = ? AND `uuid` IS NULL"
+      val id: Any? = rename.uuid ?: rename.rowId
       val changed =
         if (rename.mojangUuid != null) {
           jdbc.update(
             "UPDATE `navauth_users` SET `username` = ?, `username_lowercase` = ?, " +
               "`mojang_uuid` = NULL, `credentials_required` = ? " +
-              "WHERE `uuid` = ? AND `username` = ? AND `mojang_uuid` = ?",
+              "WHERE $row AND `username` = ? AND `mojang_uuid` = ?",
             rename.to,
             rename.to.lowercase(),
             true,
-            rename.uuid,
+            id,
             rename.from,
             rename.mojangUuid,
           )
         } else {
           jdbc.update(
             "UPDATE `navauth_users` SET `username` = ?, `username_lowercase` = ? " +
-              "WHERE `uuid` = ? AND `username` = ?",
+              "WHERE $row AND `username` = ?",
             rename.to,
             rename.to.lowercase(),
-            rename.uuid,
+            id,
             rename.from,
           )
         }

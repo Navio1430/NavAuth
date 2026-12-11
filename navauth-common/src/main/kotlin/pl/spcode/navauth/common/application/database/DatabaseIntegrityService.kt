@@ -28,6 +28,7 @@ import pl.spcode.navauth.common.infra.database.integrity.AccountIntegrity
 import pl.spcode.navauth.common.infra.database.integrity.IntegrityCounts
 import pl.spcode.navauth.common.infra.database.integrity.IntegrityPlan
 import pl.spcode.navauth.common.infra.database.integrity.Jdbc
+import pl.spcode.navauth.common.infra.database.integrity.SqlFamily
 
 /**
  * The account check behind the startup warning and `/navauth db check|fix`. Blocking: call it off
@@ -58,6 +59,13 @@ constructor(
   fun fix(): IntegrityPlan {
     val plan =
       inTransaction(commit = true) { jdbc ->
+        if (jdbc.family == SqlFamily.SQLITE) {
+          // takes SQLite's write lock before the plan reads: a transaction that read first fails at
+          // once (SQLITE_BUSY) when it writes while another connection writes; this one waits
+          jdbc.update(
+            "UPDATE `navauth_users` SET `credentials_required` = `credentials_required` WHERE 1 = 0"
+          )
+        }
         AccountIntegrity.plan(jdbc).also { AccountIntegrity.apply(jdbc, it) }
       }
     if (!plan.isEmpty) {
@@ -66,10 +74,21 @@ constructor(
     return plan
   }
 
-  /** Logs one warning when the database holds rows the account check would fix. Never throws. */
+  /**
+   * Logs a warning when the database holds rows the account check would fix, and one when cracked
+   * accounts have no password NavAuth can verify. Never throws.
+   */
   fun warnOnStartup() {
     try {
       val counts = counts()
+      if (counts.crackedWithoutPassword > 0) {
+        logger.warn(
+          "The NavAuth database has {} cracked account(s) without a password NavAuth can verify: " +
+            "they log in with a 2FA code alone, or nobody can log in to them. Run /navauth db " +
+            "check to see them and set a password with /forcesetpassword.",
+          counts.crackedWithoutPassword,
+        )
+      }
       if (counts.total == 0L) return
       logger.warn(
         "The NavAuth database has {} account(s) sharing a name with another account, {} sharing " +

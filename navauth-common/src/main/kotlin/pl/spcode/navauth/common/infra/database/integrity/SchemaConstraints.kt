@@ -18,6 +18,7 @@
 
 package pl.spcode.navauth.common.infra.database.integrity
 
+import java.sql.SQLException
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
@@ -25,12 +26,17 @@ import org.slf4j.LoggerFactory
  * The constraints that make the database refuse rows the login logic cannot handle:
  * - unique `navauth_users.username_lowercase` and `navauth_users.mojang_uuid` (several NULLs stay
  *   allowed), replacing the plain indexes of the same names;
- * - foreign key `navauth_credentials.uuid` → `navauth_users.uuid`, `ON DELETE CASCADE`;
+ * - foreign key `navauth_credentials.uuid` → `navauth_users.uuid`, `ON DELETE NO ACTION`: deleting
+ *   an account that has credentials fails. NavAuth never deletes accounts; a cascade would only let
+ *   a `REPLACE INTO` (MySQL/MariaDB) or `INSERT OR REPLACE` (SQLite), which deletes the rows
+ *   holding the same uuid, name or Mojang UUID, take their credentials along without a copy;
  * - CHECK: a password has its algorithm and the reverse; a row holds a password or a 2FA secret.
  *
- * [apply] resolves the rows that would break them first ([AccountIntegrity], nothing is deleted
- * without a copy), then adds what is missing. Every step checks what exists first, so it can run
- * again after a start that stopped half way (MySQL, MariaDB and H2 commit each DDL statement).
+ * [apply] first checks that this database can hold them ([checkPossible]: it stops with a message
+ * naming what to change before anything is changed), resolves the rows that would break them
+ * ([AccountIntegrity], nothing is deleted without a copy), then adds what is missing. Every step
+ * checks what exists first, so it can run again after a start that stopped half way (MySQL, MariaDB
+ * and H2 commit each DDL statement).
  */
 object SchemaConstraints {
 
@@ -44,6 +50,9 @@ object SchemaConstraints {
     "(`passwordHash` IS NULL AND `algo` IS NULL) OR (`passwordHash` IS NOT NULL AND `algo` IS NOT NULL)"
   private const val NOT_EMPTY = "`passwordHash` IS NOT NULL OR `twoFactorSecret` IS NOT NULL"
 
+  /** The longest key of a column InnoDB indexes in the `COMPACT` and `REDUNDANT` row formats. */
+  private const val COMPACT_KEY_BYTES = 767L
+
   private val UNIQUE_INDEXES =
     listOf(USERNAME_INDEX to "username_lowercase", MOJANG_UUID_INDEX to "mojang_uuid")
 
@@ -51,6 +60,7 @@ object SchemaConstraints {
 
   /** Resolves the rows that break a constraint, then adds every missing constraint. */
   fun apply(jdbc: Jdbc) {
+    checkPossible(jdbc)
     val plan = AccountIntegrity.plan(jdbc)
     if (!plan.isEmpty) {
       logger.warn(
@@ -67,6 +77,92 @@ object SchemaConstraints {
     } else {
       addCredentialsConstraints(jdbc)
     }
+  }
+
+  /**
+   * Stops (`IllegalStateException`, before any change) when a later step would fail on this
+   * database: otherwise the cleanup would be committed and the migration would fail again on every
+   * start. MySQL and MariaDB commit the cleanup when the first `ALTER TABLE` runs.
+   */
+  fun checkPossible(jdbc: Jdbc) {
+    when (jdbc.family) {
+      SqlFamily.MYSQL -> checkMySqlKeyLength(jdbc)
+      SqlFamily.SQLITE -> checkSqliteRebuild(jdbc)
+      else -> Unit
+    }
+  }
+
+  /**
+   * InnoDB tables in the `COMPACT` or `REDUNDANT` row format, or without `innodb_large_prefix`
+   * (MySQL 5.6, MariaDB 10.1 and older by default), index at most 767 bytes of a column, MyISAM
+   * 1000; a unique index on `username_lowercase` (`VARCHAR(255)`, 1020 bytes in `utf8mb4`) fails
+   * there.
+   */
+  private fun checkMySqlKeyLength(jdbc: Jdbc) {
+    if (UNIQUE_INDEXES.all { (index, _) -> indexUnique(jdbc, "navauth_users", index) == true }) {
+      return
+    }
+    val keyBytes =
+      jdbc.long(
+        "SELECT COALESCE(MAX(CHARACTER_OCTET_LENGTH), 0) FROM information_schema.columns " +
+          "WHERE table_schema = DATABASE() AND table_name = 'navauth_users' " +
+          "AND column_name IN ('username_lowercase', 'mojang_uuid')"
+      )
+    if (keyBytes <= COMPACT_KEY_BYTES) return
+    val (engine, rowFormat) =
+      jdbc
+        .query(
+          "SELECT COALESCE(ENGINE, ''), COALESCE(ROW_FORMAT, '') FROM information_schema.tables " +
+            "WHERE table_schema = DATABASE() AND table_name = 'navauth_users'"
+        ) { rs ->
+          rs.getString(1) to rs.getString(2)
+        }
+        .firstOrNull() ?: return
+    // the variable is gone (always on) since MySQL 8.0 and MariaDB 10.3
+    val largePrefix =
+      try {
+        jdbc.long("SELECT @@innodb_large_prefix") != 0L
+      } catch (_: SQLException) {
+        true
+      }
+    val limit =
+      when {
+        engine.equals("MyISAM", ignoreCase = true) -> 1000L
+        !engine.equals("InnoDB", ignoreCase = true) -> return
+        rowFormat.lowercase() in listOf("compact", "redundant") || !largePrefix -> COMPACT_KEY_BYTES
+        else -> return
+      }
+    throw IllegalStateException(
+      "NavAuth cannot add the unique index on navauth_users.username_lowercase: a key of this " +
+        "column takes $keyBytes bytes, but this $engine table (row format $rowFormat" +
+        (if (!largePrefix) ", innodb_large_prefix OFF" else "") +
+        ") indexes at most $limit. Nothing was changed. Convert the table, for example with " +
+        "ALTER TABLE navauth_users ENGINE=InnoDB ROW_FORMAT=DYNAMIC (MySQL 5.6 and MariaDB 10.1 " +
+        "also need innodb_large_prefix=ON and innodb_file_format=Barracuda), or update MySQL or " +
+        "MariaDB, then start NavAuth again."
+    )
+  }
+
+  /**
+   * The rebuild drops `navauth_credentials`. SQLite deletes its rows first when foreign keys are
+   * on: another table's foreign key to it would refuse that, or delete that table's rows with them.
+   */
+  private fun checkSqliteRebuild(jdbc: Jdbc) {
+    if (constraintExists(jdbc, USER_FOREIGN_KEY)) return
+    val referencing =
+      jdbc.query(
+        "SELECT DISTINCT m.`name` FROM sqlite_master m, pragma_foreign_key_list(m.`name`) f " +
+          "WHERE m.`type` = 'table' AND LOWER(f.`table`) = 'navauth_credentials'"
+      ) { rs ->
+        rs.getString(1)
+      }
+    if (referencing.isEmpty()) return
+    throw IllegalStateException(
+      "NavAuth must rebuild navauth_credentials to add its constraints on SQLite, but " +
+        "${referencing.joinToString(", ")} has a foreign key to it: SQLite would delete or refuse " +
+        "the rows that refer to it. Nothing was changed. Remove that foreign key (SQLite: create " +
+        "the table again without it), then start NavAuth again."
+    )
   }
 
   /** The constraints this database should enforce but does not. */
@@ -109,7 +205,7 @@ object SchemaConstraints {
     add(
       USER_FOREIGN_KEY to
         "CONSTRAINT `$USER_FOREIGN_KEY` FOREIGN KEY (`uuid`) REFERENCES `navauth_users` (`uuid`) " +
-          "ON DELETE CASCADE"
+          "ON DELETE NO ACTION"
     )
     if (enforcesChecks(jdbc)) {
       add(
@@ -148,18 +244,56 @@ object SchemaConstraints {
 
   /**
    * SQLite cannot add a foreign key or a CHECK to a table: the credentials table is created again
-   * with them, filled from the old one, which is then dropped. Same columns, same order. SQLite
-   * enforces the foreign key only on connections that turn it on (NavAuth turns it on for every
-   * connection).
+   * with them, filled from the old one, which is then dropped (SQLite's documented way to change a
+   * table). Same columns, same order. SQLite enforces the foreign key only on connections that turn
+   * it on (NavAuth turns it on for every connection).
+   *
+   * Dropping the table drops its own indexes and triggers: they are created again from their SQL.
+   * Views, and triggers of other tables, that name it stay: with `legacy_alter_table` the rename
+   * does not check them against the dropped table (it fails otherwise), and afterwards they find
+   * the new table by its name.
    */
   private fun rebuildSqliteCredentials(jdbc: Jdbc) {
     if (constraintExists(jdbc, USER_FOREIGN_KEY)) return
+    val own =
+      jdbc.query(
+        "SELECT `type`, `name`, `sql` FROM sqlite_master WHERE `tbl_name` = 'navauth_credentials' " +
+          "AND `type` IN ('index', 'trigger') AND `sql` IS NOT NULL " +
+          "ORDER BY CASE `type` WHEN 'index' THEN 0 ELSE 1 END, rowid"
+      ) { rs ->
+        Triple(rs.getString(1), rs.getString(2), rs.getString(3))
+      }
+    val legacyAlterTable = jdbc.long("PRAGMA legacy_alter_table") != 0L
+    jdbc.execute("PRAGMA legacy_alter_table = ON")
+    try {
+      replaceSqliteCredentials(jdbc)
+    } finally {
+      jdbc.execute("PRAGMA legacy_alter_table = ${if (legacyAlterTable) "ON" else "OFF"}")
+    }
+    own.forEach { (type, name, sql) ->
+      try {
+        jdbc.execute(sql)
+      } catch (e: SQLException) {
+        throw IllegalStateException(
+          "NavAuth rebuilt navauth_credentials but could not create its $type $name again " +
+            "(${e.message}); the migration is rolled back, nothing was changed. Drop or change " +
+            "$name, then start NavAuth again.",
+          e,
+        )
+      }
+    }
+    logger.info(
+      "The database now refuses credentials without an account or without a usable password or 2FA"
+    )
+  }
+
+  private fun replaceSqliteCredentials(jdbc: Jdbc) {
     jdbc.execute("DROP TABLE IF EXISTS `navauth_credentials_rebuild`")
     jdbc.execute(
       "CREATE TABLE `navauth_credentials_rebuild` (`uuid` VARCHAR NOT NULL , `passwordHash` VARCHAR , " +
         "`algo` VARCHAR , `twoFactorSecret` VARCHAR , PRIMARY KEY (`uuid`) , " +
         "CONSTRAINT `$USER_FOREIGN_KEY` FOREIGN KEY (`uuid`) REFERENCES `navauth_users` (`uuid`) " +
-        "ON DELETE CASCADE , CONSTRAINT `$PASSWORD_ALGORITHM_CHECK` CHECK ($PASSWORD_ALGORITHM) , " +
+        "ON DELETE NO ACTION , CONSTRAINT `$PASSWORD_ALGORITHM_CHECK` CHECK ($PASSWORD_ALGORITHM) , " +
         "CONSTRAINT `$NOT_EMPTY_CHECK` CHECK ($NOT_EMPTY) )"
     )
     jdbc.execute(
@@ -168,9 +302,6 @@ object SchemaConstraints {
     )
     jdbc.execute("DROP TABLE `navauth_credentials`")
     jdbc.execute("ALTER TABLE `navauth_credentials_rebuild` RENAME TO `navauth_credentials`")
-    logger.info(
-      "The database now refuses credentials without an account or without a usable password or 2FA"
-    )
   }
 
   /** null: no index of that name on [table]; otherwise whether it is unique. */

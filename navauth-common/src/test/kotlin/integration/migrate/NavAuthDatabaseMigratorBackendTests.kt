@@ -52,6 +52,7 @@ import pl.spcode.navauth.common.infra.crypto.PasswordHash
 import pl.spcode.navauth.common.infra.database.DatabaseConfig
 import pl.spcode.navauth.common.infra.database.DatabaseDriverType
 import pl.spcode.navauth.common.infra.database.DatabaseManager
+import pl.spcode.navauth.common.infra.database.SchemaMigrations
 import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsBackupTable
 import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
 import pl.spcode.navauth.common.infra.persistence.exposed.UsersTable
@@ -230,6 +231,38 @@ abstract class NavAuthDatabaseMigratorBackendTests {
       assertEquals(usersBefore, source.users())
       assertEquals(credentialsBefore, source.credentials())
     }
+  }
+
+  @Test
+  fun `copies the backup table of an upgraded source, oldest rows first`() {
+    val file = directory.resolve("sqlite-${UUID.randomUUID()}.db")
+    val (backupsBefore, orphan) =
+      HikariDataSource(
+          HikariConfig().apply {
+            jdbcUrl = "jdbc:sqlite:$file"
+            driverClassName = DatabaseDriverType.SQLITE.driverClassName
+            maximumPoolSize = 2
+          }
+        )
+        .use { dataSource ->
+          val source = SchemaFixtures(dataSource, DatabaseDriverType.SQLITE)
+          source.createOrmLiteSchema()
+          ProblemRows.seed(source)
+          // the upgrade resolves the problem rows and keeps 6 credentials rows in the backup table
+          SchemaMigrations.migrate(dataSource, DatabaseDriverType.SQLITE)
+          // an orphan written by hand afterwards (this connection does not enforce foreign keys):
+          // the copy moves it to the backup table after the source's rows
+          source.insertCredentials(ProblemRows.uuid(9, 9), ProblemRows.hash(99), "BCRYPT", null)
+          source.backupRows() to source.credentials().getValue(ProblemRows.uuid(9, 9))
+        }
+    assertEquals(ProblemRows.BACKUP_ROWS, backupsBefore.size.toLong())
+
+    migrate(SqliteSourceConfig(file), backendManager)
+
+    assertEquals(
+      backupsBefore + SchemaFixtures.BackupRow(orphan, "orphan"),
+      SchemaFixtures(backendManager.dataSource, backend.driverType).backupRows(),
+    )
   }
 
   @Test

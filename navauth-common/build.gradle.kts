@@ -35,6 +35,8 @@ dependencies {
   runtimeOnly(libs.mysql)
   runtimeOnly(libs.postgresql)
   runtimeOnly(libs.sqlite.jdbc)
+  // AccountKeyViolations reads its extended result code; the jar ships it (runtimeOnly above)
+  compileOnly(libs.sqlite.jdbc)
 
   // litecommands core (compileOnly because it is platform-dependent)
   compileOnly(libs.litecommands.core)
