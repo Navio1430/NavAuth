@@ -73,7 +73,11 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
 - **Writes:** `save` is an upsert by `uuid` (MySQL/MariaDB `ON DUPLICATE KEY UPDATE` without key
   columns, others `ON CONFLICT (uuid)`) and serves changes to existing accounts. `insert`
   (`UserRepository`, `UserCredentialsRepository`) creates a row and fails when the uuid exists; it
-  never changes an existing row.
+  never changes an existing row. `UserCredentialsRepository.replacePasswordIfUnchanged` (rehash on
+  login) is a conditional `UPDATE` (`uuid`, `passwordHash` and `algo` in the `WHERE`), so a
+  password changed meanwhile is never overwritten ([accounts.md](accounts.md#rehash-on-login)).
+  On MySQL/MariaDB its `passwordHash = ?` compares without letter case (collation, see Traps);
+  two hashes with random salts never differ only in case.
 
 ## Rules
 

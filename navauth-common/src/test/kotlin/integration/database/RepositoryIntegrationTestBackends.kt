@@ -112,3 +112,30 @@ class MariaDbSchemaMigrationTests : SchemaMigrationTests() {
 class PostgreSqlSchemaMigrationTests : SchemaMigrationTests() {
   override val backend = TestBackend.POSTGRESQL
 }
+
+// ---------------------------------------------------------------------------------------------
+// Password rehash on login (H2 and SQLite in-process, the others in Docker)
+// ---------------------------------------------------------------------------------------------
+
+class H2PasswordRehashTests : PasswordRehashTests() {
+  override val backend = TestBackend.H2_MEM
+}
+
+class SqlitePasswordRehashTests : PasswordRehashTests() {
+  override val backend = TestBackend.SQLITE
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class MySqlPasswordRehashTests : PasswordRehashTests() {
+  override val backend = TestBackend.MYSQL
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class MariaDbPasswordRehashTests : PasswordRehashTests() {
+  override val backend = TestBackend.MARIADB
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class PostgreSqlPasswordRehashTests : PasswordRehashTests() {
+  override val backend = TestBackend.POSTGRESQL
+}

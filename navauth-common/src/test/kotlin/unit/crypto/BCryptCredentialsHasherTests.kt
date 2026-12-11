@@ -18,9 +18,11 @@
 
 package unit.crypto
 
+import at.favre.lib.crypto.bcrypt.BCrypt
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import pl.spcode.navauth.common.infra.crypto.PasswordHash
 import pl.spcode.navauth.common.infra.crypto.hasher.BCryptCredentialsHasher
 
 class BCryptCredentialsHasherTests {
@@ -56,5 +58,25 @@ class BCryptCredentialsHasherTests {
     assertTrue(hasher.verify(password, hashedPassword.passwordHash))
     assertFalse(hasher.verify(password + "a", hashedPassword.passwordHash))
     assertFalse(hasher.verify("a".repeat(200), hashedPassword.passwordHash))
+  }
+
+  @Test
+  fun `a hash with a lower cost needs a rehash, the same or a higher cost does not`() {
+    fun hashWithCost(cost: Int) =
+      PasswordHash(BCrypt.withDefaults().hashToString(cost, "password1".toCharArray()))
+
+    assertTrue(hasher.needsRehash(hashWithCost(4)))
+    assertTrue(hasher.needsRehash(hashWithCost(BCryptCredentialsHasher.COST - 1)))
+    assertFalse(hasher.needsRehash(hashWithCost(BCryptCredentialsHasher.COST)))
+    assertFalse(hasher.needsRehash(hashWithCost(12)))
+    assertFalse(hasher.needsRehash(hasher.hash("password1").passwordHash))
+    // a lower-cost hash still verifies (the cost is read from the hash)
+    assertTrue(hasher.verify("password1", hashWithCost(4)))
+  }
+
+  @Test
+  fun `a hash without a readable cost does not need a rehash`() {
+    assertFalse(hasher.needsRehash(PasswordHash("not-a-bcrypt-hash")))
+    assertFalse(hasher.needsRehash(PasswordHash($$"$2a$xx$abc")))
   }
 }

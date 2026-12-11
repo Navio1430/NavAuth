@@ -125,7 +125,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | P03 | Password rules (length, lowercase, digit, optional uppercase/special, whitespace) | as configured | ✅ ValidatorTests |
 | P04 | TOTP codes, time window | | ✅ TOTP2FATests |
 | P05 | Encryption queue: one task per player, removed on disconnect | | ✅ EncryptionQueueServiceTests |
-| P06 | Hash moved to the configured algorithm on login | | ❌ not implemented |
+| P06 | Hash moved to the configured algorithm on login (`rehashOnLogin`) | a login with the right password stores the password with `hashingAlgorithm` and its settings once the player is logged in; the same password verifies, a wrong one does not | ✅ PasswordRehashTests (all five databases), LoginAuthSessionTests |
 | P07 | Too many login attempts, login/register timeout | kick with the configured message | 🖐 |
 | P08 | `hashingAlgorithm` set to `SHA256`, `SHA512` or a LibreLogin SHA algorithm (they only check imported hashes) | `/register`, `/changepassword`, `/forcesetpassword`, `/forcecracked` answer `unexpectedErrorOccurred` (after `registeringInfo` for `/register`); the console logs an error naming the setting; no account or password changes | ✅ UserCredentialsServiceTests, PasswordHashingCommandsTests |
 | P09 | Password of more than 72 bytes in UTF-8 with `BCRYPT` | refused by the password rules (`registerPasswordInvalidError`); a login with one is a wrong password, no error; 72 bytes work | ✅ ValidatorTests, BCryptCredentialsHasherTests |
@@ -136,6 +136,15 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | P14 | `/setup2fa` without PacketEvents | refused with `twoFactorSetupUnavailable`, no session started | ✅ TwoFactorQrMapSetupTests |
 | P15 | `/generate2faqr` during a setup; `/verify2fa` with a wrong and a right code | the same map again; the map stays after a wrong code and goes when 2FA is enabled | ✅ TwoFactorQrMapSetupTests |
 | P16 | QR on the 128×128 map: typical URI, 64-character issuer and account name, data too large | largest squares, then strongest error correction; decodes with ZXing; at least 2 px per square; too large is refused | ✅ QrMapRendererTests |
+| P20 | Needs-rehash decision per hasher: BCrypt cost, Argon2 type, version, `m`, `t`, `p`, hash length; every other algorithm; a configured algorithm that cannot hash | lower cost or another algorithm → rehash; same or stronger settings → kept (lowering a setting rehashes nothing); `hashingAlgorithm` other than `BCRYPT`/`ARGON2` → nothing rehashed | ✅ BCryptCredentialsHasherTests, Argon2CredentialsHasherTests, PasswordRehashDecisionTests |
+| P21 | Login with a wrong password, a 2FA code used up meanwhile, or a 2FA-only login | no rehash, the stored hash is unchanged | ✅ LoginAuthSessionTests, PasswordRehashTests |
+| P22 | Every imported or older format (BCrypt, PBKDF2 SHA, LibreLogin SHA-256/512, LogIt) with `ARGON2` configured; Argon2 with `BCRYPT` configured; weaker Argon2 settings | stored with the configured algorithm and settings, the same password verifies, the 2FA secret stays | ✅ PasswordRehashTests (all five databases) |
+| P23 | The password is changed or removed between the login and the rehash's write, or both are queued at the same moment | the change is kept, the rehash writes nothing over it | ✅ PasswordRehashTests, UserCredentialsRepositoryTests (all five databases) |
+| P24 | Encryption queue saturated (`encryptionQueueMaxThreads` tasks waiting) | the rehash is skipped, logins and commands run first, the next login rehashes; a queued rehash runs after every waiting task, holds no player's slot and stays queued when the player leaves | ✅ EncryptionQueueServiceTests, PasswordRehashTests |
+| P25 | Two logins of one account while its rehash is still queued | one rehash, the second login queues none | ✅ PasswordRehashTests |
+| P26 | `rehashOnLogin: false` | nothing is rehashed | ✅ PasswordRehashTests |
+| P27 | Rehashing fails to start, the new hash fails, or its write fails | the login succeeds; the old hash stays; the next login tries again | ✅ LoginAuthSessionTests, UserCredentialsServiceTests |
+| P28 | Proxy start | one console line with the stored passwords per algorithm, `hashingAlgorithm` and `rehashOnLogin`; counted in the background | ✅ UserCredentialsServiceTests, UserCredentialsRepositoryTests, PasswordRehashTests (all five databases) |
 
 ### D — Database and upgrades (each test runs on H2, SQLite, MySQL, MariaDB and PostgreSQL)
 
@@ -191,6 +200,7 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | C17 | Backup name taken by another file | that file stays; the backup is `general.yml.bak-before-v1-2` | ✅ ConfigMigrationTests |
 | C18 | `general.yml` is a symbolic link, a hard link or a mount point (a single-file Docker volume), with a migration pending | startup stops before anything is written; the message says why and points to the manual split; the shared file is unchanged. At the current version such a file starts as usual | ✅ ConfigMigrationTests (symbolic and hard links only where the system allows them; the mount check with its `/proc/self/mountinfo` parsing) |
 | C19 | Config files on disk: POSIX file system with `general.yml` readable by its owner only; a new file that is a hard link; a config file after loading and after `/navauth reload` | new files and the backup get the same permissions; the link is written through, not replaced; the file is not left open (Windows can move and delete it) | ✅ ConfigMigrationTests (POSIX parts skipped on Windows) |
+| C35 | `passwords.yml` without `rehashOnLogin` (written before the key existed, also by the split of an older `general.yml`) | `rehashOnLogin: true` added; `hashingAlgorithm` and the other values kept | ✅ ConfigUpgradeTests |
 
 ### A — API and events
 

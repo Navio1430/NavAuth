@@ -44,6 +44,7 @@ we review the code ourselves.
 - [Migration from other plugins](https://navio1430.github.io/NavAuth/docs/migration/migration.html)
 - [Database type migrations](https://navio1430.github.io/NavAuth/docs/migration/database-type-migration.html)
 - Configurable encryption queue
+- [Passwords moved to the configured hashing algorithm on login](https://navio1430.github.io/NavAuth/docs/configuration/passwords.html)
 - Configurable external Mojang profile API usage
 
 ### 🧩 Integrations

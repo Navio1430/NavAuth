@@ -137,4 +137,96 @@ abstract class UserCredentialsRepositoryTests : AbstractRepositoryIntegrationTes
 
     assertNull(credentials.findByUser(user))
   }
+
+  @Test
+  fun `a password is replaced only while the expected one is stored`() {
+    val user = newUser("RehashUser")
+    val other = newUser("OtherUser")
+    val old = HashedPassword(PasswordHash("old-hash"), HashingAlgorithm.BCRYPT)
+    val new = HashedPassword(PasswordHash("new-hash"), HashingAlgorithm.ARGON2)
+    val secret = TOTPSecret("0123456789abcdef")
+    credentials.save(UserCredentials.create(user, old, secret))
+    credentials.save(UserCredentials.create(other, old, null))
+
+    // another algorithm or another hash than the stored one: nothing changes
+    assertEquals(
+      false,
+      credentials.replacePasswordIfUnchanged(
+        user.uuid,
+        HashedPassword(old.passwordHash, HashingAlgorithm.ARGON2),
+        new,
+      ),
+    )
+    assertEquals(
+      false,
+      credentials.replacePasswordIfUnchanged(
+        user.uuid,
+        HashedPassword(PasswordHash("other-hash"), HashingAlgorithm.BCRYPT),
+        new,
+      ),
+    )
+    assertEquals(old, credentials.findByUser(user)?.hashedPassword)
+
+    assertEquals(true, credentials.replacePasswordIfUnchanged(user.uuid, old, new))
+    val stored = assertNotNull(credentials.findByUser(user))
+    assertEquals(new, stored.hashedPassword)
+    assertEquals(secret, stored.totpSecret)
+    // the other account with the same hash is untouched
+    assertEquals(old, credentials.findByUser(other)?.hashedPassword)
+
+    // the second of two replacements of the same hash changes nothing
+    assertEquals(
+      false,
+      credentials.replacePasswordIfUnchanged(
+        user.uuid,
+        old,
+        HashedPassword(PasswordHash("third-hash"), HashingAlgorithm.BCRYPT),
+      ),
+    )
+    assertEquals(new, credentials.findByUser(user)?.hashedPassword)
+  }
+
+  @Test
+  fun `a removed password or a missing row is never replaced`() {
+    val old = HashedPassword(PasswordHash("old-hash"), HashingAlgorithm.BCRYPT)
+    val new = HashedPassword(PasswordHash("new-hash"), HashingAlgorithm.ARGON2)
+    val twoFactorOnly = newUser("TwoFactorOnly")
+    credentials.save(UserCredentials.create(twoFactorOnly, null, TOTPSecret("0123456789abcdef")))
+    val withoutRow = newUser("WithoutRow")
+
+    assertEquals(false, credentials.replacePasswordIfUnchanged(twoFactorOnly.uuid, old, new))
+    assertEquals(false, credentials.replacePasswordIfUnchanged(withoutRow.uuid, old, new))
+
+    assertNull(credentials.findByUser(twoFactorOnly)?.hashedPassword)
+    assertNull(credentials.findByUser(withoutRow))
+  }
+
+  @Test
+  fun `stored passwords are counted per hashing algorithm`() {
+    assertEquals(emptyMap(), credentials.countPasswordsByAlgorithm())
+
+    fun store(name: String, algorithm: HashingAlgorithm?) {
+      credentials.save(
+        UserCredentials.create(
+          newUser(name),
+          algorithm?.let { HashedPassword(PasswordHash("hash-$name"), it) },
+          if (algorithm == null) TOTPSecret("0123456789abcdef") else null,
+        )
+      )
+    }
+    store("Bcrypt1", HashingAlgorithm.BCRYPT)
+    store("Bcrypt2", HashingAlgorithm.BCRYPT)
+    store("Argon1", HashingAlgorithm.ARGON2)
+    store("Libre1", HashingAlgorithm.LIBRELOGIN_SHA256)
+    store("TotpOnly1", null)
+
+    assertEquals(
+      mapOf(
+        HashingAlgorithm.BCRYPT to 2L,
+        HashingAlgorithm.ARGON2 to 1L,
+        HashingAlgorithm.LIBRELOGIN_SHA256 to 1L,
+      ),
+      credentials.countPasswordsByAlgorithm(),
+    )
+  }
 }

@@ -30,13 +30,23 @@ class BCryptCredentialsHasher : CredentialsHasher {
     /** BCrypt reads at most this many bytes of a UTF-8 password; longer ones cannot be hashed. */
     const val MAX_PASSWORD_BYTES = 72
 
+    /** The cost (log2 of the rounds) of every new hash. */
+    const val COST = 10
+
     private val hasher: BCrypt.Hasher = BCrypt.withDefaults()
     private val verifier: BCrypt.Verifyer = BCrypt.verifyer()
   }
 
   override fun hash(password: String): HashedPassword {
-    val hash: String = hasher.hashToString(10, password.toCharArray())
+    val hash: String = hasher.hashToString(COST, password.toCharArray())
     return HashedPassword(PasswordHash(hash), HashingAlgorithm.BCRYPT)
+  }
+
+  /** A hash with a lower cost than [COST]; a higher cost is kept. */
+  override fun needsRehash(passwordHash: PasswordHash): Boolean {
+    // $<version>$<cost>$<salt><hash>
+    val cost = passwordHash.value.split('$').getOrNull(2)?.toIntOrNull() ?: return false
+    return cost < COST
   }
 
   override fun verify(password: String, passwordHash: PasswordHash): Boolean {

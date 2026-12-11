@@ -19,6 +19,8 @@
 package pl.spcode.navauth.common.domain.credentials
 
 import pl.spcode.navauth.common.domain.user.User
+import pl.spcode.navauth.common.domain.user.UserUuid
+import pl.spcode.navauth.common.infra.crypto.HashedPassword
 
 interface UserCredentialsRepository {
 
@@ -32,4 +34,19 @@ interface UserCredentialsRepository {
   fun findByUser(user: User): UserCredentials?
 
   fun deleteByUser(user: User)
+
+  /**
+   * Replaces the password of [userUuid] with [newPassword] only while the stored password is still
+   * [expected] (same hash and algorithm), in one statement; the 2FA secret stays.
+   *
+   * @return whether a row was changed (false: the password was changed or removed meanwhile)
+   */
+  fun replacePasswordIfUnchanged(
+    userUuid: UserUuid,
+    expected: HashedPassword,
+    newPassword: HashedPassword,
+  ): Boolean
+
+  /** The number of stored passwords per hashing algorithm; algorithms without one are left out. */
+  fun countPasswordsByAlgorithm(): Map<HashingAlgorithm, Long>
 }

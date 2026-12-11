@@ -25,17 +25,24 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.util.UUID
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import pl.spcode.navauth.common.application.credentials.CredentialsHasher
 import pl.spcode.navauth.common.application.credentials.CredentialsHasherFactory
+import pl.spcode.navauth.common.application.credentials.PasswordRehashResult
 import pl.spcode.navauth.common.application.credentials.UserCredentialsService
 import pl.spcode.navauth.common.application.credentials.queue.EncryptionQueueService
 import pl.spcode.navauth.common.config.PasswordsConfig
 import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
+import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
 import pl.spcode.navauth.common.domain.user.UserUuid
+import pl.spcode.navauth.common.infra.crypto.HashedPassword
+import pl.spcode.navauth.common.infra.crypto.PasswordHash
 import pl.spcode.navauth.common.infra.crypto.TOTP2FA
 
 class UserCredentialsServiceTests :
@@ -123,6 +130,93 @@ class UserCredentialsServiceTests :
           cause.message shouldContain "BCRYPT or ARGON2"
           verify(exactly = 0) { queue.submitTask(any(), any(), any()) }
         }
+    }
+
+    test("the startup line lists the stored passwords per algorithm and the rehash settings") {
+      val service =
+        UserCredentialsService(
+          mockk(relaxed = true),
+          mockk(relaxed = true),
+          CredentialsHasherFactory(
+            PasswordsConfig().apply { hashingAlgorithm = HashingAlgorithm.ARGON2 }
+          ),
+          mockk(relaxed = true),
+          mockk(relaxed = true),
+        )
+
+      service.describePasswordAlgorithms(
+        mapOf(HashingAlgorithm.LIBRELOGIN_SHA256 to 12L, HashingAlgorithm.BCRYPT to 1520L)
+      ) shouldBe
+        "Stored passwords per hashing algorithm: BCRYPT 1520, LIBRELOGIN_SHA256 12 " +
+          "(hashingAlgorithm: ARGON2, rehashOnLogin: true)"
+      service.describePasswordAlgorithms(emptyMap()) shouldBe
+        "Stored passwords per hashing algorithm: none (hashingAlgorithm: ARGON2, rehashOnLogin: true)"
+    }
+
+    fun rehashService(
+      repository: UserCredentialsRepository,
+      hasher: CredentialsHasher,
+    ): UserCredentialsService {
+      val factory =
+        mockk<CredentialsHasherFactory> {
+          every { passwordsConfig } returns PasswordsConfig()
+          every { needsRehash(any()) } returns true
+          every { createDefaultHasher() } returns hasher
+        }
+      val queue =
+        mockk<EncryptionQueueService> {
+          every { submitLowPriorityTask(any()) } answers
+            {
+              firstArg<() -> Unit>().invoke()
+              true
+            }
+        }
+      val inline =
+        mockk<ThreadPoolExecutor> {
+          every { execute(any()) } answers { firstArg<Runnable>().run() }
+        }
+      return UserCredentialsService(repository, mockk(relaxed = true), factory, queue, inline)
+    }
+
+    fun passwordCredentials() =
+      UserCredentials.create(
+        UserUuid(UUID.randomUUID()),
+        HashedPassword(PasswordHash("stored-hash"), HashingAlgorithm.BCRYPT),
+        null,
+      )
+
+    test("a rehash whose hashing fails stores nothing and does not throw") {
+      val repository = mockk<UserCredentialsRepository>()
+      val hasher = mockk<CredentialsHasher> { every { hash(any()) } throws IllegalStateException() }
+      val service = rehashService(repository, hasher)
+
+      service.rehashAfterLogin(passwordCredentials(), "password1").get() shouldBe
+        PasswordRehashResult.FAILED
+      verify(exactly = 0) { repository.replacePasswordIfUnchanged(any(), any(), any()) }
+    }
+
+    test("a rehash whose write fails keeps the old hash and the next login tries again") {
+      val credentials = passwordCredentials()
+      val newHash = HashedPassword(PasswordHash("new-hash"), HashingAlgorithm.ARGON2)
+      val repository =
+        mockk<UserCredentialsRepository> {
+          every { replacePasswordIfUnchanged(any(), any(), any()) } throws
+            IllegalStateException() andThen
+            true
+        }
+      val hasher = mockk<CredentialsHasher> { every { hash("password1") } returns newHash }
+      val service = rehashService(repository, hasher)
+
+      service.rehashAfterLogin(credentials, "password1").get() shouldBe PasswordRehashResult.FAILED
+      service.rehashAfterLogin(credentials, "password1").get() shouldBe
+        PasswordRehashResult.REHASHED
+      verify(exactly = 2) {
+        repository.replacePasswordIfUnchanged(
+          credentials.userUuid,
+          credentials.hashedPassword!!,
+          newHash,
+        )
+      }
     }
 
     test("a wrong TOTP code is refused") {
