@@ -89,8 +89,8 @@ fun checkNettyIsVelocitys(jar: java.io.File) {
       when {
         entry.isDirectory -> {}
         name.startsWith("io/netty/") && bundled.none { name.startsWith(it) } -> problems += name
-        name.endsWith(".class") && zip.getInputStream(entry).use { it.readBytes() }.contains(relocated) ->
-          problems += name
+        name.endsWith(".class") &&
+          zip.getInputStream(entry).use { it.readBytes() }.contains(relocated) -> problems += name
       }
       if (problems.size >= 5) break
     }
