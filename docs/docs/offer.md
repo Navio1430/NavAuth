@@ -50,7 +50,6 @@ Cracking the whole database of a bad plugin takes less than a **FEW MINUTES**.
 - floodgate support
 - minecraft dialogs support for login/register
 - whitelist for offline players
-- password hashing algorithm auto-migration
 - protected permission groups -> no way of changing passwords etc.
 
 ## 2FA Support

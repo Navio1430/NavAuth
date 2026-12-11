@@ -20,7 +20,10 @@ package pl.spcode.navauth.common.infra.persistence.impl.credentials
 
 import com.google.inject.Inject
 import java.util.UUID
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.count
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.vendors.MysqlDialect
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -29,9 +32,12 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
+import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
 import pl.spcode.navauth.common.domain.user.User
+import pl.spcode.navauth.common.domain.user.UserUuid
+import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
 import pl.spcode.navauth.common.infra.persistence.mapper.toUserCredentials
 
@@ -102,4 +108,31 @@ class UserCredentialsRepositoryImpl @Inject constructor(private val database: Da
       }
     }
   }
+
+  override fun replacePasswordIfUnchanged(
+    userUuid: UserUuid,
+    expected: HashedPassword,
+    newPassword: HashedPassword,
+  ): Boolean =
+    transaction(database) {
+      // one conditional UPDATE: a password changed or removed meanwhile matches no row
+      CredentialsTable.update({
+        (CredentialsTable.uuid eq userUuid.value) and
+          (CredentialsTable.passwordHash eq expected.passwordHash.value) and
+          (CredentialsTable.algo eq expected.algo)
+      }) { stmt ->
+        stmt[passwordHash] = newPassword.passwordHash.value
+        stmt[algo] = newPassword.algo
+      } > 0
+    }
+
+  override fun countPasswordsByAlgorithm(): Map<HashingAlgorithm, Long> =
+    transaction(database) {
+      val count = CredentialsTable.uuid.count()
+      CredentialsTable.select(CredentialsTable.algo, count)
+        .where { CredentialsTable.passwordHash.isNotNull() and CredentialsTable.algo.isNotNull() }
+        .groupBy(CredentialsTable.algo)
+        .mapNotNull { row -> row[CredentialsTable.algo]?.let { it to row[count] } }
+        .toMap()
+    }
 }

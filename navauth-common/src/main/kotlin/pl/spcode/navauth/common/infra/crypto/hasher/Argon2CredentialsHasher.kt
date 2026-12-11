@@ -97,6 +97,22 @@ class Argon2CredentialsHasher(
     return MessageDigest.isEqual(parsed.hash, testHash)
   }
 
+  /**
+   * A hash that is not Argon2id version 19, or has less memory, fewer iterations, a lower
+   * parallelism, a shorter hash or a shorter salt than this hasher writes. A stronger setting is
+   * kept: lowering a setting in the config never rehashes stored passwords.
+   */
+  override fun needsRehash(passwordHash: PasswordHash): Boolean {
+    val parsed = runCatching { parsePhcString(passwordHash.value) }.getOrNull() ?: return false
+    return parsed.type != Argon2Parameters.ARGON2_id ||
+      parsed.version < Argon2Parameters.ARGON2_VERSION_13 ||
+      parsed.memoryKb < memoryKb ||
+      parsed.iterations < iterations ||
+      parsed.parallelism < parallelism ||
+      parsed.hash.size < hashLength ||
+      parsed.salt.size < SALT_LENGTH
+  }
+
   @Suppress("ArrayInDataClass")
   data class ParsedArgon2(
     val type: Int,

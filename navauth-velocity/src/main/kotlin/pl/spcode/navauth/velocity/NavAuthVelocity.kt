@@ -38,6 +38,7 @@ import org.bstats.velocity.Metrics
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.api.NavAuthAPI
+import pl.spcode.navauth.common.application.credentials.UserCredentialsService
 import pl.spcode.navauth.common.application.database.DatabaseIntegrityService
 import pl.spcode.navauth.common.command.exception.MissingPermissionException
 import pl.spcode.navauth.common.command.exception.UserResolveException
@@ -138,6 +139,9 @@ constructor(
       registerListeners(injector)
       registerCommands(injector)
       registerQrMap(injector, packetEventsLoaded)
+
+      // in the background: a large credentials table must not delay the startup
+      injector.getInstance(UserCredentialsService::class.java).logPasswordAlgorithmCounts()
     } catch (ex: Throwable) {
       // a LinkageError (missing bundled class) must stop the proxy too, never leave it without auth
       logger.error("Could not initialize NavAuth plugin, shutting down the server...", ex)

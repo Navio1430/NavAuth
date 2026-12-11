@@ -23,10 +23,10 @@ import com.google.inject.Singleton
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.PriorityBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.application.credentials.queue.EncryptionQueueService
@@ -43,6 +43,9 @@ class EncryptionQueueServiceImpl @Inject constructor(private val config: Encrypt
   private val workQueue = GrowFirstQueue()
   private val activeTasks = ConcurrentHashMap<UUID, EncryptionTask>()
 
+  /** Submission order; tasks of one priority run in this order. */
+  private val sequence = AtomicLong()
+
   private val executor: ThreadPoolExecutor =
     ThreadPoolExecutor(
       config.encryptionQueueMinThreads,
@@ -52,14 +55,8 @@ class EncryptionQueueServiceImpl @Inject constructor(private val config: Encrypt
       workQueue,
       Executors.defaultThreadFactory(),
     ) { runnable, _ ->
-      val runner = runnable as EncryptionTaskRunner
-      try {
-        workQueue.put(runner)
-      } catch (e: InterruptedException) {
-        activeTasks.remove(runner.task.playerId)
-        Thread.currentThread().interrupt()
-        throw RejectedExecutionException("Interrupted while waiting for queue slot", e)
-      }
+      // the pool is full: the task waits (the queue is unbounded and never blocks)
+      workQueue.enqueue(runnable)
     }
 
   init {
@@ -84,7 +81,18 @@ class EncryptionQueueServiceImpl @Inject constructor(private val config: Encrypt
       Unit
     }
 
-    executor.execute(EncryptionTaskRunner(playerId, task, finishTask, logger))
+    executor.execute(
+      EncryptionTaskRunner(sequence.incrementAndGet(), playerId, task, finishTask, logger)
+    )
+  }
+
+  override fun submitLowPriorityTask(operation: () -> Unit): Boolean {
+    // not atomic with the enqueue: concurrent submissions may pass together, a few over the limit
+    if (workQueue.size >= config.encryptionQueueMaxThreads) {
+      return false
+    }
+    executor.execute(LowPriorityTaskRunner(sequence.incrementAndGet(), operation, logger))
+    return true
   }
 
   override fun isTaskQueued(playerId: UUID): Boolean {
@@ -108,12 +116,16 @@ class EncryptionQueueServiceImpl @Inject constructor(private val config: Encrypt
     return false
   }
 
+  /** Every task the executor gets: waiting tasks run by [priority] (lower first), then in order. */
+  private abstract class QueuedRunnable(val priority: Int, val sequence: Long) : Runnable
+
   private class EncryptionTaskRunner(
+    sequence: Long,
     val playerId: UUID,
     val task: EncryptionTask,
     private val finishTask: () -> Unit,
     private val logger: Logger,
-  ) : Runnable {
+  ) : QueuedRunnable(PRIORITY_NORMAL, sequence) {
     override fun run() {
       val result = runCatching { task.run(finishTask) }
       if (result.isFailure) {
@@ -123,13 +135,31 @@ class EncryptionQueueServiceImpl @Inject constructor(private val config: Encrypt
     }
   }
 
+  private class LowPriorityTaskRunner(
+    sequence: Long,
+    private val operation: () -> Unit,
+    private val logger: Logger,
+  ) : QueuedRunnable(PRIORITY_LOW, sequence) {
+    override fun run() {
+      val result = runCatching { operation() }
+      if (result.isFailure) {
+        logger.warn("Low-priority EncryptionTask failed", result.exceptionOrNull())
+      }
+    }
+  }
+
   /**
    * A `ThreadPoolExecutor` starts threads past its core size only when its queue refuses a task,
    * and an unbounded queue never does. This queue refuses while every thread is busy and the pool
    * is below `encryptionQueueMaxThreads`, so the pool grows first; the rejection handler queues a
-   * task that finds the pool full.
+   * task that finds the pool full with [enqueue]. Waiting tasks leave by priority, so a
+   * low-priority task waits behind every login.
    */
-  private class GrowFirstQueue : LinkedBlockingQueue<Runnable>() {
+  private class GrowFirstQueue :
+    PriorityBlockingQueue<Runnable>(
+      16,
+      compareBy<Runnable>({ (it as QueuedRunnable).priority }, { (it as QueuedRunnable).sequence }),
+    ) {
     @Volatile var executor: ThreadPoolExecutor? = null
 
     override fun offer(element: Runnable): Boolean {
@@ -141,5 +171,15 @@ class EncryptionQueueServiceImpl @Inject constructor(private val config: Encrypt
       }
       return super.offer(element)
     }
+
+    /** Queues [element] whatever the pool state (`put` and `add` would call [offer]). */
+    fun enqueue(element: Runnable) {
+      super.offer(element)
+    }
+  }
+
+  private companion object {
+    const val PRIORITY_NORMAL = 0
+    const val PRIORITY_LOW = 1
   }
 }

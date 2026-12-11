@@ -20,7 +20,7 @@ Paths: `common/â€¦` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/â
 | `common/config/migration/` | config migrations: `ConfigMigrator` (runs them), `ConfigMigration` (one step), `ConfigMigrations.ALL` (the list), `ConfigMigrationContext` (what a step works with), `ConfigYaml` (YAML node trees), `ConfigFileStore` (atomic writes), `ConfigFileLinks` (links and mount points), `SplitGeneralConfigMigration` (version 1) |
 | `common/config/GeneralConfig.kt` | `general.yml`: `configVersion`, servers, login/registration times and attempts, `maxPreAuthHold`, `descriptiveInvalidSession*` |
 | `common/infra/database/DatabaseConfig.kt` | `database.yml` (also `sourceDatabaseConfig` of `migration.yml`) |
-| `common/config/PasswordsConfig.kt` | `passwords.yml`: password rules, `hashingAlgorithm`, nested `Argon2Config` (`argon2`) and `EncryptionQueueConfig` (`encryptionQueueConfig`) |
+| `common/config/PasswordsConfig.kt` | `passwords.yml`: password rules, `hashingAlgorithm`, `rehashOnLogin`, nested `Argon2Config` (`argon2`) and `EncryptionQueueConfig` (`encryptionQueueConfig`) |
 | `common/config/TwoFactorAuthConfig.kt`, `UsernamesConfig.kt`, `MojangAPIConfig.kt` | `two-factor.yml`, `usernames.yml`, `premium-lookups.yml` |
 | `common/config/RedisConfig.kt`, `DatabaseCacheConfig.kt` | `redis.yml` (off by default), `database-cache.yml` ([caching-and-redis.md](caching-and-redis.md)) |
 | `common/config/MessagesConfig.kt` | `messages.yml`: top-level `TextComponent` kick texts, `multification:` section (`NoticesConfig`) of `Notice`s |

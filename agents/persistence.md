@@ -140,6 +140,11 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
     On MySQL/MariaDB it reads first (a plain `SELECT`): an `UPDATE` that finds nothing takes a gap
     lock (see Traps). Elsewhere it updates first: on SQLite a read before a write in a transaction
     fails at once with `SQLITE_BUSY` when another connection holds a read.
+  - `UserCredentialsRepository.replacePasswordIfUnchanged` (rehash on login) is a conditional
+    `UPDATE` (`uuid`, `passwordHash` and `algo` in the `WHERE`), so a password changed meanwhile
+    is never overwritten ([accounts.md](accounts.md#rehash-on-login)). On MySQL/MariaDB its
+    `passwordHash = ?` compares without letter case (collation, see Traps); two hashes with
+    random salts never differ only in case.
   - Both user writes turn a violated key into the error of the check before the write:
     `UsernameAlreadyTakenException` (name in any letter case; on insert also the uuid) or
     `MojangAccountAlreadyLinkedException` (`mapAccountKeyViolations`). The violation is recognised

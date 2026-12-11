@@ -24,12 +24,16 @@ import com.google.inject.name.Named
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletableFuture.completedFuture
+import java.util.concurrent.CompletionException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ThreadPoolExecutor
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.application.credentials.queue.EncryptionQueueService
 import pl.spcode.navauth.common.domain.common.TransactionService
 import pl.spcode.navauth.common.domain.credentials.CredentialsSummary
+import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.domain.credentials.TOTPSecret
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
@@ -53,6 +57,9 @@ constructor(
 
   /** The last TOTP time step accepted per account (see [verifyCode]). */
   private val usedTotpSteps = UsedTotpSteps()
+
+  /** Accounts whose password rehash is queued or running (see [rehashAfterLogin]). */
+  private val pendingRehashes: MutableSet<UserUuid> = ConcurrentHashMap.newKeySet()
 
   fun findCredentials(user: User): UserCredentials? {
     return credentialsRepository.findByUser(user)
@@ -197,6 +204,136 @@ constructor(
       },
     )
     return future
+  }
+
+  /**
+   * Called after a successful login with [password], which matched the stored hash in
+   * [credentials]. When `rehashOnLogin` (`passwords.yml`) is on and that hash does not use the
+   * configured algorithm and settings ([CredentialsHasherFactory.needsRehash]), hashes the password
+   * again as a low-priority task of the encryption queue (behind every login, skipped while the
+   * queue is saturated), then stores it on the `db` executor only while the stored hash is still
+   * the one in [credentials]: a password change at the same time wins. At most one rehash per
+   * account is queued or running.
+   *
+   * Never throws and never waits; the future tells what happened.
+   */
+  fun rehashAfterLogin(
+    credentials: UserCredentials,
+    password: String,
+  ): CompletableFuture<PasswordRehashResult> {
+    val verified =
+      credentials.hashedPassword ?: return completedFuture(PasswordRehashResult.NOT_NEEDED)
+    val account = credentials.userUuid
+    try {
+      if (!credentialsHasherFactory.passwordsConfig.rehashOnLogin) {
+        return completedFuture(PasswordRehashResult.DISABLED)
+      }
+      if (!credentialsHasherFactory.needsRehash(verified)) {
+        return completedFuture(PasswordRehashResult.NOT_NEEDED)
+      }
+      if (!pendingRehashes.add(account)) {
+        return completedFuture(PasswordRehashResult.ALREADY_QUEUED)
+      }
+    } catch (ex: RuntimeException) {
+      logRehashFailure(account, ex)
+      return completedFuture(PasswordRehashResult.FAILED)
+    }
+
+    val result =
+      try {
+        enqueueRehash(account, verified, password)
+      } catch (ex: RuntimeException) {
+        logRehashFailure(account, ex)
+        completedFuture(PasswordRehashResult.FAILED)
+      }
+    return result.whenComplete { _, _ -> pendingRehashes.remove(account) }
+  }
+
+  private fun enqueueRehash(
+    account: UserUuid,
+    verified: HashedPassword,
+    password: String,
+  ): CompletableFuture<PasswordRehashResult> {
+    val hasher = credentialsHasherFactory.createDefaultHasher()
+    val hashed = CompletableFuture<HashedPassword>()
+    val queued = encryptionQueueService.submitLowPriorityTask {
+      try {
+        hashed.complete(hasher.hash(password))
+      } catch (ex: Throwable) {
+        hashed.completeExceptionally(ex)
+      }
+    }
+    if (!queued) {
+      logger.debug("Password rehash of user id='{}' skipped: the encryption queue is busy", account)
+      return completedFuture(PasswordRehashResult.QUEUE_SATURATED)
+    }
+
+    return hashed
+      .thenApplyAsync(
+        { newPassword ->
+          if (credentialsRepository.replacePasswordIfUnchanged(account, verified, newPassword)) {
+            logger.debug(
+              "Password of user id='{}' rehashed from {} to {}",
+              account,
+              verified.algo,
+              newPassword.algo,
+            )
+            PasswordRehashResult.REHASHED
+          } else {
+            PasswordRehashResult.PASSWORD_CHANGED
+          }
+        },
+        dbExecutor,
+      )
+      .exceptionally { ex ->
+        logRehashFailure(account, (ex as? CompletionException)?.cause ?: ex)
+        PasswordRehashResult.FAILED
+      }
+  }
+
+  private fun logRehashFailure(account: UserUuid, ex: Throwable) {
+    // the exception's class only: database exceptions quote the statement with its values (hashes)
+    logger.warn(
+      "Could not rehash the password of user id='{}' ({}); the old hash stays and is tried again " +
+        "at the next login",
+      account,
+      ex.javaClass.name,
+    )
+  }
+
+  /**
+   * Logs how many stored passwords use each hashing algorithm ([describePasswordAlgorithms]). Runs
+   * on the `db` executor, so startup does not wait for the count.
+   */
+  fun logPasswordAlgorithmCounts(): CompletableFuture<Void> =
+    CompletableFuture.runAsync(
+        {
+          val counts = credentialsRepository.countPasswordsByAlgorithm()
+          logger.info(describePasswordAlgorithms(counts))
+        },
+        dbExecutor,
+      )
+      .exceptionally { ex ->
+        logger.warn(
+          "Could not count the stored passwords per hashing algorithm ({})",
+          ((ex as? CompletionException)?.cause ?: ex).javaClass.name,
+        )
+        null
+      }
+
+  /**
+   * One line: the number of stored passwords per algorithm, with `hashingAlgorithm` and
+   * `rehashOnLogin`.
+   */
+  fun describePasswordAlgorithms(counts: Map<HashingAlgorithm, Long>): String {
+    val config = credentialsHasherFactory.passwordsConfig
+    val perAlgorithm =
+      HashingAlgorithm.entries
+        .filter { (counts[it] ?: 0) > 0 }
+        .joinToString(", ") { "$it ${counts[it]}" }
+        .ifEmpty { "none" }
+    return "Stored passwords per hashing algorithm: $perAlgorithm (hashingAlgorithm: " +
+      "${config.hashingAlgorithm}, rehashOnLogin: ${config.rehashOnLogin})"
   }
 
   /**

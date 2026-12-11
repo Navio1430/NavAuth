@@ -23,10 +23,12 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import pl.spcode.navauth.common.domain.credentials.CredentialsSummary
+import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
 import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserUuid
+import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
 
 /**
@@ -50,6 +52,21 @@ constructor(
     write(userCredentials.userUuid) { delegate.insert(userCredentials) }
 
   override fun deleteByUser(user: User) = write(user.uuid) { delegate.deleteByUser(user) }
+
+  override fun replacePasswordIfUnchanged(
+    userUuid: UserUuid,
+    expected: HashedPassword,
+    newPassword: HashedPassword,
+  ): Boolean {
+    var changed = false
+    write(userUuid) {
+      changed = delegate.replacePasswordIfUnchanged(userUuid, expected, newPassword)
+    }
+    return changed
+  }
+
+  override fun countPasswordsByAlgorithm(): Map<HashingAlgorithm, Long> =
+    delegate.countPasswordsByAlgorithm()
 
   private fun write(uuid: UserUuid, block: () -> Unit) {
     transaction(database) {

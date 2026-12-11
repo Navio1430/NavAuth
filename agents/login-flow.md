@@ -81,7 +81,8 @@ before changing it.
    in PostLogin, not when the limbo is reached, unless the session was held. `maxLoginAttempts` wrong passwords kick; a login
    session verifies one attempt at a time ([accounts.md](accounts.md#encryption-queue)). On success
    the session is authenticated (`UserAuthenticatedEvent`) and the player is sent to the initial
-   server (`VelocityServerConnectService`).
+   server (`VelocityServerConnectService`); after a password login the stored hash may then be
+   rehashed in the background ([accounts.md](accounts.md#rehash-on-login)).
 7. **Disconnect** closes the auth session and removes the player's hashing task from the queue.
 
 ## Pre-auth hold

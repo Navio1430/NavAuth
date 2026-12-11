@@ -21,6 +21,7 @@ package pl.spcode.navauth.common.application.credentials
 import com.google.inject.Inject
 import pl.spcode.navauth.common.config.PasswordsConfig
 import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
+import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.crypto.hasher.Argon2CredentialsHasher
 import pl.spcode.navauth.common.infra.crypto.hasher.BCryptCredentialsHasher
 import pl.spcode.navauth.common.infra.crypto.hasher.LibreLoginLogitCredentialsHasher
@@ -28,6 +29,12 @@ import pl.spcode.navauth.common.infra.crypto.hasher.LibreLoginSHACredentialsHash
 import pl.spcode.navauth.common.infra.crypto.hasher.SHACredentialsHasher
 
 class CredentialsHasherFactory @Inject constructor(val passwordsConfig: PasswordsConfig) {
+
+  companion object {
+    /** The algorithms [createDefaultHasher] can hash new passwords with. */
+    val NEW_PASSWORD_ALGORITHMS: Set<HashingAlgorithm> =
+      setOf(HashingAlgorithm.BCRYPT, HashingAlgorithm.ARGON2)
+  }
 
   /**
    * The hasher for new passwords, from `hashingAlgorithm` of `passwords.yml`.
@@ -44,6 +51,18 @@ class CredentialsHasherFactory @Inject constructor(val passwordsConfig: Password
             "(it only checks passwords imported from another plugin). Set it to BCRYPT or ARGON2."
         )
     }
+  }
+
+  /**
+   * Whether [stored] should be replaced by a new hash of the same password: its algorithm is not
+   * the configured `hashingAlgorithm`, or the configured hasher writes stronger settings
+   * ([CredentialsHasher.needsRehash]). False when the configured algorithm cannot hash new
+   * passwords.
+   */
+  fun needsRehash(stored: HashedPassword): Boolean {
+    val configured = passwordsConfig.hashingAlgorithm
+    if (configured !in NEW_PASSWORD_ALGORITHMS) return false
+    return stored.algo != configured || createDefaultHasher().needsRehash(stored.passwordHash)
   }
 
   fun createHasher(algo: HashingAlgorithm): CredentialsHasher {

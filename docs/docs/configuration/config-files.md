@@ -7,7 +7,7 @@ file of their own, and `messages.yml` holds every text players see.
 | --- | --- |
 | `general.yml` | servers (`initialServers`, `limboServers`), login and registration times and attempts, the pre-auth hold limit, the invalid session message, and `configVersion` |
 | `database.yml` | the database connection ([database](/general/database)) |
-| `passwords.yml` | password rules, the hashing algorithm and its Argon2 settings, and the encryption queue (`encryptionQueueConfig`): how many passwords are hashed or checked at the same time |
+| `passwords.yml` | password rules, the hashing algorithm and its Argon2 settings, rehashing on login ([passwords and hashing](/configuration/passwords)), and the encryption queue (`encryptionQueueConfig`): how many passwords are hashed or checked at the same time |
 | `two-factor.yml` | what authenticator apps show for [2FA](/general/2fa) |
 | `usernames.yml` | which names players may join with (`usernamePattern`) |
 | `premium-lookups.yml` | the profile APIs that tell whether a name is premium, and how long their answers are kept ([premium name lookups](/configuration/premium-name-lookups)) |

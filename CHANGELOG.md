@@ -125,6 +125,17 @@
 + H2 errors in the log show their message (before: only "Message ... not found" and the code)
 ```
 
+**Password rehash**
+```diff
++ A player who logs in with their password and whose stored hash uses another algorithm than
+  hashingAlgorithm, or weaker settings (lower Argon2 memory, iterations or parallelism, a lower
+  BCrypt cost), gets the password hashed again with the configured algorithm and settings. Players
+  notice nothing: the login does not wait for it, and the password keeps working
++ The rehash waits behind every login in the encryption queue and is skipped while the queue is
+  busy (the next login does it). A password changed at the same moment is kept
++ The console shows on startup how many stored passwords use each hashing algorithm
+```
+
 ### Config
 **General** config (`general.yml`):
 ```diff
@@ -147,6 +158,7 @@
 ```diff
 + the keys of passwordsConfig
 + encryptionQueueConfig
++ rehashOnLogin
 ```
 
 **Two-factor** config (`two-factor.yml`, new file):
@@ -296,6 +308,15 @@
 - At most 100 000 premium answers are kept in memory (`profileCacheMaxSize`; before: no limit).
 - Downgrading: an older NavAuth ignores `redis.yml`, `database-cache.yml` and the new keys of
   `premium-lookups.yml`.
+- `rehashOnLogin` (new in `passwords.yml`) is on after the update: players whose stored hash uses
+  another algorithm than `hashingAlgorithm` or weaker settings (for example passwords imported from
+  another plugin) are rehashed at their next login. Such a login costs about double the CPU of a
+  normal login (the old hash is checked, then the new one is made), once per player. Switching
+  `hashingAlgorithm` or raising the Argon2 settings later starts such a wave again: expect more CPU
+  usage while most players log in for the first time. The startup line in the console shows how
+  many passwords use each algorithm. Set `rehashOnLogin: false` to keep every hash as it is.
+- Rehashed passwords are BCrypt or Argon2 hashes, which every earlier NavAuth release checks: a
+  rollback keeps them working.
 
 
 ## 0.4.0

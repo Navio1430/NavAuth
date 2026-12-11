@@ -47,6 +47,16 @@ interface EncryptionQueueService {
     onCancelled: () -> Unit,
   )
 
+  /**
+   * Submits work that may wait or be skipped (a password rehash after a login). It runs only after
+   * every waiting [submitTask] task, holds no player's slot and is not removed by [dequeueTask].
+   * When the queue is saturated (at least `encryptionQueueMaxThreads` tasks are waiting), nothing
+   * is queued.
+   *
+   * @return false when the task was dropped because the queue is saturated
+   */
+  fun submitLowPriorityTask(operation: () -> Unit): Boolean
+
   fun dequeueTask(playerId: UUID): Boolean
 
   fun isTaskQueued(playerId: UUID): Boolean

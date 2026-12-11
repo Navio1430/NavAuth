@@ -232,6 +232,35 @@ class ConfigUpgradeTests :
       file.readText() shouldContain "configVersion: 0"
     }
 
+    test("general.yml from 0.4.0 split into passwords.yml gets rehashOnLogin switched on") {
+      val folder = pluginFolderWith("general-0.4.0.yml")
+
+      val config = start(folder).getInstance(PasswordsConfig::class.java)
+
+      config.rehashOnLogin shouldBe true
+      config.hashingAlgorithm shouldBe HashingAlgorithm.ARGON2
+      Files.readString(folder.resolve("passwords.yml")) shouldContain "rehashOnLogin: true"
+    }
+
+    test("passwords.yml without rehashOnLogin gets it switched on and keeps the algorithm") {
+      val folder = ConfigTestFiles.newPluginFolder()
+      start(folder) // writes the current layout
+      val file = folder.resolve("passwords.yml")
+      val withoutKey =
+        Files.readAllLines(file)
+          .filterNot { it.trimStart().startsWith("rehashOnLogin:") }
+          .joinToString(System.lineSeparator())
+          .replace("hashingAlgorithm: BCRYPT", "hashingAlgorithm: ARGON2")
+      Files.writeString(file, withoutKey)
+      Files.readString(file) shouldNotContain "rehashOnLogin:"
+
+      val config = start(folder).getInstance(PasswordsConfig::class.java)
+
+      config.rehashOnLogin shouldBe true
+      config.hashingAlgorithm shouldBe HashingAlgorithm.ARGON2
+      Files.readString(file) shouldContain "rehashOnLogin: true"
+    }
+
     test("messages.yml without a key added in 0.4.0 gets its default and keeps the rest") {
       val file = tempFile()
       load(MessagesConfig::class, file)

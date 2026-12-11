@@ -21,6 +21,8 @@ package pl.spcode.navauth.common.infra.auth
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import pl.spcode.navauth.api.domain.auth.AuthSessionType
 import pl.spcode.navauth.api.event.NavAuthEventBus
 import pl.spcode.navauth.common.application.credentials.UserCredentialsService
@@ -37,6 +39,8 @@ open class LoginAuthSession<T : PlayerAdapter>(
   maxLoginAttempts: Int,
   eventBus: NavAuthEventBus,
 ) : AuthSession<T>(playerAdapter, eventBus) {
+
+  private val logger: Logger = LoggerFactory.getLogger(LoginAuthSession::class.java)
 
   // a configured value below 1 still allows one attempt
   private val attemptsLeft = AtomicInteger(maxLoginAttempts.coerceAtLeast(1))
@@ -105,6 +109,14 @@ open class LoginAuthSession<T : PlayerAdapter>(
         onSuccess = { resultFuture.complete(it) },
         onFailure = { resultFuture.completeExceptionally(it) },
       )
+      // the player is logged in first; a password that was verified may then be stored again
+      if (
+        handled.getOrNull() == AuthTaskResult.Success &&
+          userCredentials.isPasswordRequired &&
+          password != null
+      ) {
+        rehashPassword(password)
+      }
     }
     return resultFuture
   }
@@ -169,6 +181,22 @@ open class LoginAuthSession<T : PlayerAdapter>(
 
     // 2fa was the only one required and it passed
     return CompletableFuture.completedFuture(useCode(codeStep))
+  }
+
+  /**
+   * Moves the stored hash to the configured algorithm in the background
+   * ([UserCredentialsService.rehashAfterLogin]) after a successful login with [password].
+   */
+  private fun rehashPassword(password: String) {
+    try {
+      userCredentialsService.rehashAfterLogin(userCredentials, password)
+    } catch (ex: RuntimeException) {
+      logger.warn(
+        "Could not start the password rehash of user id='{}' ({})",
+        userCredentials.userUuid,
+        ex.javaClass.name,
+      )
+    }
   }
 
   private fun useCode(codeStep: Long?): AuthTaskResult =
