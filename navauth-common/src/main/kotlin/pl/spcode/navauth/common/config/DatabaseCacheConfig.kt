@@ -24,8 +24,9 @@ import eu.okaeri.configs.annotation.Header
 import java.time.Duration
 
 @Header(
-  "NavAuth database cache: accounts read during joins are kept in the proxy's memory. Passwords,",
-  "2FA, premium switches, registrations and admin commands always read the database.",
+  "NavAuth database cache: accounts read during joins and by /lookup are kept in the proxy's memory.",
+  "Passwords, 2FA, premium switches, registrations and commands that change accounts always read",
+  "the database.",
   "Changes need a restart.",
   "https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html",
 )

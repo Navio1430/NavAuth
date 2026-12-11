@@ -261,9 +261,10 @@ class LettuceRedis(private val config: RedisConfig) : SharedRedis {
       val fullKey = prefix + key
       val value = async.get(fullKey)
       val ttl = async.pttl(fullKey)
-      val deadline = commandTimeout.toMillis()
-      val result = value.toCompletableFuture().get(deadline, TimeUnit.MILLISECONDS)
-      val remaining = ttl.toCompletableFuture().get(deadline, TimeUnit.MILLISECONDS)
+      // one deadline for both answers: the whole read takes at most commandTimeout
+      val deadline = System.nanoTime() + commandTimeout.toNanos()
+      val result = value.toCompletableFuture().get(nanosLeft(deadline), TimeUnit.NANOSECONDS)
+      val remaining = ttl.toCompletableFuture().get(nanosLeft(deadline), TimeUnit.NANOSECONDS)
       breaker.recordSuccess()
       if (result == null || remaining == -2L) {
         misses.incrementAndGet()
@@ -278,6 +279,8 @@ class LettuceRedis(private val config: RedisConfig) : SharedRedis {
       null
     }
   }
+
+  private fun nanosLeft(deadline: Long): Long = (deadline - System.nanoTime()).coerceAtLeast(0)
 
   override fun set(key: String, value: String, ttl: Duration) {
     if (ttl.isZero || ttl.isNegative) return
