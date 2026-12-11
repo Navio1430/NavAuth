@@ -64,7 +64,7 @@ constructor(
    */
   fun encryptBeforeLoginCompletes(player: Player): CompletableFuture<Void?>? {
     val internals = runtime.internals ?: return null
-    val keyPair = runtime.keyPair ?: return null
+    val keys = runtime.keys ?: return null
     val connection = internals.connectionOf(player) ?: return null
     val channel = internals.channelOf(connection)
     val protocol = player.protocolVersion.protocol
@@ -97,7 +97,7 @@ constructor(
         internals,
         connection,
         channel,
-        keyPair,
+        keys.current(),
         runtime.random,
         runtime.timeout,
       )

@@ -89,6 +89,8 @@ class OfflineEncryptionExchange(
       val notReady =
         when {
           !internals.isInLoginState(connection) -> "the connection is not in the login state"
+          !internals.isBeforeLoginSuccess(connection) ->
+            "Velocity's login is past its start (Login Success may be sent already)"
           pipeline.get(internals.cipherDecoderName) != null -> "the connection is encrypted already"
           pipeline.get(internals.compressionDecoderName) != null ->
             "compression is on already (Velocity's login order changed)"
@@ -175,8 +177,13 @@ class OfflineEncryptionExchange(
   }
 
   override fun handlerRemoved(ctx: ChannelHandlerContext) {
-    // the pipeline is torn down (the connection closed) before the exchange ended
-    finish(ExchangeResult.Closed)
+    when {
+      // the pipeline is torn down: the connection closed before the exchange ended
+      !channel.isActive -> finish(ExchangeResult.Closed)
+      // something else removed the handler: Velocity would get the answer it cannot read
+      requestSent -> finish(ExchangeResult.Failed("the exchange's handler was removed"))
+      else -> finish(ExchangeResult.NotSent("the exchange's handler was removed"))
+    }
   }
 
   private fun finish(outcome: ExchangeResult) {

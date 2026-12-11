@@ -63,10 +63,11 @@ bundled library that is not relocated can clash with another plugin's copy.
 - Versions are pinned exactly in `gradle/libs.versions.toml`; take the newest stable release that is
   at least two weeks old. An older one kept for a reason has the reason in a comment.
 - A new dependency is the owner's decision.
-- **Netty** (`netty-transport`) is `compileOnly` and `testImplementation` in `navauth-velocity`, at
-  the version Velocity bundles: offline encryption works on the connection's pipeline. Velocity
-  provides it at runtime; never bundle or relocate it (NavAuth's handler must be Velocity's
-  Netty classes).
+- **Netty** (`netty-transport`) is `compileOnly` and `testImplementation` in `navauth-velocity`:
+  offline encryption works on the connection's pipeline. The catalog pins a 4.2 release
+  (4.2.17.Final) while Velocity 4.1.2 bundles 4.2.18: NavAuth uses only long-stable Netty API, so
+  a patch release apart does not matter. Velocity provides it at runtime; never bundle or relocate
+  it (NavAuth's handler must be Velocity's Netty classes).
 - `buildSrc` reads the root version catalog (`buildSrc/settings.gradle.kts`) and applies Shadow
   through the library `shadow-gradle-plugin`, which shares `shadow` with the `[plugins]` entry.
   A Shadow update changes the shaded jar: compare its file list and service files with the

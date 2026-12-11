@@ -34,6 +34,7 @@ import java.lang.reflect.Method
 data class VelocityClassNames(
   val connectedPlayer: String = "com.velocitypowered.proxy.connection.client.ConnectedPlayer",
   val minecraftConnection: String = "com.velocitypowered.proxy.connection.MinecraftConnection",
+  val authSessionHandler: String = "com.velocitypowered.proxy.connection.client.AuthSessionHandler",
   val connections: String = "com.velocitypowered.proxy.network.Connections",
   val encryptionRequest: String =
     "com.velocitypowered.proxy.protocol.packet.EncryptionRequestPacket",
@@ -65,6 +66,10 @@ private constructor(
   private val getState: Method,
   private val loginState: Any,
   private val enableEncryption: Method,
+  private val getActiveSessionHandler: Method,
+  private val authSessionHandler: Class<*>,
+  private val authLoginState: Field,
+  private val authLoginStart: Any,
   private val newRequest: Constructor<*>,
   private val setPublicKey: Method,
   private val setVerifyToken: Method,
@@ -80,6 +85,11 @@ private constructor(
   override fun channelOf(connection: Any): Channel = call(getChannel, connection) as Channel
 
   override fun isInLoginState(connection: Any): Boolean = call(getState, connection) === loginState
+
+  override fun isBeforeLoginSuccess(connection: Any): Boolean {
+    val handler = call(getActiveSessionHandler, connection) ?: return false
+    return authSessionHandler.isInstance(handler) && authLoginState.get(handler) === authLoginStart
+  }
 
   override fun newEncryptionRequest(publicKey: ByteArray, verifyToken: ByteArray): Any =
     buildRequest(
@@ -106,8 +116,9 @@ private constructor(
 
     /**
      * Looks up every member in [classLoader] (Velocity's) and checks that an Encryption Request
-     * really says "do not authenticate" when encoded for Minecraft 1.20.5. Never throws: anything
-     * missing or different is a [VelocityInternalsLookup.Missing] naming the member.
+     * really says "do not authenticate" when encoded for Minecraft 1.20.5, and that Velocity's
+     * login session handler has the state that tells whether Login Success was sent. Never throws:
+     * anything missing or different is a [VelocityInternalsLookup.Missing] naming the member.
      */
     fun find(
       classLoader: ClassLoader,
@@ -143,6 +154,21 @@ private constructor(
             getState.returnType.enumConstants.single { (it as Enum<*>).name == "LOGIN" }
           }
         val enableEncryption = connection.method("enableEncryption", ByteArray::class.java)
+        val getActiveSessionHandler = connection.method("getActiveSessionHandler")
+
+        // the login's session handler: START until it sends Login Success
+        val authSessionHandler = type(names.authSessionHandler)
+        val authLoginState =
+          step("field ${authSessionHandler.simpleName}.loginState") {
+            authSessionHandler.getDeclaredField("loginState").also {
+              require(it.type.isEnum) { "is ${it.type}" }
+              it.isAccessible = true
+            }
+          }
+        val authLoginStart =
+          step("enum constant ${authLoginState.type.simpleName}.START") {
+            authLoginState.type.enumConstants.single { (it as Enum<*>).name == "START" }
+          }
 
         val connections = type(names.connections)
         val handlerName = connections.constant("HANDLER")
@@ -215,6 +241,10 @@ private constructor(
             getState,
             loginState,
             enableEncryption,
+            getActiveSessionHandler,
+            authSessionHandler,
+            authLoginState,
+            authLoginStart,
             newRequest,
             setPublicKey,
             setVerifyToken,

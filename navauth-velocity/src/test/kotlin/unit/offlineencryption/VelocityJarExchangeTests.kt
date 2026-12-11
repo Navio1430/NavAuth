@@ -38,8 +38,8 @@ import java.security.KeyPairGenerator
 import java.security.SecureRandom
 import pl.spcode.navauth.velocity.infra.offlineencryption.ExchangeResult
 import pl.spcode.navauth.velocity.infra.offlineencryption.OfflineEncryptionExchange
-import pl.spcode.navauth.velocity.infra.offlineencryption.OfflineEncryptionRuntime
 import pl.spcode.navauth.velocity.infra.offlineencryption.ReflectiveVelocityLoginInternals
+import pl.spcode.navauth.velocity.infra.offlineencryption.RotatingKeyPair
 import pl.spcode.navauth.velocity.infra.offlineencryption.VelocityInternalsLookup
 import unit.offlineencryption.fake.TestClient
 
@@ -119,18 +119,11 @@ class VelocityJarExchangeTests :
       return out.toByteArray()
     }
 
-    test("every member NavAuth uses exists in this Velocity build").config(enabled = jar != null) {
-      ReflectiveVelocityLoginInternals.find(velocity)
-        .shouldBeInstanceOf<VelocityInternalsLookup.Found>()
-    }
-
-    test("Velocity's login connection is encrypted with a byte-level 1.21.4 client").config(
-      enabled = jar != null
-    ) {
-      val internals =
-        ReflectiveVelocityLoginInternals.find(velocity)
-          .shouldBeInstanceOf<VelocityInternalsLookup.Found>()
-          .internals
+    /**
+     * A login connection as Velocity's server channel initializer builds it, with Velocity's login
+     * session handler in [loginState] (made without its constructor, which needs a running proxy).
+     */
+    fun loginConnection(loginState: String): Pair<EmbeddedChannel, Any> {
       val direction = type("com.velocitypowered.proxy.protocol.ProtocolUtils\$Direction")
       val serverbound = constant(direction, "SERVERBOUND")
       val clientbound = constant(direction, "CLIENTBOUND")
@@ -160,10 +153,38 @@ class VelocityJarExchangeTests :
       connectionType
         .getMethod("setState", stateRegistry)
         .invoke(connection, constant(stateRegistry, "LOGIN"))
+      val authSessionHandler =
+        type("com.velocitypowered.proxy.connection.client.AuthSessionHandler")
+      val sessionHandler = unsafeAllocate(authSessionHandler)
+      authSessionHandler.getDeclaredField("loginState").apply {
+        isAccessible = true
+        set(sessionHandler, constant(this.type, loginState))
+      }
+      connectionType.getDeclaredField("activeSessionHandler").apply {
+        isAccessible = true
+        set(connection, sessionHandler)
+      }
+      return channel to connection
+    }
+
+    test("every member NavAuth uses exists in this Velocity build").config(enabled = jar != null) {
+      ReflectiveVelocityLoginInternals.find(velocity)
+        .shouldBeInstanceOf<VelocityInternalsLookup.Found>()
+    }
+
+    test("Velocity's login connection is encrypted with a byte-level 1.21.4 client").config(
+      enabled = jar != null
+    ) {
+      val internals =
+        ReflectiveVelocityLoginInternals.find(velocity)
+          .shouldBeInstanceOf<VelocityInternalsLookup.Found>()
+          .internals
+      val (channel, connection) = loginConnection("START")
+      val pipeline = channel.pipeline()
 
       val keyPair =
         KeyPairGenerator.getInstance("RSA")
-          .apply { initialize(OfflineEncryptionRuntime.RSA_KEY_BITS) }
+          .apply { initialize(RotatingKeyPair.RSA_KEY_BITS) }
           .generateKeyPair()
       val exchange =
         OfflineEncryptionExchange(internals, connection, channel, keyPair, SecureRandom())
@@ -223,4 +244,33 @@ class VelocityJarExchangeTests :
       )
       received.single().javaClass.simpleName shouldBe "LoginAcknowledgedPacket"
     }
+
+    test("a connection whose Login Success Velocity sent already is not asked").config(
+      enabled = jar != null
+    ) {
+      val internals =
+        ReflectiveVelocityLoginInternals.find(velocity)
+          .shouldBeInstanceOf<VelocityInternalsLookup.Found>()
+          .internals
+      val (channel, connection) = loginConnection("SUCCESS_SENT")
+      val keyPair =
+        KeyPairGenerator.getInstance("RSA")
+          .apply { initialize(RotatingKeyPair.RSA_KEY_BITS) }
+          .generateKeyPair()
+
+      val exchange =
+        OfflineEncryptionExchange(internals, connection, channel, keyPair, SecureRandom())
+      exchange.start()
+
+      exchange.result.getNow(null).shouldBeInstanceOf<ExchangeResult.NotSent>()
+      outbound(channel).size shouldBe 0
+      internals.isBeforeLoginSuccess(loginConnection("START").second) shouldBe true
+    }
   })
+
+/** An instance of [type] made without running a constructor (test setup only). */
+private fun unsafeAllocate(type: Class<*>): Any {
+  val unsafe = Class.forName("sun.misc.Unsafe")
+  val instance = unsafe.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+  return unsafe.getMethod("allocateInstance", Class::class.java).invoke(instance, type)
+}

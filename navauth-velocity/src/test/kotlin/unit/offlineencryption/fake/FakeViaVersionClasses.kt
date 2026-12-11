@@ -18,41 +18,22 @@
 
 package unit.offlineencryption.fake
 
-import io.netty.channel.Channel
+import io.netty.channel.ChannelInboundHandlerAdapter
+import io.netty.channel.ChannelOutboundHandlerAdapter
 
-// Shaped like the version translation plugin's public API (same member names and types).
-
-class FakeVia {
-  companion object {
-    @JvmField var current: FakeViaManager? = null
-
-    @JvmStatic fun getManager(): FakeViaManager? = current
-  }
-}
-
-interface FakeViaManager {
-  fun getConnectionManager(): FakeViaConnectionManager
-}
-
-interface FakeViaConnectionManager {
-  fun getConnections(): Set<Any>
-}
+// Shaped like the version translation plugin's classes on the proxy (same member names and
+// types). It adds its codec handlers to the pipeline at the handshake; its own list of connections
+// gets a connection only at Login Success, after NavAuth asked, so the fakes have no such list.
 
 class FakeProtocolVersion(private val version: Int) {
   fun getVersion(): Int = version
 }
 
-/** Current API: versions are objects. */
-class FakeProtocolInfo(private val client: Int, private val server: Int) {
-  fun protocolVersion(): FakeProtocolVersion = FakeProtocolVersion(client)
+/** Current API: versions are objects (`null` before the handshake set them). */
+class FakeProtocolInfo(private val client: Int?, private val server: Int?) {
+  fun protocolVersion(): FakeProtocolVersion? = client?.let(::FakeProtocolVersion)
 
-  fun serverProtocolVersion(): FakeProtocolVersion = FakeProtocolVersion(server)
-}
-
-class FakeUserConnection(private val channel: Channel?, private val info: FakeProtocolInfo?) {
-  fun getChannel(): Channel? = channel
-
-  fun getProtocolInfo(): FakeProtocolInfo? = info
+  fun serverProtocolVersion(): FakeProtocolVersion? = server?.let(::FakeProtocolVersion)
 }
 
 /** Older API: versions are numbers. */
@@ -62,14 +43,33 @@ class FakeIntProtocolInfo(private val client: Int, private val server: Int) {
   fun getServerProtocolVersion(): Int = server
 }
 
-class FakeIntUserConnection(private val channel: Channel, private val info: FakeIntProtocolInfo) {
-  fun getChannel(): Channel = channel
-
-  fun getProtocolInfo(): FakeIntProtocolInfo = info
+class FakeUserConnection(private val info: Any?) {
+  fun getProtocolInfo(): Any? = info
 }
 
-class FakeUserConnectionWithoutVersions(private val channel: Channel) {
-  fun getChannel(): Channel = channel
-
-  fun getProtocolInfo(): Any = Any()
+/** The API interface of the codec handlers: `connection()`. */
+interface FakeTranslatorChannelHandler {
+  fun connection(): FakeUserConnection
 }
+
+/** Current decoder: `connection()` of the handler interface. */
+class FakeTranslatorDecoder(private val connection: FakeUserConnection) :
+  ChannelInboundHandlerAdapter(), FakeTranslatorChannelHandler {
+  override fun connection(): FakeUserConnection = connection
+}
+
+/** Current encoder. */
+class FakeTranslatorEncoder(private val connection: FakeUserConnection) :
+  ChannelOutboundHandlerAdapter(), FakeTranslatorChannelHandler {
+  override fun connection(): FakeUserConnection = connection
+}
+
+/** Older decoder: the connection only in a private field. */
+class FakeOldTranslatorDecoder(@Suppress("unused") private val info: FakeUserConnection) :
+  ChannelInboundHandlerAdapter()
+
+/** A handler of the plugin that does not show its connection at all. */
+class FakeUnreadableTranslatorDecoder : ChannelInboundHandlerAdapter()
+
+/** Another plugin's handler that has nothing to do with version translation. */
+class FakeOtherPluginHandler : ChannelInboundHandlerAdapter()

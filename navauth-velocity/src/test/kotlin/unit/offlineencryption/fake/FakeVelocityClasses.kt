@@ -42,12 +42,27 @@ object FakeConnections {
   const val COMPRESSION_DECODER = "compression-decoder"
 }
 
+enum class FakeLoginState {
+  START,
+  SUCCESS_SENT,
+  ACKNOWLEDGED,
+}
+
+/**
+ * Shaped like Velocity's login session handler: its private state says whether Login Success was
+ * sent.
+ */
+class FakeAuthSessionHandler(@Suppress("unused") private val loginState: FakeLoginState)
+
 class FakeMinecraftConnection(private val channel: Channel, var currentState: FakeState) {
   var secret: ByteArray? = null
+  var sessionHandler: Any? = FakeAuthSessionHandler(FakeLoginState.START)
 
   fun getChannel(): Channel = channel
 
   fun getState(): FakeState = currentState
+
+  fun getActiveSessionHandler(): Any? = sessionHandler
 
   fun enableEncryption(secret: ByteArray) {
     this.secret = secret.copyOf()
@@ -149,6 +164,8 @@ class ConnectionWithoutEnableEncryption(private val channel: Channel) {
 abstract class PlayerOfConnectionWithoutEnableEncryption : Player {
   abstract fun getConnection(): ConnectionWithoutEnableEncryption
 }
+
+class AuthSessionHandlerWithoutState
 
 class ResponseWithoutSecret {
   fun getVerifyToken(): ByteArray = ByteArray(0)

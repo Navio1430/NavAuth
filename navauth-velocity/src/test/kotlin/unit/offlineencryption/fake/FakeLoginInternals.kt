@@ -43,7 +43,11 @@ data class SentRequest(
 class ReceivedResponse(val sharedSecret: ByteArray, val verifyToken: ByteArray)
 
 /** A connection of [FakeLoginInternals]: an embedded channel with Velocity's handler names. */
-class FakeConnection(val channel: EmbeddedChannel, var loginState: Boolean = true) {
+class FakeConnection(
+  val channel: EmbeddedChannel,
+  var loginState: Boolean = true,
+  var beforeLoginSuccess: Boolean = true,
+) {
   /** Packets that reached Velocity's handler (`handler`). */
   val received = mutableListOf<Any>()
 
@@ -80,6 +84,9 @@ class FakeLoginInternals : VelocityLoginInternals {
   override fun channelOf(connection: Any): Channel = (connection as FakeConnection).channel
 
   override fun isInLoginState(connection: Any) = (connection as FakeConnection).loginState
+
+  override fun isBeforeLoginSuccess(connection: Any) =
+    (connection as FakeConnection).beforeLoginSuccess
 
   override fun newEncryptionRequest(publicKey: ByteArray, verifyToken: ByteArray): Any {
     failOnRequest?.let { throw it }

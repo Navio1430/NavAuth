@@ -42,8 +42,15 @@ interface VelocityLoginInternals {
 
   fun channelOf(connection: Any): Channel
 
-  /** Whether [connection] is still in the login phase (before Login Success). */
+  /** Whether [connection]'s protocol state is LOGIN. */
   fun isInLoginState(connection: Any): Boolean
+
+  /**
+   * Whether Velocity's login of [connection] has not sent Login Success yet: its active session
+   * handler is Velocity's login handler, in its first state. From 1.20.2 on, the protocol state
+   * stays LOGIN until the client acknowledges Login Success, so [isInLoginState] alone cannot tell.
+   */
+  fun isBeforeLoginSuccess(connection: Any): Boolean
 
   /**
    * A new Encryption Request packet with [publicKey] (X.509) and [verifyToken] that tells the

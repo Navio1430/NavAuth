@@ -38,7 +38,7 @@ import java.security.interfaces.RSAPublicKey
 import java.util.concurrent.TimeUnit
 import pl.spcode.navauth.velocity.infra.offlineencryption.ExchangeResult
 import pl.spcode.navauth.velocity.infra.offlineencryption.OfflineEncryptionExchange
-import pl.spcode.navauth.velocity.infra.offlineencryption.OfflineEncryptionRuntime
+import pl.spcode.navauth.velocity.infra.offlineencryption.RotatingKeyPair
 import unit.offlineencryption.fake.FakeConnection
 import unit.offlineencryption.fake.FakeLoginInternals
 import unit.offlineencryption.fake.ReceivedResponse
@@ -53,7 +53,7 @@ class OfflineEncryptionExchangeTests :
   FunSpec({
     val keyPair: KeyPair =
       KeyPairGenerator.getInstance("RSA")
-        .apply { initialize(OfflineEncryptionRuntime.RSA_KEY_BITS) }
+        .apply { initialize(RotatingKeyPair.RSA_KEY_BITS) }
         .generateKeyPair()
 
     lateinit var internals: FakeLoginInternals
@@ -228,6 +228,18 @@ class OfflineEncryptionExchangeTests :
       exchange.result.getNow(null) shouldBe ExchangeResult.Closed
     }
 
+    test("the handler removed by something else after the request: the exchange fails") {
+      channel.freezeTime()
+      val exchange = started()
+      sentRequest()
+
+      channel.pipeline().remove(OfflineEncryptionExchange.HANDLER_NAME)
+
+      exchange.result.getNow(null).shouldBeInstanceOf<ExchangeResult.Failed>().reason shouldBe
+        "the exchange's handler was removed"
+      channel.runScheduledPendingTasks() shouldBe -1L
+    }
+
     test("a finished exchange leaves no scheduled task behind") {
       channel.freezeTime()
       val exchange = started()
@@ -253,6 +265,11 @@ class OfflineEncryptionExchangeTests :
           "not in the login state",
           { connection.loginState = false },
           "the connection is not in the login state",
+        ),
+        Guard(
+          "whose Login Success was sent",
+          { connection.beforeLoginSuccess = false },
+          "Velocity's login is past its start (Login Success may be sent already)",
         ),
         Guard(
           "already encrypted",

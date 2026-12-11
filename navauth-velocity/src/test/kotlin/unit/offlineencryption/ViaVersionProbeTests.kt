@@ -22,107 +22,126 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.netty.channel.ChannelHandler
+import io.netty.channel.ChannelInboundHandlerAdapter
+import io.netty.channel.ChannelOutboundHandlerAdapter
 import io.netty.channel.embedded.EmbeddedChannel
 import pl.spcode.navauth.velocity.infra.offlineencryption.ClientVersion
-import pl.spcode.navauth.velocity.infra.offlineencryption.ClientVersionProbe
-import pl.spcode.navauth.velocity.infra.offlineencryption.ViaVersionLookup
 import pl.spcode.navauth.velocity.infra.offlineencryption.ViaVersionProbe
 import unit.offlineencryption.fake.FakeIntProtocolInfo
-import unit.offlineencryption.fake.FakeIntUserConnection
+import unit.offlineencryption.fake.FakeOldTranslatorDecoder
+import unit.offlineencryption.fake.FakeOtherPluginHandler
 import unit.offlineencryption.fake.FakeProtocolInfo
+import unit.offlineencryption.fake.FakeTranslatorChannelHandler
+import unit.offlineencryption.fake.FakeTranslatorDecoder
+import unit.offlineencryption.fake.FakeTranslatorEncoder
+import unit.offlineencryption.fake.FakeUnreadableTranslatorDecoder
 import unit.offlineencryption.fake.FakeUserConnection
-import unit.offlineencryption.fake.FakeUserConnectionWithoutVersions
-import unit.offlineencryption.fake.FakeVia
-import unit.offlineencryption.fake.FakeViaConnectionManager
-import unit.offlineencryption.fake.FakeViaManager
 
 /**
  * With ViaVersion on the proxy, Velocity sees the version ViaVersion shows it, not the client's.
- * Only a connection ViaVersion does not translate counts as the client's own version.
+ * The client's version is read from ViaVersion's codec handlers in the connection's own pipeline,
+ * which exist from the handshake on (its connection list fills only at Login Success).
  */
 class ViaVersionProbeTests :
   FunSpec({
-    val channel = EmbeddedChannel()
-    val otherChannel = EmbeddedChannel()
+    val probe = ViaVersionProbe()
 
-    fun connections(vararg users: Any) {
-      FakeVia.current =
-        object : FakeViaManager {
-          override fun getConnectionManager() =
-            object : FakeViaConnectionManager {
-              override fun getConnections(): Set<Any> = users.toSet()
-            }
-        }
+    /** A login connection as Velocity builds it, with ViaVersion's codecs where it puts them. */
+    fun channel(decoder: ChannelHandler?, encoder: ChannelHandler? = null): EmbeddedChannel {
+      val channel = EmbeddedChannel()
+      val pipeline = channel.pipeline()
+      pipeline.addLast("frame-decoder", ChannelInboundHandlerAdapter())
+      pipeline.addLast("frame-encoder", ChannelOutboundHandlerAdapter())
+      pipeline.addLast("minecraft-decoder", ChannelInboundHandlerAdapter())
+      pipeline.addLast("minecraft-encoder", ChannelOutboundHandlerAdapter())
+      pipeline.addLast("handler", ChannelInboundHandlerAdapter())
+      if (encoder != null) pipeline.addBefore("minecraft-encoder", "via-encoder", encoder)
+      if (decoder != null) pipeline.addBefore("minecraft-decoder", "via-decoder", decoder)
+      return channel
     }
 
-    fun probe(userConnection: Class<*> = FakeUserConnection::class.java): ClientVersionProbe =
-      ViaVersionProbe.find(javaClass.classLoader, FakeVia::class.java.name, userConnection.name)
-        .shouldBeInstanceOf<ViaVersionLookup.Found>()
-        .probe
+    fun translator(client: Int?, server: Int?) =
+      FakeTranslatorDecoder(FakeUserConnection(FakeProtocolInfo(client, server)))
 
-    afterTest { FakeVia.current = null }
+    test("no ViaVersion in the pipeline: the client speaks Velocity's version") {
+      val channel = channel(decoder = null)
+      channel.pipeline().addFirst("another-plugin", FakeOtherPluginHandler())
+
+      probe.clientVersion(channel, 774) shouldBe ClientVersion.Native(774)
+    }
 
     test("a connection ViaVersion does not translate is the client's own version") {
-      connections(
-        FakeUserConnection(otherChannel, FakeProtocolInfo(47, 774)),
-        FakeUserConnection(channel, FakeProtocolInfo(774, 774)),
-      )
+      val connection = FakeUserConnection(FakeProtocolInfo(774, 774))
+      val channel = channel(FakeTranslatorDecoder(connection), FakeTranslatorEncoder(connection))
 
-      probe().clientVersion(channel, 774) shouldBe ClientVersion.Native(774)
+      probe.clientVersion(channel, 774) shouldBe ClientVersion.Native(774)
     }
 
     test("a newer client shown to Velocity as Velocity's newest version is translated") {
-      connections(FakeUserConnection(channel, FakeProtocolInfo(778, 777)))
-
-      probe().clientVersion(channel, 777) shouldBe ClientVersion.Translated(778, 777)
+      probe.clientVersion(channel(translator(778, 777)), 777) shouldBe
+        ClientVersion.Translated(778, 777)
     }
 
     test("an older client shown as a supported version is translated") {
-      connections(FakeUserConnection(channel, FakeProtocolInfo(340, 393)))
-
-      probe().clientVersion(channel, 393) shouldBe ClientVersion.Translated(340, 393)
+      probe.clientVersion(channel(translator(340, 393)), 393) shouldBe
+        ClientVersion.Translated(340, 393)
     }
 
     test("a version ViaVersion reports other than Velocity's is unknown") {
-      connections(FakeUserConnection(channel, FakeProtocolInfo(774, 774)))
-
-      probe().clientVersion(channel, 773).shouldBeInstanceOf<ClientVersion.Unknown>()
+      probe
+        .clientVersion(channel(translator(774, 774)), 773)
+        .shouldBeInstanceOf<ClientVersion.Unknown>()
     }
 
-    test("a connection ViaVersion does not know, or without protocol info, is unknown") {
-      connections(
-        FakeUserConnection(otherChannel, FakeProtocolInfo(774, 774)),
-        FakeUserConnection(null, null),
-      )
-      probe().clientVersion(channel, 774).shouldBeInstanceOf<ClientVersion.Unknown>()
-
-      connections(FakeUserConnection(channel, null))
-      probe().clientVersion(channel, 774).shouldBeInstanceOf<ClientVersion.Unknown>()
+    test("versions not set yet are unknown") {
+      probe
+        .clientVersion(channel(translator(774, null)), 774)
+        .shouldBeInstanceOf<ClientVersion.Unknown>()
+      probe
+        .clientVersion(channel(FakeTranslatorDecoder(FakeUserConnection(null))), 774)
+        .shouldBeInstanceOf<ClientVersion.Unknown>()
     }
 
-    test("ViaVersion not running yet is unknown") {
-      FakeVia.current = null
+    test("older releases: numbers instead of version objects, the connection in a private field") {
+      val old = FakeOldTranslatorDecoder(FakeUserConnection(FakeIntProtocolInfo(769, 769)))
 
-      probe().clientVersion(channel, 774).shouldBeInstanceOf<ClientVersion.Unknown>()
+      probe.clientVersion(channel(old), 769) shouldBe ClientVersion.Native(769)
+      probe.clientVersion(
+        channel(FakeOldTranslatorDecoder(FakeUserConnection(FakeIntProtocolInfo(770, 769)))),
+        769,
+      ) shouldBe ClientVersion.Translated(770, 769)
     }
 
-    test("older API releases with numeric versions work too") {
-      connections(FakeIntUserConnection(channel, FakeIntProtocolInfo(769, 769)))
-
-      probe(FakeIntUserConnection::class.java).clientVersion(channel, 769) shouldBe
-        ClientVersion.Native(769)
+    test("a ViaVersion handler NavAuth cannot read is unknown, never native") {
+      probe
+        .clientVersion(channel(FakeUnreadableTranslatorDecoder()), 774)
+        .shouldBeInstanceOf<ClientVersion.Unknown>()
+        .reason shouldContain "cannot be read"
     }
 
-    test("an API without what NavAuth reads is missing, never an exception") {
-      ViaVersionProbe.find(javaClass.classLoader, "com.example.Gone")
-        .shouldBeInstanceOf<ViaVersionLookup.Missing>()
-        .member shouldBe "class com.example.Gone"
-      ViaVersionProbe.find(
-          javaClass.classLoader,
-          FakeVia::class.java.name,
-          FakeUserConnectionWithoutVersions::class.java.name,
+    test("the encoder alone is enough") {
+      val channel =
+        channel(
+          decoder = null,
+          encoder = FakeTranslatorEncoder(FakeUserConnection(FakeProtocolInfo(778, 777))),
         )
-        .shouldBeInstanceOf<ViaVersionLookup.Missing>()
-        .member shouldContain "ProtocolInfo"
+
+      probe.clientVersion(channel, 777) shouldBe ClientVersion.Translated(778, 777)
+    }
+
+    test("ViaVersion's handlers under other names are found by their classes") {
+      val renamed =
+        ViaVersionProbe(
+          handlerNames = emptySet(),
+          packagePrefixes = listOf(FakeTranslatorChannelHandler::class.java.name),
+        )
+      val channel = channel(decoder = null)
+      channel.pipeline().addBefore("minecraft-decoder", "translator", translator(778, 777))
+
+      renamed.clientVersion(channel, 777) shouldBe ClientVersion.Translated(778, 777)
+      // ViaVersion's own package by default
+      ViaVersionProbe.PACKAGE_PREFIXES shouldBe listOf("com.viaversion.")
+      ViaVersionProbe.HANDLER_NAMES shouldBe setOf("via-decoder", "via-encoder")
     }
   })

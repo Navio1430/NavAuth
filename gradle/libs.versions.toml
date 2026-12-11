@@ -22,7 +22,7 @@ zxing = "3.5.4"
 kotest = "6.2.4"
 mockk = "1.14.11"
 ajqueue-api = "2.9.1"
-# Velocity's own Netty (offline encryption); compile and tests only, never bundled
+# Netty for offline encryption: Velocity provides its own 4.2 at runtime; compile and tests only, never bundled
 netty = "4.2.17.Final"
 # optional plugin (QR code maps)
 packetevents = "2.14.0"

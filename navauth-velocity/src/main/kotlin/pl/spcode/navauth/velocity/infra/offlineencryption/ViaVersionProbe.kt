@@ -19,133 +19,124 @@
 package pl.spcode.navauth.velocity.infra.offlineencryption
 
 import io.netty.channel.Channel
+import io.netty.channel.ChannelHandler
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 
-/** Result of [ViaVersionProbe.find]. */
-sealed interface ViaVersionLookup {
-  data class Found(val probe: ClientVersionProbe) : ViaVersionLookup
-
-  data class Missing(val member: String, val cause: Throwable) : ViaVersionLookup
-}
-
 /**
- * Real client versions from the ViaVersion plugin on the proxy, through its public API, by
- * reflection (NavAuth does not compile against it). ViaVersion shows Velocity a version Velocity
- * supports: a newer client looks like Velocity's newest version, an old one like 1.13. Only a
- * connection that ViaVersion does not translate (client version = the version Velocity sees) is
- * [ClientVersion.Native].
+ * Real client versions when ViaVersion translates on the proxy. ViaVersion shows Velocity a version
+ * Velocity supports: a newer client looks like Velocity's newest version, an old one like a
+ * supported one. It puts its decoder (`via-decoder`, before Velocity's `minecraft-decoder`) and its
+ * encoder (`via-encoder`) into every client connection's pipeline from the handshake on; both carry
+ * the connection's `UserConnection`, whose protocol info holds the client's version and the version
+ * Velocity sees. They are read by reflection: NavAuth does not compile against ViaVersion.
+ *
+ * ViaVersion's own connection list cannot be used: a connection joins it only at Login Success,
+ * after PermissionsSetup, where NavAuth asks.
+ *
+ * - no ViaVersion handler in the pipeline: [ClientVersion.Native], Velocity's version;
+ * - a handler whose two versions are equal (not translated) and equal to Velocity's: native;
+ * - different versions: [ClientVersion.Translated];
+ * - a handler NavAuth cannot read, or any error: [ClientVersion.Unknown] (never asked).
+ *
+ * [handlerNames] and [packagePrefixes] tell ViaVersion's handlers apart (by pipeline name, or by a
+ * class or interface of the handler); they are parameters for tests only.
  */
-class ViaVersionProbe
-private constructor(
-  private val getManager: Method,
-  private val getConnectionManager: Method,
-  private val getConnections: Method,
-  private val getChannel: Method,
-  private val getProtocolInfo: Method,
-  private val clientProtocolOf: (Any) -> Int,
-  private val serverProtocolOf: (Any) -> Int,
+class ViaVersionProbe(
+  private val handlerNames: Set<String> = HANDLER_NAMES,
+  private val packagePrefixes: List<String> = PACKAGE_PREFIXES,
 ) : ClientVersionProbe {
 
   override fun clientVersion(channel: Channel, proxyProtocol: Int): ClientVersion {
-    val manager = call(getManager, null) ?: return ClientVersion.Unknown("ViaVersion not running")
-    val connections = call(getConnections, call(getConnectionManager, manager)) as Collection<*>
-    val user =
-      connections.firstOrNull { it != null && call(getChannel, it) === channel }
-        ?: return ClientVersion.Unknown("connection unknown to ViaVersion")
-    val info =
-      call(getProtocolInfo, user) ?: return ClientVersion.Unknown("no ViaVersion protocol info")
-    val client = clientProtocolOf(info)
-    val server = serverProtocolOf(info)
-    return when {
-      client != server -> ClientVersion.Translated(client, server)
-      server != proxyProtocol ->
-        ClientVersion.Unknown("ViaVersion reports $server, Velocity sees $proxyProtocol")
-      else -> ClientVersion.Native(client)
+    val translators =
+      channel.pipeline().toList().filter { (name, handler) -> isTranslator(name, handler) }
+    if (translators.isEmpty()) return ClientVersion.Native(proxyProtocol)
+    // the decoder first: its connection is the one of the client's packets
+    val handlers = translators.sortedBy { (name, _) -> name != DECODER_NAME }.map { it.value }
+    return try {
+      val info =
+        handlers.firstNotNullOfOrNull { protocolInfoOf(it) }
+          ?: return ClientVersion.Unknown(
+            "ViaVersion's connection cannot be read (${handlers.first().javaClass.name})"
+          )
+      val client = versionOf(info, "protocolVersion", "getProtocolVersion")
+      val server = versionOf(info, "serverProtocolVersion", "getServerProtocolVersion")
+      when {
+        client == null || server == null ->
+          ClientVersion.Unknown("ViaVersion has no version for this connection yet")
+        client != server -> ClientVersion.Translated(client, server)
+        server != proxyProtocol ->
+          ClientVersion.Unknown("ViaVersion reports $server, Velocity sees $proxyProtocol")
+        else -> ClientVersion.Native(client)
+      }
+    } catch (e: Throwable) {
+      ClientVersion.Unknown("ViaVersion's connection cannot be read: $e")
     }
   }
 
+  private fun isTranslator(name: String, handler: ChannelHandler): Boolean =
+    name in handlerNames ||
+      hierarchy(handler.javaClass).any { type -> packagePrefixes.any { type.name.startsWith(it) } }
+
+  /** The handler's protocol info: through `connection()`, or a field holding the connection. */
+  private fun protocolInfoOf(handler: ChannelHandler): Any? {
+    val user = USER_CONNECTION.get(handler.javaClass)?.invoke(handler) ?: return null
+    return call(publicMethod(user.javaClass, "getProtocolInfo") ?: return null, user)
+  }
+
+  /** `protocolVersion().getVersion()` of current releases, the number getter of older ones. */
+  private fun versionOf(info: Any, objectGetter: String, intGetter: String): Int? {
+    val asObject = publicMethod(info.javaClass, objectGetter)
+    if (asObject != null && !asObject.returnType.isPrimitive) {
+      val version = call(asObject, info) ?: return null
+      val number = call(publicMethod(version.javaClass, "getVersion")!!, version) as Int
+      return number.takeIf { it >= 0 }
+    }
+    val asInt = publicMethod(info.javaClass, intGetter) ?: error("no $intGetter")
+    return (call(asInt, info) as Int).takeIf { it >= 0 }
+  }
+
   companion object {
-    const val PLUGIN_ID = "viaversion"
-    const val VIA_CLASS = "com.viaversion.viaversion.api.Via"
-    const val USER_CONNECTION_CLASS = "com.viaversion.viaversion.api.connection.UserConnection"
+    const val DECODER_NAME = "via-decoder"
+    const val ENCODER_NAME = "via-encoder"
 
-    /**
-     * Looks up ViaVersion's API in [classLoader] (ViaVersion's). Never throws. The class names are
-     * parameters for tests only.
-     */
-    fun find(
-      classLoader: ClassLoader,
-      viaClass: String = VIA_CLASS,
-      userConnectionClass: String = USER_CONNECTION_CLASS,
-    ): ViaVersionLookup {
-      var member = ""
-      fun <T> step(description: String, block: () -> T): T {
-        member = description
-        return block()
-      }
-      return try {
-        fun type(name: String): Class<*> =
-          step("class $name") { Class.forName(name, false, classLoader) }
-        fun Class<*>.method(name: String): Method =
-          step("method ${simpleName}.$name") { getMethod(name) }
+    /** ViaVersion's default handler names (`ViaInjector.getDecoderName`, `getEncoderName`). */
+    val HANDLER_NAMES = setOf(DECODER_NAME, ENCODER_NAME)
 
-        val getManager = type(viaClass).method("getManager")
-        val getConnectionManager = getManager.returnType.method("getConnectionManager")
-        val getConnections = getConnectionManager.returnType.method("getConnections")
-        val userConnection = type(userConnectionClass)
-        val getChannel = userConnection.method("getChannel")
-        step("return type of UserConnection.getChannel") {
-          require(Channel::class.java.isAssignableFrom(getChannel.returnType))
+    /** ViaVersion's classes, for handlers added under other names. */
+    val PACKAGE_PREFIXES = listOf("com.viaversion.")
+
+    /** How to get the `UserConnection` of a handler class, or `null` when it has none. */
+    private val USER_CONNECTION =
+      object : ClassValue<((Any) -> Any?)?>() {
+        override fun computeValue(type: Class<*>): ((Any) -> Any?)? {
+          // current releases: ViaChannelHandler.connection()
+          publicMethod(type, "connection")?.let { method ->
+            return { call(method, it) }
+          }
+          // older releases: a private field (`info`) of the connection's type
+          val field =
+            generateSequence(type) { it.superclass }
+              .flatMap { it.declaredFields.asSequence() }
+              .firstOrNull { field -> publicMethod(field.type, "getProtocolInfo") != null }
+              ?: return null
+          if (!field.trySetAccessible()) return null
+          return { field.get(it) }
         }
-        val getProtocolInfo = userConnection.method("getProtocolInfo")
-        val info = getProtocolInfo.returnType
-        val clientProtocolOf =
-          step("client version of ProtocolInfo") {
-            versionReader(info, "protocolVersion", "getProtocolVersion")
-          }
-        val serverProtocolOf =
-          step("server version of ProtocolInfo") {
-            versionReader(info, "serverProtocolVersion", "getServerProtocolVersion")
-          }
-        ViaVersionLookup.Found(
-          ViaVersionProbe(
-            getManager,
-            getConnectionManager,
-            getConnections,
-            getChannel,
-            getProtocolInfo,
-            clientProtocolOf,
-            serverProtocolOf,
-          )
-        )
-      } catch (e: Throwable) {
-        ViaVersionLookup.Missing(member, e)
       }
-    }
 
-    /**
-     * ViaVersion 5 returns a version object (`protocolVersion().getVersion()`), older releases a
-     * number (`getProtocolVersion()`).
-     */
-    private fun versionReader(
-      info: Class<*>,
-      objectGetter: String,
-      intGetter: String,
-    ): (Any) -> Int {
-      val asObject = info.methods.firstOrNull { it.name == objectGetter && it.parameterCount == 0 }
-      if (asObject != null && !asObject.returnType.isPrimitive) {
-        val getVersion = asObject.returnType.getMethod("getVersion")
-        return { call(getVersion, call(asObject, it)) as Int }
-      }
-      val asInt = info.getMethod(intGetter)
-      require(asInt.returnType == Int::class.javaPrimitiveType) {
-        "$intGetter returns ${asInt.returnType}"
-      }
-      return { call(asInt, it) as Int }
-    }
+    private fun hierarchy(type: Class<*>): Sequence<Class<*>> =
+      generateSequence(type) { it.superclass }.flatMap { sequenceOf(it) + interfacesOf(it) }
 
-    private fun call(method: Method, target: Any?): Any? =
+    private fun interfacesOf(type: Class<*>): Sequence<Class<*>> =
+      type.interfaces.asSequence().flatMap { sequenceOf(it) + interfacesOf(it) }
+
+    private fun publicMethod(type: Class<*>, name: String): Method? =
+      type.methods
+        .firstOrNull { it.name == name && it.parameterCount == 0 }
+        ?.also { it.trySetAccessible() }
+
+    private fun call(method: Method, target: Any): Any? =
       try {
         method.invoke(target)
       } catch (e: InvocationTargetException) {

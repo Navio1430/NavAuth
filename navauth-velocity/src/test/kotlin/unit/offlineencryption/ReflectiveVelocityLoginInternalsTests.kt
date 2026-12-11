@@ -32,12 +32,15 @@ import pl.spcode.navauth.velocity.infra.offlineencryption.ReflectiveVelocityLogi
 import pl.spcode.navauth.velocity.infra.offlineencryption.VelocityClassNames
 import pl.spcode.navauth.velocity.infra.offlineencryption.VelocityInternalsLookup
 import pl.spcode.navauth.velocity.infra.offlineencryption.VelocityLoginInternals
+import unit.offlineencryption.fake.AuthSessionHandlerWithoutState
 import unit.offlineencryption.fake.ConnectionWithoutEnableEncryption
+import unit.offlineencryption.fake.FakeAuthSessionHandler
 import unit.offlineencryption.fake.FakeConnectedPlayer
 import unit.offlineencryption.fake.FakeConnections
 import unit.offlineencryption.fake.FakeDirection
 import unit.offlineencryption.fake.FakeEncryptionRequestPacket
 import unit.offlineencryption.fake.FakeEncryptionResponsePacket
+import unit.offlineencryption.fake.FakeLoginState
 import unit.offlineencryption.fake.FakeMinecraftConnection
 import unit.offlineencryption.fake.FakeState
 import unit.offlineencryption.fake.PlayerOfConnectionWithoutEnableEncryption
@@ -58,6 +61,7 @@ class ReflectiveVelocityLoginInternalsTests :
       VelocityClassNames(
         connectedPlayer = FakeConnectedPlayer::class.java.name,
         minecraftConnection = FakeMinecraftConnection::class.java.name,
+        authSessionHandler = FakeAuthSessionHandler::class.java.name,
         connections = FakeConnections::class.java.name,
         encryptionRequest = FakeEncryptionRequestPacket::class.java.name,
         encryptionResponse = FakeEncryptionResponsePacket::class.java.name,
@@ -94,6 +98,27 @@ class ReflectiveVelocityLoginInternalsTests :
       connection.currentState = FakeState.PLAY
       internals.isInLoginState(connection) shouldBe false
       internals.connectionOf(mockk<Player>()).shouldBeNull()
+    }
+
+    test("Login Success not sent yet: Velocity's login handler in its first state") {
+      val internals = found()
+      val connection = FakeMinecraftConnection(EmbeddedChannel(), FakeState.LOGIN)
+
+      internals.isBeforeLoginSuccess(connection) shouldBe true
+      connection.sessionHandler = FakeAuthSessionHandler(FakeLoginState.SUCCESS_SENT)
+      internals.isBeforeLoginSuccess(connection) shouldBe false
+      connection.sessionHandler = FakeAuthSessionHandler(FakeLoginState.ACKNOWLEDGED)
+      internals.isBeforeLoginSuccess(connection) shouldBe false
+      // another session handler (a plugin's, or the next phase's), or none
+      connection.sessionHandler = Any()
+      internals.isBeforeLoginSuccess(connection) shouldBe false
+      connection.sessionHandler = null
+      internals.isBeforeLoginSuccess(connection) shouldBe false
+    }
+
+    test("a login session handler without its state") {
+      missing(fakeNames.copy(authSessionHandler = AuthSessionHandlerWithoutState::class.java.name))
+        .shouldContain("loginState")
     }
 
     test("the request says do not authenticate; the response and the cipher are Velocity's") {

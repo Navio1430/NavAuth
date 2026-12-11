@@ -33,6 +33,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -42,6 +43,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.security.KeyPairGenerator
+import java.security.SecureRandom
 import java.util.UUID
 import kotlin.reflect.full.findAnnotation
 import pl.spcode.navauth.common.application.auth.handshake.AuthHandshakeSessionService
@@ -55,11 +57,13 @@ import pl.spcode.navauth.velocity.infra.auth.VelocityUniqueSessionId
 import pl.spcode.navauth.velocity.infra.offlineencryption.ClientVersion
 import pl.spcode.navauth.velocity.infra.offlineencryption.ClientVersionProbe
 import pl.spcode.navauth.velocity.infra.offlineencryption.OfflineEncryptionRuntime
+import pl.spcode.navauth.velocity.infra.offlineencryption.RotatingKeyPair
 import pl.spcode.navauth.velocity.listener.velocity.OfflineEncryptionListeners
 import pl.spcode.navauth.velocity.multification.BlankNotices
 import pl.spcode.navauth.velocity.multification.VelocityMultification
 import unit.offlineencryption.fake.FakeConnection
 import unit.offlineencryption.fake.FakeLoginInternals
+import unit.offlineencryption.fake.MutableClock
 import unit.offlineencryption.fake.ReceivedResponse
 import unit.offlineencryption.fake.SentRequest
 import unit.offlineencryption.fake.TestClient
@@ -78,11 +82,15 @@ class OfflineEncryptionServiceTests :
     lateinit var messages: MessagesConfig
     var probe = ClientVersionProbe.NO_TRANSLATION
 
-    fun runtime(enabled: Boolean = true, available: Boolean = true) =
+    fun runtime(
+      enabled: Boolean = true,
+      available: Boolean = true,
+      keys: RotatingKeyPair = RotatingKeyPair { keyPair },
+    ) =
       OfflineEncryptionRuntime(
         enabled,
         if (available) internals else null,
-        if (available) keyPair else null,
+        if (available) keys else null,
         { channel, protocol -> probe.clientVersion(channel, protocol) },
       )
 
@@ -147,6 +155,27 @@ class OfflineEncryptionServiceTests :
         done.isDone shouldBe true
         internals.enabledSecrets.size shouldBe 1
         verify(exactly = 0) { player.disconnect(any()) }
+      }
+
+      test("a new key every hour; an exchange in flight keeps the key it started with") {
+        val clock = MutableClock()
+        val service = service(runtime(keys = RotatingKeyPair.rsa(SecureRandom(), clock)))
+        val first = player(name = "Alex")
+        val firstDone = service.encryptBeforeLoginCompletes(first).shouldNotBeNull()
+        val firstRequest = requestTo(first)
+        val sameHour = player(name = "Bea")
+        service.encryptBeforeLoginCompletes(sameHour).shouldNotBeNull()
+
+        clock.advance(RotatingKeyPair.LIFETIME)
+        val nextHour = player(name = "Cid")
+        service.encryptBeforeLoginCompletes(nextHour).shouldNotBeNull()
+
+        requestTo(sameHour).publicKey shouldBe firstRequest.publicKey
+        requestTo(nextHour).publicKey shouldNotBe firstRequest.publicKey
+        answer(first, firstRequest)
+        firstDone.isDone shouldBe true
+        internals.enabledSecrets.size shouldBe 1
+        verify(exactly = 0) { first.disconnect(any()) }
       }
 
       test(
