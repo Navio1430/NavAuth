@@ -58,6 +58,14 @@ constructor(
   }
 
   /**
+   * Like [findCredentials], but may answer from the proxy's read cache: only for showing them
+   * (`/lookup`), never for checking a password or 2FA code.
+   */
+  fun findCredentialsCached(user: User): UserCredentials? {
+    return credentialsRepository.findByUserCached(user)
+  }
+
+  /**
    * Stores the user credentials after validation.
    *
    * @param user the user to whom the provided credentials belong

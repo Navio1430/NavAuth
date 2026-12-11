@@ -52,15 +52,18 @@ import pl.spcode.navauth.api.event.Subscribe as NavAuthSubscribe
 import pl.spcode.navauth.api.event.velocity.PreAuthSessionEvent
 import pl.spcode.navauth.common.application.auth.handshake.AuthHandshakeSessionService
 import pl.spcode.navauth.common.application.auth.username.PostUsernameResolutionState
+import pl.spcode.navauth.common.application.auth.username.UsernameResFailureReason
 import pl.spcode.navauth.common.application.auth.username.UsernameResResult
 import pl.spcode.navauth.common.application.auth.username.UsernameResolutionService
 import pl.spcode.navauth.common.application.mojang.ProfileService
+import pl.spcode.navauth.common.application.user.UserChangedException
 import pl.spcode.navauth.common.application.user.UserService
 import pl.spcode.navauth.common.application.validator.UsernameValidator
 import pl.spcode.navauth.common.config.GeneralConfig
 import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.config.UsernamesConfig
 import pl.spcode.navauth.common.domain.auth.handshake.EncryptionType
+import pl.spcode.navauth.common.domain.common.CachedRead
 import pl.spcode.navauth.common.domain.mojang.MojangProfile
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.User
@@ -130,12 +133,18 @@ class LoginListenersSecurityTests :
       return player
     }
 
-    fun handshake(address: InetSocketAddress, user: User?, name: String = "Admin") =
+    fun handshake(
+      address: InetSocketAddress,
+      user: User?,
+      name: String = "Admin",
+      fromCache: Boolean = false,
+    ) =
       authHandshakeSessionService.createSession(
         VelocityUniqueSessionId(name, address),
         user,
         name,
         enforcePremium,
+        fromCache,
       )
 
     fun premiumResolution(user: User?, name: String = "Admin") {
@@ -179,6 +188,11 @@ class LoginListenersSecurityTests :
       userService = mockk(relaxed = true)
       every { userService.removeLeftoverPremiumPassword(any()) } answers { firstArg() }
       every { userService.findUserByUuid(any()) } returns null
+      // no read cache unless a test says so: the cached read is the database read
+      every { userService.findUserByUsernameIgnoreCaseCached(any()) } answers
+        {
+          CachedRead(userService.findUserByUsernameIgnoreCase(firstArg()), false)
+        }
       authHandshakeSessionService = AuthHandshakeSessionService()
       usernameResolutionService = mockk()
       profileService = mockk(relaxed = true)
@@ -234,6 +248,93 @@ class LoginListenersSecurityTests :
       authHandshakeSessionService
         .findSession(VelocityUniqueSessionId("Admin", ipv6))
         .shouldNotBeNull()
+    }
+
+    test("a cached copy that still matches the database goes on with the current row") {
+      val stored = premiumUser()
+      val session = handshake(ipv4, stored, fromCache = true)
+      val current = stored.withCredentialsRequired()
+      every { userService.findUserByUuid(stored.uuid) } returns current
+      val owner = GameProfile(stored.mojangUuid!!.value, "Admin", emptyList())
+      val profileEvent = GameProfileRequestEvent(connection(ipv4), owner, true)
+
+      listeners.onGameProfile(profileEvent)
+
+      session.existingUser shouldBe current
+      session.existingUserFromCache.shouldBeFalse()
+      profileEvent.gameProfile.id shouldBe stored.uuid.value
+      val loginEvent = LoginEvent(player(ipv4, onlineMode = true, uuid = stored.uuid.value), null)
+      listeners.onLogin(loginEvent)
+      loginEvent.result.isAllowed.shouldBeTrue()
+    }
+
+    test("an outdated cached copy is dropped and the player is asked to join again") {
+      // cached as premium, switched to cracked on another proxy
+      val stored = premiumUser()
+      handshake(ipv4, stored, fromCache = true)
+      every { userService.findUserByUuid(stored.uuid) } returns stored.toNonPremium()
+      val owner = GameProfile(stored.mojangUuid!!.value, "Admin", emptyList())
+
+      listeners.onGameProfile(GameProfileRequestEvent(connection(ipv4), owner, true))
+
+      verify(exactly = 1) { userService.forgetCachedCopy(stored) }
+      authHandshakeSessionService.findSession(VelocityUniqueSessionId("Admin", ipv4)).shouldBeNull()
+      val onlinePlayer = player(ipv4, onlineMode = true, uuid = owner.id)
+      val loginEvent = LoginEvent(onlinePlayer, null)
+      listeners.onLogin(loginEvent)
+      loginEvent.result.isAllowed.shouldBeFalse()
+      listeners.onPostLogin(PostLoginEvent(onlinePlayer))
+      verifyNoPremiumLogin(onlinePlayer)
+    }
+
+    test("a refusal decided on a cached copy is decided again on the database") {
+      val stale = User.nonPremium(UserUuid(UUID.randomUUID()), Username("admin"))
+      val current = premiumUser()
+      every { userService.findUserByUsernameIgnoreCaseCached("Admin") } returns
+        CachedRead(stale, true)
+      every { userService.findUserByUsernameIgnoreCase("Admin") } returns current
+      every { usernameResolutionService.resolveUsernameConflicts(Username("Admin"), stale) } returns
+        UsernameResResult.Failure(UsernameResFailureReason.NonPremiumUsernameNotIdentical("admin"))
+      every {
+        usernameResolutionService.resolveUsernameConflicts(Username("Admin"), current)
+      } returns enforcePremium
+      val event = PreLoginEvent(connection(ipv4), "Admin", null)
+
+      listeners.onPreLogin(event)
+
+      event.result.isOnlineModeAllowed.shouldBeTrue()
+      val session = authHandshakeSessionService.findSession(VelocityUniqueSessionId("Admin", ipv4))
+      session.shouldNotBeNull().existingUser shouldBe current
+      session.existingUserFromCache.shouldBeFalse()
+    }
+
+    test("a cached copy kept by PreLogin is marked for GameProfileRequest") {
+      val cached = premiumUser()
+      every { userService.findUserByUsernameIgnoreCaseCached("Admin") } returns
+        CachedRead(cached, true)
+      every {
+        usernameResolutionService.resolveUsernameConflicts(Username("Admin"), cached)
+      } returns enforcePremium
+
+      listeners.onPreLogin(PreLoginEvent(connection(ipv4), "Admin", null))
+
+      authHandshakeSessionService
+        .findSession(VelocityUniqueSessionId("Admin", ipv4))
+        .shouldNotBeNull()
+        .existingUserFromCache
+        .shouldBeTrue()
+    }
+
+    test("an account changed while PreLogin renamed it asks the player to join again") {
+      every { usernameResolutionService.resolveUsernameConflicts(any(), any()) } throws
+        UserChangedException("changed")
+      every { userService.findUserByUsernameIgnoreCase("Admin") } returns premiumUser()
+      val event = PreLoginEvent(connection(ipv4), "Admin", null)
+
+      listeners.onPreLogin(event)
+
+      event.result.isAllowed.shouldBeFalse()
+      authHandshakeSessionService.findSession(VelocityUniqueSessionId("Admin", ipv4)).shouldBeNull()
     }
 
     test("an exception at PreLogin denies the connection") {

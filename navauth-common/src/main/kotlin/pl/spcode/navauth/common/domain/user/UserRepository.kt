@@ -18,6 +18,8 @@
 
 package pl.spcode.navauth.common.domain.user
 
+import pl.spcode.navauth.common.domain.common.CachedRead
+
 interface UserRepository {
   fun save(user: User)
 
@@ -31,4 +33,18 @@ interface UserRepository {
   fun findByMojangUuid(uuid: MojangId): User?
 
   fun findByUserUuid(uuid: UserUuid): User?
+
+  /**
+   * Like [findByUsernameIgnoreCase], but may answer from the proxy's read cache. Only for reads no
+   * security decision rests on; the plain finders always ask the database.
+   */
+  fun findByUsernameIgnoreCaseCached(username: String): CachedRead<User?> =
+    CachedRead(findByUsernameIgnoreCase(username), false)
+
+  /** Like [findByUserUuid], but may answer from the proxy's read cache (see above). */
+  fun findByUserUuidCached(uuid: UserUuid): CachedRead<User?> =
+    CachedRead(findByUserUuid(uuid), false)
+
+  /** Drops this proxy's cached copy of [user], which turned out to be stale. */
+  fun forgetCached(user: User) {}
 }

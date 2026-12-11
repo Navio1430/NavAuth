@@ -60,6 +60,7 @@ class AuthHandshakeSessionService(ticker: Ticker = Ticker.systemTicker()) {
     existingUser: User?,
     connUsername: String,
     usernameResResult: UsernameResResult,
+    existingUserFromCache: Boolean = false,
   ): AuthHandshakeSession {
     require(usernameResResult is UsernameResResult.Success) {
       "username resolution must succeed to create handshake auth session"
@@ -71,6 +72,7 @@ class AuthHandshakeSessionService(ticker: Ticker = Ticker.systemTicker()) {
         connUsername,
         usernameResResult.requestedEncryption,
         usernameResResult.postResolutionState,
+        existingUserFromCache,
       )
     sessionsCache.put(sessionId, session)
     logger.debug(

@@ -38,10 +38,12 @@ import pl.spcode.navauth.common.application.auth.username.PostUsernameResolution
 import pl.spcode.navauth.common.application.auth.username.UsernameResFailureReason
 import pl.spcode.navauth.common.application.auth.username.UsernameResResult
 import pl.spcode.navauth.common.application.auth.username.UsernameResolutionService
+import pl.spcode.navauth.common.application.user.UserChangedException
 import pl.spcode.navauth.common.application.user.UserService
 import pl.spcode.navauth.common.application.user.UsernameAlreadyTakenException
 import pl.spcode.navauth.common.domain.auth.handshake.AuthHandshakeSession
 import pl.spcode.navauth.common.domain.auth.handshake.EncryptionType
+import pl.spcode.navauth.common.domain.common.CachedRead
 import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.domain.credentials.TOTPSecret
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
@@ -54,6 +56,7 @@ import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.crypto.PasswordHash
+import pl.spcode.navauth.common.infra.persistence.impl.user.UserRepositoryImpl
 import utils.generateRandomString
 import utils.invertCase
 
@@ -71,6 +74,7 @@ class LoginScenarioTests {
   @Inject private lateinit var userService: UserService
   @Inject private lateinit var userRepository: UserRepository
   @Inject private lateinit var credentialsRepository: UserCredentialsRepository
+  @Inject private lateinit var repositoryImpl: UserRepositoryImpl
 
   @BeforeEach
   fun setUp() {
@@ -110,6 +114,12 @@ class LoginScenarioTests {
      * renamed one): the player registers with a fresh UUID.
      */
     data object RegisterWithFreshUuid : Outcome
+
+    /**
+     * PreLogin decided on a cached copy of the account that the database no longer matches: the
+     * copy is dropped and the player is asked to join again.
+     */
+    data object JoinAgain : Outcome
   }
 
   /**
@@ -129,24 +139,46 @@ class LoginScenarioTests {
     client: MojangId?,
     proxyOnlineMode: Boolean = true,
   ): Outcome {
-    val existing = userService.findUserByUsernameIgnoreCase(connUsername)
-    val res = resolution.resolveUsernameConflicts(Username(connUsername), existing)
+    var existingRead = userService.findUserByUsernameIgnoreCaseCached(connUsername)
+    var res: UsernameResResult
+    try {
+      res = resolution.resolveUsernameConflicts(Username(connUsername), existingRead.value)
+      val decidedOnCopy =
+        res is UsernameResResult.Failure ||
+          (res is UsernameResResult.Success &&
+            res.postResolutionState != PostUsernameResolutionState.NO_CHANGE &&
+            res.postResolutionState != PostUsernameResolutionState.PREMIUM_USERNAME_MIGRATED)
+      if (existingRead.fromCache && decidedOnCopy) {
+        existingRead = CachedRead(userService.findUserByUsernameIgnoreCase(connUsername), false)
+        res = resolution.resolveUsernameConflicts(Username(connUsername), existingRead.value)
+      }
+    } catch (_: UserChangedException) {
+      return Outcome.JoinAgain
+    }
+    val existing = existingRead.value
     if (res is UsernameResResult.Failure) return Outcome.Denied(res.reason)
     res as UsernameResResult.Success
 
-    val sessionUser =
-      if (res.postResolutionState != PostUsernameResolutionState.NO_CHANGE) {
-        userService.findUserByUsernameIgnoreCase(connUsername)
-      } else {
-        existing
-      }
+    val changed = res.postResolutionState != PostUsernameResolutionState.NO_CHANGE
     val handshake =
       AuthHandshakeSession(
-        sessionUser,
+        if (changed) userService.findUserByUsernameIgnoreCase(connUsername) else existing,
         connUsername,
         res.requestedEncryption,
         res.postResolutionState,
+        existingUserFromCache = !changed && existingRead.fromCache,
       )
+    // GameProfileRequest: a cached copy is read again before anything rests on it
+    if (handshake.existingUserFromCache) {
+      val current =
+        existing?.let { userService.findUserByUuid(it.uuid) }
+          ?: userService.findUserByUsernameIgnoreCase(connUsername)
+      if (!handshake.confirmExistingUser(current)) {
+        existing?.let { userService.forgetCachedCopy(it) }
+        return Outcome.JoinAgain
+      }
+    }
+    val sessionUser = handshake.existingUser
 
     return when (res.requestedEncryption) {
       EncryptionType.ENFORCE_PREMIUM -> {
@@ -213,6 +245,14 @@ class LoginScenarioTests {
   }
 
   private fun stored(name: String): User? = userService.findUserByUsernameIgnoreCase(name)
+
+  /** Writes past the read cache, as another proxy without Redis does. */
+  private fun behindTheCache(): UserRepository = repositoryImpl
+
+  private data class PremiumLoginOf(val name: String)
+
+  private fun Outcome.toPremiumLoginOf(): Any =
+    if (this is Outcome.PremiumLogin) PremiumLoginOf(user.username.value) else this
 
   private fun ownedByAnother(storedName: String) =
     Outcome.Denied(UsernameResFailureReason.PremiumUsernameOwnedByAnotherAccount(storedName))
@@ -490,6 +530,95 @@ class LoginScenarioTests {
     val newOwner = MojangId(UUID.randomUUID())
 
     assertEquals(Outcome.IdentityMismatch, join(released, newOwner))
+  }
+
+  @Test
+  fun `a stale shared profile answer naming the previous owner does not hand out the account`() {
+    val released = newName()
+    val previousOwner = mojangAccount(released)
+    val account = premiumLogin(released, previousOwner)
+    val newOwner = MojangId(UUID.randomUUID())
+    mojangApi.addProfile(MojangProfile(newOwner, Username(released)))
+    // another proxy still shares the previous owner's answer through Redis
+    mojangApi.addSharedAnswer(Username(released), MojangProfile(previousOwner, Username(released)))
+
+    assertEquals(Outcome.IdentityMismatch, join(released, newOwner))
+    assertEquals(account.uuid, stored(released)!!.uuid)
+  }
+
+  @Test
+  fun `a stale shared not-found answer for a reclaimed name does not hand out the account`() {
+    val released = newName()
+    val previousOwner = mojangAccount(released)
+    premiumLogin(released, previousOwner)
+    val newOwner = MojangId(UUID.randomUUID())
+    mojangApi.addProfile(MojangProfile(newOwner, Username(released)))
+    mojangApi.addSharedAnswer(Username(released), null)
+
+    assertEquals(Outcome.IdentityMismatch, join(released, newOwner))
+    assertEquals(Outcome.MojangAuthFailed, join(released, null))
+  }
+
+  @Test
+  fun `a stale shared answer cannot rename an account onto another player's name`() {
+    val name = newName()
+    val owner = mojangAccount(name)
+    val account = premiumLogin(name, owner)
+    val other = newName()
+    val otherOwner = mojangAccount(other)
+    // a forged or outdated shared answer: "other" belongs to the account's Mojang UUID
+    mojangApi.addSharedAnswer(Username(other), MojangProfile(owner, Username(other)))
+
+    // the APIs are asked again before any rename: other is a new premium player
+    assertEquals(PremiumLoginOf(other), join(other, otherOwner).toPremiumLoginOf())
+    assertEquals(Username(name), userService.findUserByUuid(account.uuid)!!.username)
+  }
+
+  @Test
+  fun `a cached premium copy of an account switched to cracked never auto-logs in`() {
+    val name = newName()
+    val id = mojangAccount(name)
+    val premium = premiumLogin(name, id)
+    // cached by this join
+    assertEquals(Outcome.PremiumLogin(premium), join(name, id))
+    assertTrue(userService.findUserByUsernameIgnoreCaseCached(name).fromCache)
+
+    // switched to cracked where this proxy did not hear of it (another proxy without Redis)
+    val cracked = premium.toNonPremium()
+    behindTheCache().save(cracked)
+
+    assertEquals(Outcome.JoinAgain, join(name, id))
+    assertEquals(Outcome.PasswordLogin(cracked), join(name, id))
+  }
+
+  @Test
+  fun `a cached cracked copy of an account switched to premium never gets a password login`() {
+    val name = newName()
+    val account = registerCracked(name)
+    assertEquals(Outcome.PasswordLogin(account), join(name, null))
+    val id = mojangAccount(name)
+    val premium = User.premium(account.uuid, account.username, id)
+    behindTheCache().save(premium)
+
+    // the copy said cracked, the database says premium: online mode, never a password login
+    assertEquals(Outcome.MojangAuthFailed, join(name, null))
+    assertEquals(Outcome.PremiumLogin(premium), join(name, id))
+  }
+
+  @Test
+  fun `a cached copy older than a letter case rename on Mojang writes nothing stale`() {
+    val name = newName()
+    val id = mojangAccount(name)
+    val account = premiumLogin(name, id)
+    assertEquals(Outcome.PremiumLogin(account), join(name, id))
+    // another proxy switched the account to cracked; this proxy still caches it as premium
+    behindTheCache().save(account.toNonPremium())
+    val newCase = invertCase(name)
+    mojangRename(id, name, newCase)
+
+    assertEquals(Outcome.JoinAgain, join(newCase, id))
+    // the switch was kept, not overwritten by the outdated copy
+    assertEquals(null, userService.findUserByUuid(account.uuid)!!.mojangUuid)
   }
 
   @Test

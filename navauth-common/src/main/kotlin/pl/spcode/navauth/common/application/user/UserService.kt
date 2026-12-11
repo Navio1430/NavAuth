@@ -28,6 +28,7 @@ import pl.spcode.navauth.api.event.user.UserPremiumMigrationEvent
 import pl.spcode.navauth.api.event.user.UserUsernameMigrationEvent
 import pl.spcode.navauth.common.application.credentials.UserCredentialsService
 import pl.spcode.navauth.common.application.mojang.ProfileService
+import pl.spcode.navauth.common.domain.common.CachedRead
 import pl.spcode.navauth.common.domain.common.TransactionService
 import pl.spcode.navauth.common.domain.credentials.TOTPSecret
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
@@ -66,6 +67,25 @@ constructor(
 
   fun findUserByMojangUuid(uuid: MojangId): User? {
     return userRepository.findByMojangUuid(uuid)
+  }
+
+  /**
+   * Like [findUserByUsernameIgnoreCase], but may answer from the proxy's read cache: for reads no
+   * security decision rests on, or whose decision is checked against the database later
+   * ([CachedRead.fromCache]).
+   */
+  fun findUserByUsernameIgnoreCaseCached(username: String): CachedRead<User?> {
+    return userRepository.findByUsernameIgnoreCaseCached(username)
+  }
+
+  /** Like [findUserByUuid], but may answer from the proxy's read cache (see above). */
+  fun findUserByUuidCached(uuid: UserUuid): CachedRead<User?> {
+    return userRepository.findByUserUuidCached(uuid)
+  }
+
+  /** Drops this proxy's cached copy of [user], which turned out to be outdated. */
+  fun forgetCachedCopy(user: User) {
+    userRepository.forgetCached(user)
   }
 
   /**
@@ -228,9 +248,18 @@ constructor(
    * @return The updated user with the new username.
    * @throws UsernameAlreadyTakenException if another user already takes the new username.
    * @throws IllegalArgumentException if the new username is the same as the existing username.
+   * @throws UserChangedException if the account in the database is no longer [user] (an outdated
+   *   copy); nothing is written
    */
   private fun migrateUsernameNoTx(user: User, newUsername: Username): User {
     if (user.username == newUsername) throw IllegalArgumentException("username cannot be the same")
+
+    // [user] may be a cached copy: the rename was decided on its name and premium state
+    val current = userRepository.findByUserUuid(user.uuid)
+    if (current != user) {
+      userRepository.forgetCached(user)
+      throw UserChangedException("user ${user.uuid} changed since it was read")
+    }
 
     val conflictingUser = userRepository.findByUsernameIgnoreCase(newUsername.value)
     if (conflictingUser != null && conflictingUser.uuid != user.uuid)

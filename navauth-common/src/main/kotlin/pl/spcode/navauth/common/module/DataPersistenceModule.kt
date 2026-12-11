@@ -24,6 +24,8 @@ import com.google.inject.Singleton
 import org.jetbrains.exposed.v1.jdbc.Database
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
 import pl.spcode.navauth.common.domain.user.UserRepository
+import pl.spcode.navauth.common.infra.cache.CachingUserCredentialsRepository
+import pl.spcode.navauth.common.infra.cache.CachingUserRepository
 import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
 import pl.spcode.navauth.common.infra.persistence.impl.user.UserRepositoryImpl
@@ -31,9 +33,14 @@ import pl.spcode.navauth.common.infra.persistence.impl.user.UserRepositoryImpl
 class DataPersistenceModule : AbstractModule() {
 
   override fun configure() {
-    bind(UserRepository::class.java).to(UserRepositoryImpl::class.java).`in`(Singleton::class.java)
+    // the database read cache sits in front of both; migrators that must bypass it use the impls
+    bind(UserRepositoryImpl::class.java).`in`(Singleton::class.java)
+    bind(UserCredentialsRepositoryImpl::class.java).`in`(Singleton::class.java)
+    bind(UserRepository::class.java)
+      .to(CachingUserRepository::class.java)
+      .`in`(Singleton::class.java)
     bind(UserCredentialsRepository::class.java)
-      .to(UserCredentialsRepositoryImpl::class.java)
+      .to(CachingUserCredentialsRepository::class.java)
       .`in`(Singleton::class.java)
 
     bind(DatabaseManager::class.java).`in`(Singleton::class.java)

@@ -31,5 +31,11 @@ interface UserCredentialsRepository {
 
   fun findByUser(user: User): UserCredentials?
 
+  /**
+   * Like [findByUser], but may answer from the proxy's read cache. Only for reads no security
+   * decision rests on (a password or 2FA check always reads the database).
+   */
+  fun findByUserCached(user: User): UserCredentials? = findByUser(user)
+
   fun deleteByUser(user: User)
 }

@@ -112,3 +112,63 @@ class MariaDbSchemaMigrationTests : SchemaMigrationTests() {
 class PostgreSqlSchemaMigrationTests : SchemaMigrationTests() {
   override val backend = TestBackend.POSTGRESQL
 }
+
+// ---------------------------------------------------------------------------------------------
+// The same tests behind the database read cache, every backend
+// ---------------------------------------------------------------------------------------------
+
+class CachedH2UserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.H2_MEM
+  override val cached = true
+}
+
+class CachedH2UserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.H2_MEM
+  override val cached = true
+}
+
+class CachedSqliteUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.SQLITE
+  override val cached = true
+}
+
+class CachedSqliteUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.SQLITE
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedMySqlUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.MYSQL
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedMySqlUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.MYSQL
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedMariaDbUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.MARIADB
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedMariaDbUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.MARIADB
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedPostgreSqlUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.POSTGRESQL
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedPostgreSqlUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.POSTGRESQL
+  override val cached = true
+}
