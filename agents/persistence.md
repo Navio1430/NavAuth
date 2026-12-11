@@ -18,7 +18,8 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 | `common/infra/persistence/impl/user/UserRepositoryImpl.kt`, `impl/credentials/UserCredentialsRepositoryImpl.kt` | repositories |
 | `common/infra/persistence/impl/common/TransactionServiceImpl.kt` | `TransactionService.inTransaction` |
 | `common/infra/persistence/mapper/*` | `ResultRow` → domain mapping |
-| `common/module/DataPersistenceModule.kt` | Guice bindings; provides the Exposed `Database` |
+| `common/module/DataPersistenceModule.kt` | Guice bindings (`UserRepository` and `UserCredentialsRepository` → the caching repositories); provides the Exposed `Database` |
+| `common/infra/cache/*` | the database read cache in front of both repositories ([caching-and-redis.md](caching-and-redis.md#database-read-cache)) |
 
 ## Schema
 
@@ -70,6 +71,10 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
   `username.lowercase()`. Duplicates are expected: every lookup orders by `uuid` and takes the first
   row, logging a warning that names the duplicates. `findByExactUsername` queries the lowercase
   column and filters the exact spelling in Kotlin.
+- **Read cache:** the bound repositories are `CachingUserRepository` and
+  `CachingUserCredentialsRepository`. Only their `...Cached` reads may answer from memory; every
+  other read queries the database, and every write reports the account after commit
+  ([caching-and-redis.md](caching-and-redis.md#database-read-cache)).
 - **Writes:** `save` is an upsert by `uuid` (MySQL/MariaDB `ON DUPLICATE KEY UPDATE` without key
   columns, others `ON CONFLICT (uuid)`) and serves changes to existing accounts. `insert`
   (`UserRepository`, `UserCredentialsRepository`) creates a row and fails when the uuid exists; it
@@ -108,6 +113,9 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
   default logger prints every bound value. Do not add Exposed's default or stdout logger.
 - Keep lookups tolerant of duplicate rows and keep `username_lowercase` normalisation identical
   (`String.lowercase()`, locale-independent).
+- **Account writes go through `UserRepository` / `UserCredentialsRepository`** (the bound ones),
+  so the read caches of every proxy drop the old copy. Code that writes the tables another way
+  calls `DatabaseReadCache.changedAll()` when it is done (`MigrationManager` does).
 - When replacing a persistence call, keep its edge-case semantics (duplicates, nulls, empty
   strings) or record the difference as a breaking change.
 
@@ -154,6 +162,8 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
 
 Repository and schema tests run on all five backends: one subclass per backend in
 `integration/database/RepositoryIntegrationTestBackends.kt` (Docker classes skip without Docker).
+The `Cached…RepositoryTests` classes run the repository tests again behind the read cache, with
+reads through the `...Cached` methods (`CachedReadRepositories.kt`).
 A new migration gets an upgrade test from the previous schema with data, the OrmLite schema
 included (`SchemaMigrationTests`, `H2OrmLiteUpgradeTests`). See [../TESTING.md](../TESTING.md)
 section D.

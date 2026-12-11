@@ -70,6 +70,7 @@ handlers above.
 | `admin/MigrateUserDataAdminCommand` | `/migrateuser <username\|uuid> <newAccountUsername>` | class `navauth.admin.migrateuserdata` | player only |
 | `admin/PlayerLookupAdminCommand` | `/lookup profile <username\|uuid>` | class `navauth.admin.playerlookup` | player only |
 | `admin/ReloadConfigAdminCommand` | `/navauth reload` | method `navauth.admin.reload` | any |
+| `admin/CacheAdminCommand` | `/navauth cache clear [username]`, `/navauth cache stats` | method `navauth.admin.cache` (both) | any |
 | `root/MigrationRootCommand` | `/migration start` | class `navauth.root` (a literal, not in `Permissions.kt`) | console or RCON only |
 
 - Default `commands.yml` entries: `navauth` (alias `na`), `login` (alias `l`), `register` (alias
@@ -81,6 +82,14 @@ handlers above.
 - `user/UnregisterCommand.kt` and `admin/ForceUnregisterAdminCommand.kt` are fully commented out
   and not registered; their nodes are commented out in `Permissions.kt`.
 - What each account command does to stored data: [accounts.md](accounts.md).
+- `/navauth cache clear` drops the cached premium answers and accounts on every proxy (with Redis);
+  with a name, its premium answer and the account that holds the name now in the database
+  ([caching-and-redis.md](caching-and-redis.md)). `/navauth cache stats` reads counters only.
+- `/navauth reload` and `/navauth cache …` are separate classes with `@Command(name = "navauth")`;
+  LiteCommands merges them under one root, and `@Execute(name = "cache clear")` splits into
+  subcommands. Renaming `navauth` in `commands.yml` renames all of them.
+- `/lookup` reads the account and credentials through the read cache (up to `ttlWithoutRedis` old
+  on several proxies without Redis); every command that changes an account reads the database.
 
 ## Permissions
 

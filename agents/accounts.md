@@ -82,7 +82,7 @@ upsert and serves changes to existing accounts.
 | `storePremiumUser(user)` | inserts the premium user row only (`require(isPremium)`); fails when the uuid exists | PostLogin, new premium player |
 | `migrateToPremium(user, mojangId)` | sets `mojangUuid`; drops the password; keeps a 2FA secret (`credentialsRequired = true`), otherwise deletes the credentials row; `UserPremiumMigrationEvent` | `/premium`, `/forcepremium` |
 | `migrateToNonPremium(user, newPassword)` | `require(isPremium)`; clears `mojangUuid`, `credentialsRequired = true`, sets the password, keeps a 2FA secret; `UserNonPremiumMigrationEvent` | `/forcecracked` |
-| `migrateUsername(user, newName)` | rename keeping `uuid`; same exact name → `IllegalArgumentException`; a letter-case change is allowed; name held by another uuid in any case → `UsernameAlreadyTakenException`; `UserUsernameMigrationEvent` | PreLogin username resolution ([login-flow.md](login-flow.md#username-resolution)) |
+| `migrateUsername(user, newName)` | rename keeping `uuid`; same exact name → `IllegalArgumentException`; a letter-case change is allowed; name held by another uuid in any case → `UsernameAlreadyTakenException`; the stored row differs from `user` (a cached copy outdated by another proxy) → `UserChangedException`, nothing written; `UserUsernameMigrationEvent` | PreLogin username resolution ([login-flow.md](login-flow.md#username-resolution)) |
 | `migrateData(user, newName)` | the same rename for cracked accounts only; refuses a name the profile API knows as premium; posts no event | `/migrateuser` |
 | `enableTwoFactorAuth(user, secret)` | creates credentials if missing, sets `credentialsRequired`, stores the secret | `/verify2fa` |
 | `disableTwoFactorAuth(user)` | with a password: removes the secret; without a password (`check(isPremium)`, premium accounts only): deletes the credentials row, clears `credentialsRequired` | `/disable2fa` |
@@ -108,7 +108,7 @@ looked up as the account `uuid`, never as the Mojang UUID. Permissions: [command
 | `/forcecracked <name\|uuid> [password]` | premium target | a given password must pass `PasswordValidator` (`registerPasswordInvalidError`); 8 random characters (`StringUtils.generateRandomString`, `SecureRandom`, not checked against the rules) when none is given → `enqueueHashPassword` (queue key: target uuid) → `migrateToNonPremium`; the console sees the password, a player gets `adminCopyPasswordText` |
 | `/forcesetpassword <name\|uuid> <password>` | cracked target | `PasswordValidator` (`registerPasswordInvalidError`) → `updatePassword` (2FA kept; creates the credentials row when the account has none) |
 | `/migrateuser <name\|uuid> <newName>` | run by a player (not the console), cracked target | `UsernameValidator`, profile lookup must find nothing (`ProfileApiFetchException` → `unexpectedErrorOccurred`) → `migrateData` → kicks the online player |
-| `/lookup profile <name\|uuid>` | — | read only |
+| `/lookup profile <name\|uuid>` | — | read only; may show a copy from the read cache ([caching-and-redis.md](caching-and-redis.md)) |
 
 `/unregister` and `/forceunregister` are commented out in their files and not registered.
 

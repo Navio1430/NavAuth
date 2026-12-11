@@ -59,7 +59,11 @@ that the name is cracked.
 ## Cache
 
 `profileCacheTTL` (5 minutes by default) keeps found names so that NavAuth does not ask again on
-every join. The providers keep their own caches too (MineTools for up to a day, PlayerDB for
-days), so a name that just changed its owner may take a while to show up.
+every join; `profileNotFoundCacheTTL` does the same for names that are not premium, and
+`profileCacheMaxSize` limits how many answers are kept. With [Redis](/configuration/caching-and-redis),
+every proxy of your network shares the answers. When Mojang confirms a premium player during the
+login, NavAuth keeps that answer as the freshest one. The providers keep their own caches too
+(MineTools for up to a day, PlayerDB for days), so a name that just changed its owner may take a
+while to show up. `/navauth cache clear <name>` forgets NavAuth's answer for a name.
 That never lets anyone into another player's account: premium players are always checked by Mojang
 during the login.

@@ -12,7 +12,7 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 
 | Path | What |
 | --- | --- |
-| `common/application/mojang/ProfileService.kt` | `fetchProfileInfo(usernameCaseIgnored, useNotFoundCache = false): MojangProfile?` |
+| `common/application/mojang/ProfileService.kt` | `fetchProfileInfo(usernameCaseIgnored, useNotFoundCache = false): MojangProfile?`; `lookupProfile(…, sharedAnswers)` → `ProfileLookup(profile, trustedForRename)`; `forget(name)`, `rememberVerified(profile)` |
 | `common/application/mojang/ProfileApiFetchException.kt` | "could not decide"; carries `causes` |
 | `common/domain/mojang/MojangProfile.kt` | `MojangProfile(uuid: MojangId, name: Username)`, enum `MojangProfileApi { PLAYERDB, MINETOOLS, MOJANG }` |
 | `common/infra/mojang/CompositeProfileService.kt` | the bound `ProfileService`: cache, API order, error handling |
@@ -21,7 +21,8 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | `common/infra/mojang/PlayerDbProfileService.kt` | `GET https://playerdb.co/api/player/minecraft/<name>` |
 | `common/infra/mojang/MojangProfileServiceImpl.kt` | `GET https://api.minecraftservices.com/minecraft/profile/lookup/name/<name>` |
 | `common/infra/mojang/MineToolsProfileService.kt` | `GET https://api.minetools.eu/uuid/<name>` |
-| `common/infra/mojang/ProfileCache.kt` | found / not-found cache |
+| `common/infra/mojang/ProfileCache.kt` | found / not-found cache in two tiers; `ProfileSource`, `CachedProfile`, stats |
+| `common/infra/mojang/SharedProfileTier.kt` | the second tier's interface (`NONE` without Redis); `RedisProfileTier` implements it ([caching-and-redis.md](caching-and-redis.md)) |
 | `common/config/MojangAPIConfig.kt` | `premium-lookups.yml` |
 | `common/module/ServicesModule.kt`, `HttpClientModule.kt` | `ProfileService` → `CompositeProfileService`; the `HttpClient` |
 | `navauth-common/src/test/kotlin/unit/mojang/*`, `fake/FakeProfileService.kt` | unit tests; the fake used by login scenario tests |
@@ -35,13 +36,15 @@ name: every API said so, or Mojang did (its answer is authoritative, see below).
 
 **`CompositeProfileService.fetchProfileInfo`:**
 
-1. The cache key is `name.lowercase()`. A cached `Found` is returned to every caller. A cached
-   `NotFound` is returned (as `null`) only when `useNotFoundCache` is true; otherwise it is ignored
-   and the APIs are asked.
+1. The cache key is `name.lowercase()` ([Profile cache](#profile-cache)). A cached `Found` is
+   returned to every caller; one another proxy shared through Redis only to `lookupProfile` with
+   `sharedAnswers = true` (PreLogin's first pass), unless Mojang's session server confirmed it. A
+   cached `NotFound` is returned (as `null`) only when `useNotFoundCache` is true; otherwise it is
+   ignored and the APIs are asked.
 2. `ProfileApiCooldowns.plan(apiOrder)` decides which APIs to ask (below); default order
    `[PLAYERDB, MINETOOLS, MOJANG]` (new installs; existing files keep theirs). Each request is
    bounded by `apiTimeout` (default 5 s). The first API that returns a profile wins: it is cached
-   and returned, even when an earlier API threw.
+   (with the API as its `ProfileSource`) and returned, even when an earlier API threw.
 3. An API that returns `null` passes to the next; one that throws is remembered and the next is
    asked. Every answer (profile or `null`) clears the API's cooldown; a 429 starts a rate limit,
    `ProfileApiNoAnswerException` (the API works but cannot tell about this name) starts none, any
@@ -66,10 +69,6 @@ name: every API said so, or Mojang did (its answer is authoritative, see below).
   profile; `status` `ERR` with `id` null is not found (MineTools echoes the queried name in
   `name`); anything else, including a body that is not JSON, is an error.
 
-**`ProfileCache`:** Guava cache, `expireAfterWrite(profileCacheTTL)` (default 5 min, read at
-startup), no size limit, entries `Found(profile)` or `NotFound`. `invalidate` exists; nothing in the
-plugin calls it.
-
 **Cooldowns (`ProfileApiCooldowns`, in memory, per proxy):**
 
 - **Rate limited** (429): not asked until `Retry-After` (seconds or HTTP date, 1 s to 1 h) has
@@ -86,11 +85,34 @@ asks for an identifying one); worst case for one lookup is about `apiTimeout` ×
 (15 s by default). `ProfileApiFetchException` logs itself when constructed: one error line for
 the name plus one per cause with its stack trace.
 
+## Profile cache
+
+`ProfileCache` keeps answers by `name.lowercase()` in two tiers: the proxy's memory (Guava,
+`profileCacheMaxSize` entries, default 100 000; `0` keeps none) and, with Redis, a tier every proxy
+of the network shares ([caching-and-redis.md](caching-and-redis.md#redis)). Entries are
+`Found(profile, source)` or `NotFound`. A `Found` lives `profileCacheTTL` (default 5 min), a
+`NotFound` `profileNotFoundCacheTTL` (default `null`: the same), in both tiers; read at startup.
+
+- **Read:** memory, then the shared tier. A shared entry fills memory for its remaining time in
+  Redis, never longer than the memory TTL, and is marked `shared`.
+- **Write:** an API answer goes to both tiers (`putFound`, `putNotFound`).
+- **Verified write-through:** when Mojang's session server authenticated a premium handshake
+  (GameProfileRequest, online mode, `ENFORCE_PREMIUM`; also when the login is then refused),
+  `rememberVerified` stores `Found(name, uuid, VERIFIED)`, and other proxies drop their memory copy
+  when this proxy held another answer. The only write not from a profile API.
+- **Trust:** `Found.trustedForRename` is true for an answer this proxy got from an API itself and
+  for a `VERIFIED` one, false for one read from the shared tier. PreLogin renames an account only on
+  a trusted answer: when the first pass would rename on an untrusted one, `UsernameResolutionService`
+  asks again with `sharedAnswers = false` (memory answers of this proxy, then the APIs) and decides
+  on that. `fetchProfileInfo` (commands) never returns an untrusted shared `Found`.
+- **Invalidation:** `invalidate(name)` and `invalidateAll()` drop both tiers on every proxy. Callers:
+  `/navauth cache clear`, and a PreLogin rename that moved an account off a name (`forget(oldName)`).
+
 ## Where lookups happen
 
 | Caller | Name | `useNotFoundCache` | On `ProfileApiFetchException` |
 | --- | --- | --- | --- |
-| PreLogin: `UsernameResolutionService.resolveUsernameConflicts` | connection name | `true` | `ProfileAPIFailure`: kick with `profileApiFailureKickMessage`, never a guess |
+| PreLogin: `UsernameResolutionService.resolveUsernameConflicts` (`lookupProfile`; a rename on a shared answer asks again with `sharedAnswers = false`) | connection name | `true` (`false` for the second lookup) | `ProfileAPIFailure`: kick with `profileApiFailureKickMessage`, never a guess |
 | `/premium` (`velocity/command/user/PremiumAccountCommand.kt`) | the player's name | `false` | `unexpectedErrorOccurred` |
 | `/forcepremium` (`ForcePremiumAdminCommand`) | stored name of the target | `false` | `unexpectedErrorOccurred` |
 | `/migrateuser` (`MigrateUserDataAdminCommand`), then `UserService.migrateData` | the new name (looked up twice) | `false` | `unexpectedErrorOccurred` |
@@ -107,7 +129,8 @@ Mojang UUID (`LoginScenarioTests`, "stale not-found cache for a reclaimed name")
 
 ## Identity
 
-A profile answer can be minutes old (`profileCacheTTL`), a third-party API can lag behind Mojang,
+A profile answer can be minutes old (`profileCacheTTL`), another proxy may have written it
+(Redis), a third-party API can lag behind Mojang,
 and names are released and reclaimed. Identity is proven only by the Mojang session server during
 login (online-mode encryption), compared with the stored `mojang_uuid` in
 `AuthHandshakeSession.verifyPremiumIdentity`: [login-flow.md](login-flow.md). A stale answer at
@@ -122,7 +145,9 @@ PreLogin can refuse a login or demand online mode; it never hands out a stored i
   auto-login or rename an account on a profile answer alone; that needs the Mojang-verified UUID
   ([login-flow.md](login-flow.md), [security.md](security.md)).
 - **A failed lookup is never "not found".** `ProfileApiFetchException` refuses or aborts; never
-  fall back to treating the name as cracked.
+  fall back to treating the name as cracked. A Redis error or a malformed Redis value is a miss.
+- **An answer another proxy shared never renames an account** unless Mojang's session server
+  confirmed it (`trustedForRename`); a new rename path asks with `sharedAnswers = false`.
 - The cache key stays normalised exactly like `username_lowercase` (`String.lowercase()`).
 - Lookups are blocking HTTP: never on Velocity network threads, never inside a database
   transaction.
@@ -137,9 +162,10 @@ PreLogin can refuse a login or demand online mode; it never hands out a stored i
 
 ## Traps
 
-- `Found` entries are served to every caller, commands included: `/premium` can act on an answer
-  up to `profileCacheTTL` old.
-- The cache has no size limit: every distinct name of a join flood stays cached for the TTL.
+- `Found` entries this proxy got itself are served to every caller, commands included: `/premium`
+  can act on an answer up to `profileCacheTTL` old.
+- `profileCacheTTL: 0s` keeps no found answer, also not the verified ones.
+- A `VERIFIED` entry is still only a hint: it says who held the name when they last logged in.
 - Names go into the request URL unencoded. The default `usernamePattern` is safe; a pattern that
   allows spaces, `/`, `?` or `#` makes lookups fail or ask about another name.
 - `ProfileApiFetchException` already logs at error level; do not log it again with its stack trace.

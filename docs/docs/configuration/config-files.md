@@ -10,7 +10,9 @@ file of their own, and `messages.yml` holds every text players see.
 | `passwords.yml` | password rules, the hashing algorithm and its Argon2 settings, and the encryption queue (`encryptionQueueConfig`): how many passwords are hashed or checked at the same time |
 | `two-factor.yml` | what authenticator apps show for [2FA](/general/2fa) |
 | `usernames.yml` | which names players may join with (`usernamePattern`) |
-| `premium-lookups.yml` | the profile APIs that tell whether a name is premium ([premium name lookups](/configuration/premium-name-lookups)) |
+| `premium-lookups.yml` | the profile APIs that tell whether a name is premium, and how long their answers are kept ([premium name lookups](/configuration/premium-name-lookups)) |
+| `database-cache.yml` | the accounts cache ([caching and Redis](/configuration/caching-and-redis)) |
+| `redis.yml` | the optional Redis server shared by your proxies, off by default ([caching and Redis](/configuration/caching-and-redis)) |
 | `messages.yml` | every message, kick text and notice ([multification](/configuration/multification)) |
 | `commands.yml` | command names, aliases, enabled or not |
 | `migration.yml` | imports from other plugins and database type migration ([migration](/migration/migration)) |

@@ -22,6 +22,7 @@ Paths: `common/â€¦` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/â
 | `common/infra/database/DatabaseConfig.kt` | `database.yml` (also `sourceDatabaseConfig` of `migration.yml`) |
 | `common/config/PasswordsConfig.kt` | `passwords.yml`: password rules, `hashingAlgorithm`, nested `Argon2Config` (`argon2`) and `EncryptionQueueConfig` (`encryptionQueueConfig`) |
 | `common/config/TwoFactorAuthConfig.kt`, `UsernamesConfig.kt`, `MojangAPIConfig.kt` | `two-factor.yml`, `usernames.yml`, `premium-lookups.yml` |
+| `common/config/RedisConfig.kt`, `DatabaseCacheConfig.kt` | `redis.yml` (off by default), `database-cache.yml` ([caching-and-redis.md](caching-and-redis.md)) |
 | `common/config/MessagesConfig.kt` | `messages.yml`: top-level `TextComponent` kick texts, `multification:` section (`NoticesConfig`) of `Notice`s |
 | `common/config/CommandsConfig.kt`, `common/command/configurer/CommandConfig.kt` | `commands.yml`: per command `name`, `enabled`, `aliases` ([commands-and-permissions.md](commands-and-permissions.md)) |
 | `common/config/MigrationConfig.kt` | `migration.yml`: `chunkSize`, `sourceDatabaseConfig`, `originPluginType` ([migrators.md](migrators.md)) |
@@ -139,7 +140,7 @@ interrupted run) is kept. Finally the sections are removed from `general.yml`; a
 **Adding to the layout:**
 
 - A new key in an existing file: a field with a default that keeps the previous behaviour. No step.
-- A new file (for example `redis.yml`): a new config class (with an `@Header`), a constant and one
+- A new file (as `redis.yml` and `database-cache.yml` were added): a new config class (with an `@Header`), a constant and one
   `YamlConfigModule` in `ConfigModules.create`, a binding in the test `TestsConfigModule`, a row in
   `docs/docs/configuration/config-files.md`. `saveDefaults` creates it on existing installs too. No
   step.
@@ -226,6 +227,7 @@ without a restart:
 | `two-factor.yml` `issuer`, `accountName` | Written into the 2FA QR code; each cut to 64 characters (a longer issuer logs a warning at startup). `accountName` takes `%USERNAME%`. |
 | `descriptiveInvalidSession*` | [login-flow.md](login-flow.md). |
 | `database.yml`, `passwords.yml` `encryptionQueueConfig`, `premium-lookups.yml` | [persistence.md](persistence.md), [accounts.md](accounts.md), [mojang-profiles.md](mojang-profiles.md). |
+| `redis.yml`, `database-cache.yml`; `premium-lookups.yml` `profileNotFoundCacheTTL` (`null`: as `profileCacheTTL`), `profileCacheMaxSize` | [caching-and-redis.md](caching-and-redis.md), [mojang-profiles.md](mojang-profiles.md#profile-cache). `redis.yml` `password` is never logged. `profileNotFoundCacheTTL` is a nullable `Duration`: okaeri writes `null`. |
 | `messages.yml` `usernameUnavailableKickMessage`, `mojangAccountAlreadyLinkedError`, `adminCmdMojangAccountAlreadyLinkedError`, `twoFactorDisablePasswordRequiredError` | Keys with English defaults, written into an existing `messages.yml` on the next start ([login-flow.md](login-flow.md), [accounts.md](accounts.md)). |
 | `messages.yml` `missingPermissionError` | Gets `%PERM%` (the missing node); the default text does not show it. |
 | `commands.yml` `commands` | Map keyed by the command's code name; a missing entry leaves the command as coded ([commands-and-permissions.md](commands-and-permissions.md)). |

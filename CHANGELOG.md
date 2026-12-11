@@ -77,6 +77,25 @@
 + Profile API requests identify NavAuth in their User-Agent header
 ```
 
+**Caching and Redis**
+```diff
++ Optional Redis (redis.yml, off by default, recommended for networks with several proxies): every
+  proxy shares the premium name answers, also across restarts, and an account change on one proxy
+  makes the other proxies forget their copy at once. Account data, passwords and 2FA secrets never
+  go to Redis. NavAuth starts and keeps working while Redis is down
++ Accounts read while players join and by /lookup are kept in the proxy's memory
+  (database-cache.yml): 10 minutes with Redis, 5 seconds without. Passwords, 2FA, premium
+  switches, registrations and commands that change accounts always read the database
++ A player whose account changed on another proxy while they were joining is asked to join again
+  instead of joining with the old state
++ "Not premium" answers can be kept for a time of their own (profileNotFoundCacheTTL), at most
+  profileCacheMaxSize answers are kept in memory, and a premium login confirmed by Mojang updates
+  the answer for its name
++ /navauth cache clear [name] forgets cached answers and accounts (on every proxy with Redis), for
+  example after editing the database by hand; /navauth cache stats shows the caches and Redis
++ The Redis client (Lettuce) and its Netty are bundled and relocated like every other library
+```
+
 ### Config
 **General** config (`general.yml`):
 ```diff
@@ -117,6 +136,29 @@
 + the keys of mojangAPIConfig
 + rateLimitCooldown
 + failureCooldown
++ profileNotFoundCacheTTL
++ profileCacheMaxSize
+```
+
+**Database cache** config (`database-cache.yml`, new file):
+```diff
++ enabled
++ ttl
++ ttlWithoutRedis
++ negativeTtl
++ maxSize
+```
+
+**Redis** config (`redis.yml`, new file):
+```diff
++ enabled
++ uri
++ username
++ password
++ database
++ keyPrefix
++ connectTimeout
++ commandTimeout
 ```
 
 **Messages** config:
@@ -127,7 +169,14 @@
 + twoFactorSetupScanMap
 + twoFactorSetupUnavailable
 + twoFactorQrMapRemoved
++ adminCmdCacheCleared
++ adminCmdCacheClearedName
 - twoFactorSetupInstruction
+```
+
+### Permissions
+```diff
++ navauth.admin.cache (/navauth cache clear, /navauth cache stats)
 ```
 
 ### API
@@ -157,6 +206,16 @@
   starts with its default text.
 - `apiOrder` (now in `premium-lookups.yml`) of an existing install stays as it is. Add `- PLAYERDB`
   to the list (first, to ask it first) to use PlayerDB.
+- Redis is off and nothing has to be done. Networks with several proxies should connect one
+  ([caching and Redis](https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html));
+  update NavAuth on every proxy before enabling it, and secure Redis as the page says.
+- The accounts cache is on. A single proxy sees no difference. Several proxies without Redis:
+  `/lookup` and the start of a join can see an account change made on another proxy up to 5 s
+  (`ttlWithoutRedis`) late; passwords, 2FA and every other decision read the database. Set
+  `enabled: false` in `database-cache.yml` to turn it off.
+- At most 100 000 premium answers are kept in memory (`profileCacheMaxSize`; before: no limit).
+- Downgrading: an older NavAuth ignores `redis.yml`, `database-cache.yml` and the new keys of
+  `premium-lookups.yml`.
 
 
 ## 0.4.0

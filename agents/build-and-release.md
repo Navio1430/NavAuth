@@ -45,6 +45,11 @@ bundled library that is not relocated can clash with another plugin's copy.
   on the proxy.
 - **Jackson 3** (`tools.jackson`, from Flyway) and `com.fasterxml` annotations are kept and
   relocated.
+- **Lettuce** (Redis client) brings its own Netty, Reactor, Reactive Streams, JSpecify and
+  `redis.clients` (authx): `io.lettuce`, `io.netty`, `reactor`, `org.reactivestreams`,
+  `org.jspecify` and `redis.clients` are relocated. Velocity's Netty is never used: another plugin
+  or a Velocity update may ship another version. Lettuce's service files for optional
+  integrations (`javax.enterprise`, `io.micrometer`) stay as they are and are never loaded.
 - **`META-INF/services` files must be merged** (`DuplicatesStrategy.INCLUDE` for them, relocation
   rewrites their names and contents). With only one jar's copy Flyway finds no database plugin and
   every driver fails at startup. Check with `unzip -p target/<jar> META-INF/services/<name>` after

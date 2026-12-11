@@ -9,7 +9,7 @@ dates, versions or results of a particular playtest (🖐 only says a case is ch
 
 | What | Command | Needs |
 | --- | --- | --- |
-| Everything in `navauth-common` | `./gradlew :navauth-common:test` | Docker (Testcontainers starts `mysql:8.4`, `mariadb:11.4`, `postgres:16-alpine`) |
+| Everything in `navauth-common` | `./gradlew :navauth-common:test` | Docker (Testcontainers starts `mysql:8.4`, `mariadb:11.4`, `postgres:16-alpine`, `redis:7.4-alpine`) |
 | Without Docker | the same command: the MySQL, MariaDB and PostgreSQL classes are skipped (`@Testcontainers(disabledWithoutDocker = true)`) | nothing |
 | One class | `./gradlew :navauth-common:test --tests 'integration.auth.LoginScenarioTests'` | |
 | Velocity listeners | `./gradlew :navauth-velocity:test` | nothing |
@@ -24,7 +24,9 @@ Reports: `navauth-common/build/reports/tests/test/index.html`,
 | --- | --- | --- | --- |
 | Unit | `unit/**` | JVM only | pure rules: hashers, validators, LibreLogin conversion, handshake identity check, config upgrades |
 | Login scenarios | `integration/auth/LoginScenarioTests` | real services, H2, fake Mojang API | every username / premium / cracked path end to end |
-| Repositories and schema | `integration/database/*`, one subclass per backend in `RepositoryIntegrationTestBackends.kt` | H2, SQLite in-process; MySQL, MariaDB, PostgreSQL in Docker | SQL and dialect differences, installs and upgrades |
+| Repositories and schema | `integration/database/*`, one subclass per backend in `RepositoryIntegrationTestBackends.kt` (`Cached…` ones behind the read cache) | H2, SQLite in-process; MySQL, MariaDB, PostgreSQL in Docker | SQL and dialect differences, installs and upgrades |
+| Caches | `integration/cache/*`, `unit/redis/*`, `unit/mojang/ProfileCacheTest` | H2, fake Redis (`FakeSharedRedis`, `FakeSharedProfileTier`) | what the caches answer, what drops them and when, security reads bypassing them |
+| Redis | `integration/redis/*` | a real Redis in Docker; two cache stacks act as two proxies | sharing, invalidations between proxies, outages, ACL, passwords |
 | Migrators | `integration/migrate/*` | SQLite source → H2 target | imports from other auth plugins |
 | Velocity listeners | `navauth-velocity/src/test/kotlin/unit/**` | JVM only, mocked Velocity API | session ids, fail-closed login and session listeners, listener priorities, commands allowed before login |
 | Velocity runtime | manual, see [below](#velocity-runtime-checks) | real proxy | listeners, kicks, limbo routing, the shaded jar |
@@ -39,7 +41,11 @@ is (`null` = cracked client); the test is the source of truth for who owns a nam
 offline UUID. The fake Mojang API
 (`FakeProfileService`) answers like the real one, case-insensitively: `mojangAccount(name)`,
 `mojangRename(id, from, to)`, `failing = true`. A **stale cache** is simulated by not updating the
-fake after a change on "Mojang". When the Velocity listeners change, keep `join` in step.
+fake after a change on "Mojang"; `addSharedAnswer(name, profile)` is an answer another proxy shared
+through Redis. `join` reads the account through the read cache like PreLogin and confirms a cached
+copy like GameProfileRequest (`JoinAgain` when it is outdated); a change made by another proxy is
+a write past the cache (`UserRepositoryImpl`). When the Velocity listeners change, keep `join` in
+step.
 
 ## Edge cases
 
@@ -97,6 +103,16 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | L46 | Default `apiOrder` asks PlayerDB first: it finds the name; it answers HTTP 400 `minecraft.invalid_username`; it answers HTTP 500 `minecraft.api_failure` (it could not ask Mojang); it answers another 400, 404, 5xx or an unreadable body | found: its profile with Mojang's spelling, the others not asked; unknown name: not found, MineTools and Mojang asked next; `minecraft.api_failure`: no answer, the next APIs decide, PlayerDB stays first; error: a failure, never "not found" | ✅ PlayerDbProfileServiceTest, CompositeProfileServiceTest; 🖐 proxy playtest |
 | L47 | A profile API answers HTTP 429 with `Retry-After` (PlayerDB) or without it (Mojang) | not asked until the header's time passed (1 s to 1 h), or for `rateLimitCooldown`, doubled per 429 in a row up to 10 min; the next API answers meanwhile; an answer ends the doubling; every API rate limited: the lookup fails at once without requests | ✅ ProfileApiCooldownsTest, CompositeProfileServiceTest, MojangProfileServiceImplTest, MineToolsProfileServiceTest; 🖐 proxy playtest |
 | L48 | A profile API times out or fails | asked after the others for `failureCooldown` (`0s`: in its place), then in its place again; a rate-limited Mojang that was skipped gives no "not found" | ✅ ProfileApiCooldownsTest, CompositeProfileServiceTest; 🖐 proxy playtest |
+| L60 | PreLogin decides on a cached copy of the account that still matches the database | the join goes on; GameProfileRequest reads the account and continues with the current row | ✅ LoginListenersSecurityTests, LoginScenarioTests |
+| L61 | Cached premium copy of an account switched to cracked on another proxy (no Redis), the owner joins from the Mojang account | asked to join again once (no handshake session, LoginEvent denies), the copy is dropped; then a password login, never an auto-login | ✅ LoginScenarioTests, LoginListenersSecurityTests |
+| L62 | Cached cracked copy of an account switched to premium on another proxy; a refusal decided on a cached copy | decided again on the database: online mode, a cracked client fails Mojang, the owner logs in premium; never a password login | ✅ LoginScenarioTests, LoginListenersSecurityTests |
+| L63 | A rename at PreLogin (Mojang name or letter case changed) on a cached copy older than a change made elsewhere | nothing written, kicked with `authSessionExpired`; the change made elsewhere stays | ✅ LoginScenarioTests, CacheSecurityBypassTests, LoginListenersSecurityTests |
+| L64 | Profile answer shared by another proxy through Redis that names the previous owner of a reclaimed name, or says "not found" for it | the stored identity is never handed out (identity mismatch); a cracked client fails Mojang | ✅ LoginScenarioTests |
+| L65 | Profile answer shared through Redis that would rename an account (outdated or forged) | the name is looked up again without shared answers; no rename on the shared answer alone; an API failure then refuses (`ProfileAPIFailure`); a Mojang-verified answer may rename | ✅ UsernameResolutionServiceIntegrationTests, LoginScenarioTests, CompositeProfileServiceTest, ProfileCacheTest |
+| L66 | Premium login verified by Mojang, also one refused afterwards | name and UUID stored as a verified answer; other proxies drop a different copy; an offline connection stores nothing | ✅ LoginListenersSecurityTests, ProfileCacheTest, RedisProfileCacheTests |
+| L67 | Several proxies on one Redis look up the same name | the profile APIs are asked once per network; a shared "not found" serves only joins, commands ask the APIs | ✅ RedisProfileCacheTests |
+| L68 | Profile cache: found and not-found TTLs, `profileCacheMaxSize`, `0s` / `0`, a shared entry with less time left | each answer expires on its own TTL; at most the size; nothing kept with 0; memory keeps a shared entry only for its remaining time | ✅ ProfileCacheTest |
+| L69 | Two real proxies, one database, one Redis: joins, a password change and `/forcecracked` on one, then joins on the other | the other proxy uses the new state at once | ✅ RedisDatabaseCacheTests (two cache stacks on one Redis and one database); ❌ two real proxies |
 
 ### S — Account switches and account commands
 
@@ -115,6 +131,9 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | S11 | `/setup2fa` for a premium account (no password) | the setup starts without a password step | ✅ TwoFactorCommandsTests |
 | S12 | Cracked account with only a 2FA secret | `/disable2fa` is refused (`twoFactorDisablePasswordRequiredError`) and the credentials stay; `/forcesetpassword` creates a credentials row when the account has none | ✅ TwoFactorCommandsTests, TwoFactorCredentialsTests |
 | S13 | Registering a uuid under which a credentials row without a user exists | the row is replaced by the new credentials | ✅ LoginScenarioTests |
+| S20 | `/navauth cache clear` without a name, with a name, with a name no account has | every premium answer and account dropped on every proxy / the name's answer and the account that holds the name now / only the answer | ✅ CacheAdminCommandTests, RedisProfileCacheTests; 🖐 console on the shaded jar |
+| S21 | `/navauth cache stats` | entries, hits and misses of both caches, the Redis state; the Redis address without user name or password | ✅ CacheAdminCommandTests; 🖐 console on the shaded jar |
+| S22 | Account commands and `/lookup` while the cache holds an outdated copy | `/forcecracked`, `/forcepremium`, `/forcesetpassword`, `/migrateuser`, `/premium` resolve the account from the database; `/lookup` may show the copy | ✅ CacheSecurityBypassTests |
 
 ### P — Passwords, 2FA, hashing
 
@@ -167,6 +186,20 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | D24 | A fresh install rolled back to 0.3.0, which creates its session log, then started on 0.4.0 again | starts; version 1; the session log is left alone | ✅ SchemaMigrationTests |
 | D25 | Many players register at the same moment on an empty table (MySQL/MariaDB lock gaps on a DELETE that finds no row) | every registration succeeds, no deadlock | ✅ UserCredentialsRepositoryTests (all five databases); 🖐 300 bots, proxy stress test |
 | D26 | Database settings split from `general.yml` (H2 file with its own name) | `database.yml` opens the same database file; no `default` file is created | ✅ ConfigMigrationTests (H2) |
+| D40 | Every repository test again behind the read cache, reads through the cached methods | the same results as without the cache | ✅ Cached…RepositoryTests (all five databases) |
+| D41 | Cached read: hit, expiry; plain reads | memory until the entry expires (5 s without Redis); plain reads always ask the database and refresh the cache | ✅ DatabaseReadCacheTests |
+| D42 | Duplicate rows for one name | the cache answers the same row as the database (lowest uuid) | ✅ DatabaseReadCacheTests |
+| D43 | Rename, premium switch, cracked switch | the old and the new name are dropped; the next cached read sees the change | ✅ DatabaseReadCacheTests |
+| D44 | Credentials inserted, password changed, 2FA changed, credentials deleted | the cached credentials are dropped each time | ✅ DatabaseReadCacheTests |
+| D45 | A write in a transaction that rolls back / commits | rollback: the cache is untouched and nothing is published; commit: dropped only after the commit; reads inside the transaction never use or fill the cache | ✅ DatabaseReadCacheTests |
+| D46 | A read that started before a commit caches its old row after the commit's invalidation | not cached | ✅ DatabaseReadCacheTests |
+| D47 | "No account with this name" | not cached with `negativeTtl` `0s`; otherwise at most `negativeTtl`; a registration of the name drops it | ✅ DatabaseReadCacheTests |
+| D48 | `maxSize`; `enabled: false` | at most `maxSize` accounts; disabled: every read asks the database | ✅ DatabaseReadCacheTests |
+| D49 | Many registrations at the same moment, each in its own transaction | each one is seen through the cache | ✅ DatabaseReadCacheTests |
+| D50 | An account changes on proxy A, with Redis | B's cached account and credentials are dropped at once, the old name included; entries live `ttl` | ✅ DatabaseReadCacheTests, RedisDatabaseCacheTests |
+| D51 | Redis subscription lost (Redis frozen or down), then back | everything is dropped both times; entries live `ttlWithoutRedis` while it is lost | ✅ DatabaseReadCacheTests, RedisDatabaseCacheTests |
+| D52 | An import writes more than 256 accounts in one transaction; an import ends, also with an error | one "drop everything" message instead of one per account; every proxy drops every cached account | ✅ DatabaseReadCacheTests, MigrationManagerTests |
+| D53 | Password check, 2FA state, premium state and name lookups while the cache holds an outdated copy (changed behind it) | each reads the database: the old password fails, disabled 2FA is not asked, the switch is seen, a freed name is free | ✅ CacheSecurityBypassTests |
 
 ### C — Configs
 
@@ -191,6 +224,12 @@ fake after a change on "Mojang". When the Velocity listeners change, keep `join`
 | C17 | Backup name taken by another file | that file stays; the backup is `general.yml.bak-before-v1-2` | ✅ ConfigMigrationTests |
 | C18 | `general.yml` is a symbolic link, a hard link or a mount point (a single-file Docker volume), with a migration pending | startup stops before anything is written; the message says why and points to the manual split; the shared file is unchanged. At the current version such a file starts as usual | ✅ ConfigMigrationTests (symbolic and hard links only where the system allows them; the mount check with its `/proc/self/mountinfo` parsing) |
 | C19 | Config files on disk: POSIX file system with `general.yml` readable by its owner only; a new file that is a hard link; a config file after loading and after `/navauth reload` | new files and the backup get the same permissions; the link is written through, not replaced; the file is not left open (Windows can move and delete it) | ✅ ConfigMigrationTests (POSIX parts skipped on Windows) |
+| C20 | Fresh install and upgrade (files of an earlier layout) | `redis.yml` (`enabled: false`) and `database-cache.yml` created with defaults; `premium-lookups.yml` gets `profileNotFoundCacheTTL: null` and `profileCacheMaxSize`, keeps `profileCacheTTL` | ✅ ConfigMigrationTests, ConfigUpgradeTests; 🖐 shaded jar on a real Velocity |
+| C21 | Redis enabled but unreachable at startup, or a wrong password | NavAuth starts, one warning, keeps retrying; answers come from the profile APIs and the database | ✅ RedisProfileCacheTests; 🖐 shaded jar on a real Velocity (closed port) |
+| C22 | Redis password, or a URI with user name and password, in errors and logs | never written: the address is shown as `scheme://host:port/db`, error texts are cleaned | ✅ RedisAddressTest; 🖐 shaded jar on a real Velocity |
+| C23 | ACL user limited to NavAuth's key prefix and channel | reads, writes, clearing and invalidations all work | ✅ RedisProfileCacheTests |
+| C24 | Redis stops answering (frozen) | each read gives up after `commandTimeout`; after 3 failures in a row no calls for 30 s, then one trial | ✅ RedisProfileCacheTests, CircuitBreakerTest |
+| C25 | Malformed or foreign value under a profile key; malformed message, message of another version, own message | a miss (the APIs answer) / ignored | ✅ RedisProfileCacheTests, RedisProfileTierTest, CacheInvalidationBusTest |
 
 ### A — API and events
 
@@ -255,3 +294,4 @@ any offline-mode client; premium checks need real Mojang accounts (L27 needs two
 | V11 | 2FA QR map (PacketEvents on the proxy): appears with the title in survival, creative and spectator on 1.21.x and a pre-1.20.5 client and scans; dropping, swapping, another hotbar slot, an inventory click, a server switch and the end of the setup give the backend's real item back |
 | V12 | A plugin holds sessions through `PreAuthSessionEvent`: register, login and premium sessions held (no prompts, no time limit, `cantUseThisCommandNowError` for `/login`, `/2fa` and `/register`) start after the release; a premium player waits on the limbo unauthenticated and is auto-logged in after it; a deny and the `maxPreAuthHold` timeout kick with their reasons; two holds start after the second release; leaving while held ends the hold |
 | V13 | L43 on a proxy: PlayerA registered and renamed to PlayerB with `/migrateuser`; a new PlayerA gets a fresh UUID, registers and logs in again with it; PlayerB still logs in with PlayerA's offline UUID and old password |
+| V14 | Caching and Redis: the jar starts with Redis off and with Redis enabled but unreachable (one warning, no password in the log, `/navauth cache stats` and `clear` from the console); two proxies on one database and one Redis: joins, a password change and `/forcecracked` on one proxy, then joins on the other |

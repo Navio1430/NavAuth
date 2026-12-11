@@ -38,8 +38,8 @@ Built in `velocity/NavAuthVelocity.kt` as a child injector of Velocity's, in thi
 `PluginDirectoryModule`, one `YamlConfigModule` per config file from `ConfigModules.create` (which
 first runs the config migrations: [configs-and-messages.md](configs-and-messages.md)), `ExecutorsModule`, `EventsModule`, `VelocityMultificationsModule`,
 `VelocityCommandsModule`, `SchedulerModule`, `GsonModule`, `HttpClientModule`,
-`DataPersistenceModule`, `ServicesModule`, `VelocityServicesModule`, `MigrationModule`. The order
-matters: later modules read configs bound by earlier ones.
+`DataPersistenceModule` (which installs `RedisModule`), `ServicesModule`, `VelocityServicesModule`,
+`MigrationModule`. The order matters: later modules read configs bound by earlier ones.
 
 ## Startup and shutdown
 
@@ -49,12 +49,14 @@ matters: later modules read configs bound by earlier ones.
 2. `DatabaseManager.connectAndInit()`: Hikari pool, Flyway migrations, Exposed `Database`
    ([persistence.md](persistence.md)). **Nothing may resolve a repository before this**, because
    repositories get the bound Exposed `Database`;
+   then `SharedRedis.start()`, which connects in the background and never blocks or fails the
+   startup ([caching-and-redis.md](caching-and-redis.md#redis));
 3. sets the `NavAuthAPI` instance, starts bStats, registers listeners
    (`VelocityListenersRegistry`) and commands (`CommandsRegistry`, LiteCommands).
 
 Any `Throwable` during startup shuts the proxy down: a proxy without NavAuth's listeners would let
 everyone in unauthenticated. `ProxyShutdownEvent` closes the pool and unregisters commands, and
-tolerates a failed startup (uninitialised injector).
+tolerates a failed startup (uninitialised injector). It closes Redis before the pool.
 
 ## Where the main flows live
 

@@ -31,12 +31,18 @@ security fixes are handled.
 - **Passwords:** a premium account never keeps a password (only a 2FA secret). Every stored hash
   keeps verifying; legacy hashers stay until the owner removes them.
 - **Secrets:** compare secrets in constant time; use `SecureRandom` for anything secret.
+- **Caches are hints:** a password, 2FA code, premium switch, registration, rename or admin change
+  is decided on the database row, never on a cached copy; a join that PreLogin decided on a cached
+  copy is confirmed against the database at GameProfileRequest. A profile answer another proxy
+  shared through Redis never renames an account ([caching-and-redis.md](caching-and-redis.md)).
 
 Details of each: [login-flow.md](login-flow.md), [accounts.md](accounts.md).
 
 ## Privacy
 
 - Never log passwords, hashes, TOTP secrets or session tokens; log IP addresses only at debug level.
+- Nothing about accounts goes to Redis but uuids and names: no rows, hashes, secrets or IP
+  addresses. The Redis password and URI user info are never logged.
 - Store no personal data without a clear purpose, a config switch and a docs note for privacy
   policies. NavAuth stores no IP addresses.
 

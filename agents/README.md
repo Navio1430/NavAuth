@@ -18,6 +18,7 @@ Paths are shortened: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/na
 | [configs-and-messages.md](configs-and-messages.md) | the config files (`general.yml`, `database.yml`, `passwords.yml`, …, `messages.yml`), config versions and migrations, messages and multification |
 | [commands-and-permissions.md](commands-and-permissions.md) | LiteCommands, every command and permission, commands allowed before login |
 | [mojang-profiles.md](mojang-profiles.md) | Profile lookups (PlayerDB, MineTools, Mojang), their cache and rate limits |
+| [caching-and-redis.md](caching-and-redis.md) | the database read cache, the optional Redis (shared profile answers, invalidations between proxies), `/navauth cache` |
 | [migrators.md](migrators.md) | imports from other plugins and database type migration |
 | [api-and-events.md](api-and-events.md) | `navauth-api`, events, the AjQueue integration |
 | [build-and-release.md](build-and-release.md) | Gradle, shading and relocation, the jar, local network, CI, versioning, changelog, releases |
