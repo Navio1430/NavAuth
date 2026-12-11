@@ -156,7 +156,9 @@ class UserCredentialsServiceTests :
     fun rehashService(
       repository: UserCredentialsRepository,
       hasher: CredentialsHasher,
+      canHash: Boolean = true,
     ): UserCredentialsService {
+      every { hasher.canHash(any()) } returns canHash
       val factory =
         mockk<CredentialsHasherFactory> {
           every { passwordsConfig } returns PasswordsConfig()
@@ -184,6 +186,17 @@ class UserCredentialsServiceTests :
         HashedPassword(PasswordHash("stored-hash"), HashingAlgorithm.BCRYPT),
         null,
       )
+
+    test("a password the configured hasher cannot hash is not queued") {
+      val repository = mockk<UserCredentialsRepository>()
+      val hasher = mockk<CredentialsHasher>()
+      val service = rehashService(repository, hasher, canHash = false)
+
+      service.rehashAfterLogin(passwordCredentials(), "password1").get() shouldBe
+        PasswordRehashResult.UNSUPPORTED_PASSWORD
+      verify(exactly = 0) { hasher.hash(any()) }
+      verify(exactly = 0) { repository.replacePasswordIfUnchanged(any(), any(), any()) }
+    }
 
     test("a rehash whose hashing fails stores nothing and does not throw") {
       val repository = mockk<UserCredentialsRepository>()

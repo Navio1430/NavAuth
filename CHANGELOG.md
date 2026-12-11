@@ -147,6 +147,7 @@
   notice nothing: the login does not wait for it, and the password keeps working
 + The rehash waits behind every login in the encryption queue and is skipped while the queue is
   busy (the next login does it). A password changed at the same moment is kept
++ A password longer than 72 bytes keeps its hash when BCRYPT is configured, as BCrypt cannot hash it
 + The console shows on startup how many stored passwords use each hashing algorithm
 ```
 

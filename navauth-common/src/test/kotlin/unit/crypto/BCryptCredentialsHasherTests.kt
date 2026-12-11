@@ -61,6 +61,15 @@ class BCryptCredentialsHasherTests {
   }
 
   @Test
+  fun `canHash counts UTF-8 bytes, not characters`() {
+    assertTrue(hasher.canHash("a".repeat(BCryptCredentialsHasher.MAX_PASSWORD_BYTES)))
+    assertFalse(hasher.canHash("a".repeat(BCryptCredentialsHasher.MAX_PASSWORD_BYTES + 1)))
+    // 36 two-byte letters are 72 bytes, 37 are 74
+    assertTrue(hasher.canHash("\u0105".repeat(36)))
+    assertFalse(hasher.canHash("\u0105".repeat(37)))
+  }
+
+  @Test
   fun `a hash with a lower cost needs a rehash, the same or a higher cost does not`() {
     fun hashWithCost(cost: Int) =
       PasswordHash(BCrypt.withDefaults().hashToString(cost, "password1".toCharArray()))

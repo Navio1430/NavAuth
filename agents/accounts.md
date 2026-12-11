@@ -165,6 +165,9 @@ the configured algorithm and settings, one player at a time, with the password j
   or `m`, `t`, `p`, hash length or salt length below the configured ones. A stronger hash is kept,
   so lowering a setting never rehashes. Formats without settings (PBKDF2 SHA with its fixed
   100 000 iterations, LibreLogin SHA) answer false; they are never the configured algorithm.
+  A password the configured hasher cannot hash (`CredentialsHasher.canHash`: BCrypt and more than
+  72 UTF-8 bytes, possible from Argon2 or an import) is skipped (`UNSUPPORTED_PASSWORD`) before
+  anything is queued, so such a login never logs a failure.
 - **Work:** at most one rehash per account (`pendingRehashes`, in memory, the entry leaves when the
   rehash ends). The hash runs as a low-priority task of the encryption queue (below); the write
   runs on the `db` executor.
@@ -173,9 +176,10 @@ the configured algorithm and settings, one player at a time, with the password j
   removed meanwhile (other hash, `NULL`, row deleted) matches nothing (`PASSWORD_CHANGED`), so a
   concurrent `/changepassword`, `/forcesetpassword` or premium switch always wins, in either order
   of the two writes. The 2FA secret is not touched.
-- **Results** (`PasswordRehashResult`): `REHASHED`, `NOT_NEEDED`, `DISABLED`, `ALREADY_QUEUED`,
-  `QUEUE_SATURATED` (tried again at the next login), `PASSWORD_CHANGED`, `FAILED` (logged with the
-  uuid and the exception class only; the old hash stays). Successful rehashes are logged at debug.
+- **Results** (`PasswordRehashResult`): `REHASHED`, `NOT_NEEDED`, `DISABLED`,
+  `UNSUPPORTED_PASSWORD`, `ALREADY_QUEUED`, `QUEUE_SATURATED` (tried again at the next login),
+  `PASSWORD_CHANGED`, `FAILED` (logged with the uuid and the exception class only; the old hash
+  stays). Successful rehashes are logged at debug.
 - **Cost:** a rehash login costs about two hashes (verify the old, hash the new). After a change of
   algorithm or Argon2 settings the first login of every player is that heavy; the docs and the
   config comment say so.

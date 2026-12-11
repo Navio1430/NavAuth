@@ -51,6 +51,10 @@ A hash is rehashed when:
 
 Lowering a setting never rehashes: a hash that is stronger than the configuration is kept.
 
+BCrypt cannot hash a password longer than 72 bytes. After a switch to `BCRYPT`, a longer password
+that was set while Argon2 was configured, or imported from another plugin, keeps its old hash and
+keeps working.
+
 ```yml
 rehashOnLogin: true
 ```

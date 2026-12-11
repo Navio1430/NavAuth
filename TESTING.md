@@ -184,6 +184,7 @@ step.
 | P26 | `rehashOnLogin: false` | nothing is rehashed | ✅ PasswordRehashTests |
 | P27 | Rehashing fails to start, the new hash fails, or its write fails | the login succeeds; the old hash stays; the next login tries again | ✅ LoginAuthSessionTests, UserCredentialsServiceTests |
 | P28 | Proxy start | one console line with the stored passwords per algorithm, `hashingAlgorithm` and `rehashOnLogin`; counted in the background | ✅ UserCredentialsServiceTests, UserCredentialsRepositoryTests, PasswordRehashTests (all five databases) |
+| P29 | `BCRYPT` configured, a stored Argon2 or imported hash of a password longer than 72 bytes | the login succeeds; no rehash and no warning, the old hash stays and keeps verifying | ✅ PasswordRehashTests, BCryptCredentialsHasherTests |
 
 ### D — Database and upgrades (each test runs on H2, SQLite, MySQL, MariaDB and PostgreSQL)
 

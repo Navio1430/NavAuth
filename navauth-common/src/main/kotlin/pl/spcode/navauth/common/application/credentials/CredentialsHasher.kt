@@ -33,4 +33,7 @@ interface CredentialsHasher {
    * hashes carry no settings, or a hash this hasher cannot read, answers false.
    */
   fun needsRehash(passwordHash: PasswordHash): Boolean = false
+
+  /** Whether [hash] accepts [password]; BCrypt refuses passwords over 72 bytes. */
+  fun canHash(password: String): Boolean = true
 }

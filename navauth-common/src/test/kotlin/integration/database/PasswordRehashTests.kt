@@ -291,6 +291,20 @@ abstract class PasswordRehashTests : AbstractRepositoryIntegrationTest() {
   }
 
   @Test
+  fun `a password BCrypt cannot hash keeps its hash when BCrypt is configured`() {
+    val long = "p".repeat(BCryptCredentialsHasher.MAX_PASSWORD_BYTES + 8)
+    val before = Argon2CredentialsHasher(16, 128, 1, 1).hash(long)
+    val user = storeUser(before)
+    passwordsConfig.hashingAlgorithm = HashingAlgorithm.BCRYPT
+
+    assertEquals(PasswordRehashResult.UNSUPPORTED_PASSWORD, rehash(user, long))
+    assertEquals(PasswordRehashResult.UNSUPPORTED_PASSWORD, rehash(user, long))
+
+    assertEquals(before, storedPassword(user))
+    assertTrue(verifies(user, long))
+  }
+
+  @Test
   fun `a password changed after the login wins over the rehash`() {
     val user = storeUser(BCryptCredentialsHasher().hash(password))
     val verifiedAtLogin = assertNotNull(credentials.findByUser(user))

@@ -231,6 +231,9 @@ constructor(
       if (!credentialsHasherFactory.needsRehash(verified)) {
         return completedFuture(PasswordRehashResult.NOT_NEEDED)
       }
+      if (!credentialsHasherFactory.createDefaultHasher().canHash(password)) {
+        return completedFuture(PasswordRehashResult.UNSUPPORTED_PASSWORD)
+      }
       if (!pendingRehashes.add(account)) {
         return completedFuture(PasswordRehashResult.ALREADY_QUEUED)
       }

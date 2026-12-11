@@ -42,6 +42,9 @@ class BCryptCredentialsHasher : CredentialsHasher {
     return HashedPassword(PasswordHash(hash), HashingAlgorithm.BCRYPT)
   }
 
+  override fun canHash(password: String): Boolean =
+    password.toByteArray(Charsets.UTF_8).size <= MAX_PASSWORD_BYTES
+
   /** A hash with a lower cost than [COST]; a higher cost is kept. */
   override fun needsRehash(passwordHash: PasswordHash): Boolean {
     // $<version>$<cost>$<salt><hash>

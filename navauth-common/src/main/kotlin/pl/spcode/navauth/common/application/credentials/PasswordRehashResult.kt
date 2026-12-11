@@ -29,6 +29,12 @@ enum class PasswordRehashResult {
   /** `rehashOnLogin` in `passwords.yml` is off. */
   DISABLED,
 
+  /**
+   * The configured algorithm cannot hash this password (BCrypt and a password over 72 bytes, kept
+   * from another algorithm): the old hash stays, and every login keeps it.
+   */
+  UNSUPPORTED_PASSWORD,
+
   /** A rehash of this account is already queued or running. */
   ALREADY_QUEUED,
 
