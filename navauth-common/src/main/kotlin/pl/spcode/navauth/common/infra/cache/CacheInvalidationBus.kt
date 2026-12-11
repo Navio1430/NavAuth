@@ -39,6 +39,12 @@ sealed interface Invalidation {
    * account.
    */
   data class Users(val uuid: UUID?, val keys: List<String> = emptyList()) : Invalidation
+
+  /**
+   * The cached account found under [name] (`name.lowercase()`), whichever it is, and the name
+   * itself: for a name the database no longer has.
+   */
+  data class UserName(val name: String) : Invalidation
 }
 
 /**
@@ -55,6 +61,9 @@ class CacheInvalidationBus @Inject constructor(private val redis: SharedRedis) {
   private val listeners = CopyOnWriteArrayList<(Invalidation) -> Unit>()
   private val coherenceListeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
 
+  /** [coherent] as listeners were last told. */
+  private var coherenceNotified = redis.enabled && redis.subscribed && redis.publishing
+
   init {
     redis.addListener(
       object : SharedRedis.Listener {
@@ -64,15 +73,38 @@ class CacheInvalidationBus @Inject constructor(private val redis: SharedRedis) {
         }
 
         override fun onSubscriptionChange(subscribed: Boolean) {
-          coherenceListeners.forEach { it(subscribed) }
+          refreshCoherence()
+        }
+
+        override fun onPublishingChange(publishing: Boolean) {
+          refreshCoherence()
+        }
+
+        override fun onPublishRecovered() {
+          // the lost messages are unknown: every proxy drops everything
+          publish(Invalidation.Users(null))
+          publish(Invalidation.Profiles(null))
         }
       }
     )
   }
 
-  /** True while every invalidation another proxy publishes reaches this proxy. */
+  /**
+   * True while every invalidation another proxy publishes reaches this proxy and this proxy's own
+   * reach the others. While false, other proxies may hold copies this proxy changed, and this proxy
+   * copies other proxies changed.
+   */
   val coherent: Boolean
-    get() = redis.enabled && redis.subscribed
+    get() = redis.enabled && redis.subscribed && redis.publishing
+
+  private fun refreshCoherence() {
+    val now = coherent
+    synchronized(this) {
+      if (coherenceNotified == now) return
+      coherenceNotified = now
+    }
+    coherenceListeners.forEach { it(now) }
+  }
 
   fun publish(invalidation: Invalidation) {
     if (!redis.enabled) return
@@ -101,6 +133,10 @@ class CacheInvalidationBus @Inject constructor(private val redis: SharedRedis) {
           json.addProperty("kind", "profile")
           json.addProperty("name", invalidation.name)
         }
+      is Invalidation.UserName -> {
+        json.addProperty("kind", "user_name")
+        json.addProperty("name", invalidation.name)
+      }
       is Invalidation.Users ->
         if (invalidation.uuid == null) {
           json.addProperty("kind", "users")
@@ -129,6 +165,7 @@ class CacheInvalidationBus @Inject constructor(private val redis: SharedRedis) {
               json.getAsJsonArray("keys")?.map { it.asString } ?: emptyList(),
             )
           "users" -> Invalidation.Users(null)
+          "user_name" -> Invalidation.UserName(json.get("name").asString.lowercase())
           else -> null
         }
       }

@@ -82,7 +82,10 @@
 + Optional Redis (redis.yml, off by default, recommended for networks with several proxies): every
   proxy shares the premium name answers, also across restarts, and an account change on one proxy
   makes the other proxies forget their copy at once. Account data, passwords and 2FA secrets never
-  go to Redis. NavAuth starts and keeps working while Redis is down
+  go to Redis, and shared answers only speed up joins: renames and linking commands use only
+  answers a proxy got itself. NavAuth starts and keeps working while Redis is down; changes it
+  could not announce meanwhile make every proxy forget its caches once Redis answers again. Protect
+  Redis like the database
 + Accounts read while players join and by /lookup are kept in the proxy's memory
   (database-cache.yml): 10 minutes with Redis, 5 seconds without. Passwords, 2FA, premium
   switches, registrations and commands that change accounts always read the database

@@ -27,7 +27,7 @@ import java.time.Duration
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import pl.spcode.navauth.common.config.DatabaseCacheConfig
-import pl.spcode.navauth.common.domain.credentials.UserCredentials
+import pl.spcode.navauth.common.domain.credentials.CredentialsSummary
 import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserUuid
 
@@ -75,7 +75,8 @@ class DatabaseReadCache(
   /** null [uuid]: no account with this name. */
   private class Pointer(val uuid: UserUuid?, override val expiresAtNanos: Long) : Entry
 
-  private class Credentials(val credentials: UserCredentials?, override val expiresAtNanos: Long) :
+  /** Only the summary: no password hash or 2FA secret stays in memory. */
+  private class Credentials(val summary: CredentialsSummary?, override val expiresAtNanos: Long) :
     Entry
 
   /** A cache hit; [value] may be null (no row). */
@@ -89,7 +90,7 @@ class DatabaseReadCache(
         TimeUnit.NANOSECONDS,
       )
       // a row, its name pointer and its credentials per account
-      .maximumSize(if (enabled) config.maxSize * ENTRIES_PER_ACCOUNT else 0)
+      .maximumSize(if (enabled) saturatingTimes(config.maxSize, ENTRIES_PER_ACCOUNT) else 0)
       .build()
 
   private val lock = Any()
@@ -99,9 +100,13 @@ class DatabaseReadCache(
 
   init {
     bus.onInvalidation { invalidation ->
-      if (invalidation is Invalidation.Users) {
-        val uuid = invalidation.uuid
-        if (uuid == null) invalidateAll() else invalidateUser(UserUuid(uuid), invalidation.keys)
+      when (invalidation) {
+        is Invalidation.Users -> {
+          val uuid = invalidation.uuid
+          if (uuid == null) invalidateAll() else invalidateUser(UserUuid(uuid), invalidation.keys)
+        }
+        is Invalidation.UserName -> invalidateName(invalidation.name)
+        is Invalidation.Profiles -> {}
       }
     }
     // invalidations may have been missed, and the TTL changes
@@ -136,11 +141,11 @@ class DatabaseReadCache(
     return hit
   }
 
-  fun credentials(uuid: UserUuid): Hit<UserCredentials?>? {
+  fun credentials(uuid: UserUuid): Hit<CredentialsSummary?>? {
     if (!enabled) return null
     val entry = entries.getIfPresent(credentialsKey(uuid)) as? Credentials
     val hit =
-      if (entry != null && entry.alive(ticker.read())) Hit<UserCredentials?>(entry.credentials)
+      if (entry != null && entry.alive(ticker.read())) Hit<CredentialsSummary?>(entry.summary)
       else null
     if (hit == null) misses.incrementAndGet() else hits.incrementAndGet()
     return hit
@@ -169,7 +174,7 @@ class DatabaseReadCache(
     }
   }
 
-  fun putCredentials(ticket: Long, uuid: UserUuid, credentials: UserCredentials?) {
+  fun putCredentials(ticket: Long, uuid: UserUuid, credentials: CredentialsSummary?) {
     if (!enabled) return
     synchronized(lock) {
       if (generation != ticket) return
@@ -193,6 +198,26 @@ class DatabaseReadCache(
     }
   }
 
+  /**
+   * Drops the name [name] on this proxy, and the account it points to: for a name the database no
+   * longer has, whose account is unknown.
+   */
+  fun invalidateName(name: String) {
+    val key = nameKey(name)
+    synchronized(lock) {
+      generation++
+      val uuid = (entries.getIfPresent(key) as? Pointer)?.uuid
+      if (uuid != null) {
+        (entries.getIfPresent(uuidKey(uuid)) as? Row)?.user?.let {
+          entries.invalidateAll(keysOf(it))
+        }
+        entries.invalidate(uuidKey(uuid))
+        entries.invalidate(credentialsKey(uuid))
+      }
+      entries.invalidate(key)
+    }
+  }
+
   /** Drops everything on this proxy. */
   fun invalidateAll() {
     synchronized(lock) {
@@ -205,6 +230,12 @@ class DatabaseReadCache(
   fun changed(uuid: UserUuid, keys: Collection<String>) {
     invalidateUser(uuid, keys)
     bus.publish(Invalidation.Users(uuid.value, keys.toList()))
+  }
+
+  /** Drops [name] and the account it points to here and on every other proxy. */
+  fun changedName(name: String) {
+    invalidateName(name)
+    bus.publish(Invalidation.UserName(name.lowercase()))
   }
 
   /** After changes of many accounts (an import) or outside NavAuth: drops everything everywhere. */
@@ -232,6 +263,9 @@ class DatabaseReadCache(
   companion object {
     private const val UUID = "uuid:"
     private const val ENTRIES_PER_ACCOUNT = 3
+
+    private fun saturatingTimes(a: Long, b: Int): Long =
+      if (a > Long.MAX_VALUE / b) Long.MAX_VALUE else a * b
 
     fun uuidKey(uuid: UserUuid) = UUID + uuid.value
 

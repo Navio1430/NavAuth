@@ -149,9 +149,9 @@ other plugin.
 
 Decided in this order (`existing` = account found by name in any letter case, maybe a cached copy;
 `profile` = profile API answer for the name, may come from the not-found cache or, with Redis,
-from another proxy). A rename needs a trusted answer (this proxy's own API answer or a
-Mojang-verified one): on a shared answer the name is looked up again without shared answers and
-decided on that ([mojang-profiles.md](mojang-profiles.md#profile-cache)).
+from another proxy). A rename needs a trusted answer (this proxy's own API answer or a login
+Mojang verified on this proxy): on any answer read from Redis, whatever source it claims, the name
+is looked up again without shared answers and decided on that ([mojang-profiles.md](mojang-profiles.md#profile-cache)).
 
 | Situation | Result |
 | --- | --- |

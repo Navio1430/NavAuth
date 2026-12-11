@@ -22,6 +22,7 @@ import fake.FakeSharedProfileTier
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.longs.shouldBeLessThanOrEqual
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import java.time.Duration
 import java.util.UUID
@@ -233,26 +234,54 @@ class ProfileCacheTest :
       cache.get(username).shouldBeNull()
     }
 
-    test("a shared answer is not trusted for renames, a verified one is") {
+    test("a shared answer is never trusted, whatever source it claims") {
       withShared()
       shared.put("test", CachedProfile.Found(profile, ProfileSource.MOJANG), Duration.ofMinutes(5))
       (cache.get(username) as CachedProfile.Found).trustedForRename shouldBe false
       // also not once it is in memory
       cache.get(username, sharedAnswers = false).shouldBeNull()
 
-      shared.put(
-        "test",
-        CachedProfile.Found(profile, ProfileSource.VERIFIED),
-        Duration.ofMinutes(5),
-      )
+      // anyone who can write to Redis can write "VERIFIED"
       cache.invalidate(username)
       shared.put(
         "test",
         CachedProfile.Found(profile, ProfileSource.VERIFIED),
         Duration.ofMinutes(5),
       )
-      val verified = cache.get(username, sharedAnswers = false) as CachedProfile.Found
-      verified.trustedForRename shouldBe true
+      (cache.get(username) as CachedProfile.Found).trustedForRename shouldBe false
+      cache.get(username, sharedAnswers = false).shouldBeNull()
+    }
+
+    test("a login this proxy verified is trusted") {
+      withShared()
+      cache.putVerified(profile)
+      (cache.get(username, sharedAnswers = false) as CachedProfile.Found).trustedForRename shouldBe
+        true
+    }
+
+    test("a shared answer read before an invalidation does not come back into memory") {
+      withShared()
+      shared.put("test", CachedProfile.Found(profile, ProfileSource.MOJANG), Duration.ofMinutes(5))
+      // the invalidation lands while the Redis read is in flight
+      shared.beforeGet = { shared.receiveInvalidation("test") }
+
+      cache.get(username).shouldNotBeNull()
+      shared.beforeGet = {}
+      shared.entries.remove("test")
+
+      cache.get(username).shouldBeNull()
+    }
+
+    test("clearing everything tells the other proxies only after Redis holds no old answer") {
+      withShared()
+      shared.put("test", CachedProfile.Found(profile, ProfileSource.MOJANG), Duration.ofMinutes(5))
+      var entriesWhenPublished: Int? = null
+      shared.onPublish = { entriesWhenPublished = shared.entries.size }
+
+      cache.invalidateAll()
+
+      entriesWhenPublished shouldBe 0
+      shared.published shouldBe listOf(null)
     }
 
     test("this proxy's own API answer stays trusted for renames") {

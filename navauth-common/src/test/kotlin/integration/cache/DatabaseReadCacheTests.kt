@@ -41,7 +41,9 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import pl.spcode.navauth.common.config.DatabaseCacheConfig
+import pl.spcode.navauth.common.domain.credentials.CredentialsSummary
 import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
+import pl.spcode.navauth.common.domain.credentials.TOTPSecret
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.User
@@ -53,6 +55,7 @@ import pl.spcode.navauth.common.infra.cache.CachingUserRepository
 import pl.spcode.navauth.common.infra.cache.DatabaseReadCache
 import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.crypto.PasswordHash
+import pl.spcode.navauth.common.infra.crypto.TOTP2FA
 import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.infra.database.SchemaMigrations
 import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
@@ -113,6 +116,12 @@ class DatabaseReadCacheTests {
   private fun longTtl() = DatabaseCacheConfig().apply { ttlWithoutRedis = Duration.ofMinutes(10) }
 
   private fun cracked(name: String) = User.nonPremium(UserUuid(UUID.randomUUID()), Username(name))
+
+  private val secret: TOTPSecret = TOTP2FA().generateSecret()
+  private val passwordOnly =
+    CredentialsSummary(isPasswordRequired = true, isTwoFactorEnabled = false)
+  private val withTwoFactor =
+    CredentialsSummary(isPasswordRequired = true, isTwoFactorEnabled = true)
 
   private fun password(hash: String) = HashedPassword(PasswordHash(hash), HashingAlgorithm.BCRYPT)
 
@@ -200,25 +209,22 @@ class DatabaseReadCacheTests {
   }
 
   @Test
-  fun `every credentials write drops the cached credentials`() {
+  fun `every credentials write drops the cached credentials summary`() {
     val proxy = Stack(longTtl())
     val steve = cracked("Steve").also { proxy.users.insert(it) }
-    assertNull(proxy.credentials.findByUserCached(steve))
+    assertNull(proxy.credentials.findSummaryByUserCached(steve))
 
     proxy.credentials.insert(UserCredentials.create(steve, password("one"), null))
-    assertEquals(
-      "one",
-      proxy.credentials.findByUserCached(steve)?.hashedPassword?.passwordHash?.value,
-    )
+    assertEquals(passwordOnly, proxy.credentials.findSummaryByUserCached(steve))
 
-    proxy.credentials.save(UserCredentials.create(steve, password("two"), null))
-    assertEquals(
-      "two",
-      proxy.credentials.findByUserCached(steve)?.hashedPassword?.passwordHash?.value,
-    )
+    proxy.credentials.save(UserCredentials.create(steve, password("two"), secret))
+    assertEquals(withTwoFactor, proxy.credentials.findSummaryByUserCached(steve))
+
+    proxy.credentials.save(UserCredentials.create(steve, null, secret))
+    assertEquals(CredentialsSummary(false, true), proxy.credentials.findSummaryByUserCached(steve))
 
     proxy.credentials.deleteByUser(steve)
-    assertNull(proxy.credentials.findByUserCached(steve))
+    assertNull(proxy.credentials.findSummaryByUserCached(steve))
   }
 
   @Test
@@ -226,15 +232,13 @@ class DatabaseReadCacheTests {
     val proxy = Stack(longTtl())
     val steve = cracked("Steve").also { proxy.users.insert(it) }
     proxy.credentials.insert(UserCredentials.create(steve, password("old"), null))
-    proxy.credentials.findByUserCached(steve)
+    proxy.credentials.findSummaryByUserCached(steve)
 
-    credentialsBehindTheCache.save(UserCredentials.create(steve, password("new"), null))
+    credentialsBehindTheCache.save(UserCredentials.create(steve, password("new"), secret))
 
     assertEquals("new", proxy.credentials.findByUser(steve)?.hashedPassword?.passwordHash?.value)
-    assertEquals(
-      "old",
-      proxy.credentials.findByUserCached(steve)?.hashedPassword?.passwordHash?.value,
-    )
+    assertEquals(secret, proxy.credentials.findByUser(steve)?.totpSecret)
+    assertEquals(passwordOnly, proxy.credentials.findSummaryByUserCached(steve))
   }
 
   @Test
@@ -339,13 +343,13 @@ class DatabaseReadCacheTests {
     val b = Stack(redis = network.proxy())
     val steve = cracked("Steve").also { a.users.insert(it) }
     b.users.findByUsernameIgnoreCaseCached("steve")
-    b.credentials.findByUserCached(steve)
+    b.credentials.findSummaryByUserCached(steve)
 
-    a.credentials.insert(UserCredentials.create(steve, password("new"), null))
+    a.credentials.insert(UserCredentials.create(steve, password("new"), secret))
     a.users.save(steve.withNewUsername(Username("Alex")))
 
     assertNull(b.users.findByUsernameIgnoreCaseCached("steve").value)
-    assertEquals("new", b.credentials.findByUserCached(steve)?.hashedPassword?.passwordHash?.value)
+    assertEquals(withTwoFactor, b.credentials.findSummaryByUserCached(steve))
     // with Redis the entries live the long TTL (10 minutes)
     b.users.findByUsernameIgnoreCaseCached("alex")
     ticker.advance(Duration.ofMinutes(9))
@@ -370,6 +374,62 @@ class DatabaseReadCacheTests {
     assertFalse(b.users.findByUsernameIgnoreCaseCached("steve").fromCache)
     ticker.advance(Duration.ofMinutes(5))
     assertTrue(b.users.findByUsernameIgnoreCaseCached("steve").fromCache)
+  }
+
+  @Test
+  fun `a change whose message Redis did not take drops every copy once Redis takes messages`() {
+    val network = FakeRedisNetwork()
+    val aRedis = network.proxy()
+    val a = Stack(redis = aRedis)
+    val b = Stack(redis = network.proxy())
+    val cracked = cracked("Bob")
+    val bob = User.premium(cracked.uuid, cracked.username, MojangId(UUID.randomUUID()))
+    a.users.insert(bob)
+    a.users.findByUsernameIgnoreCaseCached("bob")
+    b.users.findByUsernameIgnoreCaseCached("bob")
+    assertTrue(a.bus.coherent)
+
+    // A's circuit is open: the switch to cracked is not heard by B
+    aRedis.setReachable(false)
+    a.users.save(bob.toNonPremium())
+    assertFalse(a.bus.coherent)
+    assertTrue(b.users.findByUsernameIgnoreCaseCached("bob").value!!.isPremium)
+    // A itself keeps entries only briefly meanwhile
+    a.users.findByUsernameIgnoreCaseCached("bob")
+    ticker.advance(Duration.ofSeconds(5))
+    assertFalse(a.users.findByUsernameIgnoreCaseCached("bob").fromCache)
+
+    // once Redis takes A's messages, every proxy drops every cached account
+    aRedis.setReachable(true)
+    assertTrue(a.bus.coherent)
+    assertFalse(b.users.findByUsernameIgnoreCaseCached("bob").value!!.isPremium)
+  }
+
+  @Test
+  fun `clearing a name drops whatever a proxy holds under it, also a name the database lost`() {
+    val network = FakeRedisNetwork()
+    val a = Stack(redis = network.proxy())
+    val b = Stack(redis = network.proxy())
+    val steve = cracked("Steve").also { a.users.insert(it) }
+    b.users.findByUsernameIgnoreCaseCached("steve")
+    b.users.findByUserUuidCached(steve.uuid)
+    // renamed by hand in the database: no proxy heard of it
+    behindTheCache.save(steve.withNewUsername(Username("Alex")))
+    assertEquals(steve, b.users.findByUsernameIgnoreCaseCached("steve").value)
+
+    a.cache.changedName("STEVE")
+
+    assertNull(b.users.findByUsernameIgnoreCaseCached("steve").value)
+    assertEquals("Alex", b.users.findByUserUuidCached(steve.uuid).value?.username?.value)
+  }
+
+  @Test
+  fun `the cache size limit saturates instead of overflowing`() {
+    val config = DatabaseCacheConfig().apply { maxSize = Long.MAX_VALUE / 2 }
+    val proxy = Stack(config)
+    val steve = cracked("Steve").also { proxy.users.insert(it) }
+    proxy.users.findByUsernameIgnoreCaseCached("steve")
+    assertTrue(proxy.users.findByUsernameIgnoreCaseCached("steve").fromCache)
   }
 
   @Test

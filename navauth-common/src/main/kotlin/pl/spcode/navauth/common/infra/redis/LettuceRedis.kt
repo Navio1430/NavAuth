@@ -42,6 +42,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.slf4j.Logger
@@ -54,9 +55,10 @@ import pl.spcode.navauth.common.config.RedisConfig
  * Lettuce reconnects on its own afterwards. Commands fail fast while disconnected, are bounded by
  * `commandTimeout`, and a [CircuitBreaker] stops asking after repeated failures.
  */
-class LettuceRedis(private val config: RedisConfig) : SharedRedis {
-
-  private val logger: Logger = LoggerFactory.getLogger(LettuceRedis::class.java)
+class LettuceRedis(
+  private val config: RedisConfig,
+  private val logger: Logger = LoggerFactory.getLogger(LettuceRedis::class.java),
+) : SharedRedis {
 
   private val prefix: String =
     config.keyPrefix.ifBlank {
@@ -81,8 +83,12 @@ class LettuceRedis(private val config: RedisConfig) : SharedRedis {
           "Redis at {} is failing; NavAuth works without it and tries again in 30 s",
           address,
         )
+        later { refreshPublishing() }
       },
-      onClose = { logger.info("Redis at {} answers again", address) },
+      onClose = {
+        logger.info("Redis at {} answers again", address)
+        later { refreshPublishing() }
+      },
     )
 
   @Volatile private var resources: ClientResources? = null
@@ -91,6 +97,14 @@ class LettuceRedis(private val config: RedisConfig) : SharedRedis {
   @Volatile private var pubSub: StatefulRedisPubSubConnection<String, String>? = null
   @Volatile private var subscribedFlag = false
   @Volatile private var closed = false
+
+  /** A message Redis did not take since it last answered: other proxies may have missed it. */
+  private val publishLost = AtomicBoolean(false)
+  /** [publishing] as listeners were last told. */
+  private var publishingNotified = false
+  private val subscribeFailureLogged = AtomicBoolean(false)
+  /** Warned about a lost message; reset once a message reaches Redis again. */
+  private val publishLossLogged = AtomicBoolean(false)
   private var connectAttempts = 0
 
   private val hits = AtomicLong()
@@ -101,6 +115,9 @@ class LettuceRedis(private val config: RedisConfig) : SharedRedis {
 
   override val subscribed: Boolean
     get() = subscribedFlag
+
+  override val publishing: Boolean
+    get() = !closed && connection?.isOpen == true && !breaker.isOpen && !publishLost.get()
 
   override fun start() {
     executor.execute { connect() }
@@ -141,8 +158,9 @@ class LettuceRedis(private val config: RedisConfig) : SharedRedis {
       )
       connection = commands
       pubSub = subscriber
-      subscriber.async().subscribe(channel)
+      subscribe(subscriber)
       logger.info("Connected to Redis at {}", address)
+      refreshPublishing()
       executor.scheduleWithFixedDelay({ healthCheck() }, 5, 5, TimeUnit.SECONDS)
     } catch (e: Exception) {
       runCatching { subscriber?.close() }
@@ -200,15 +218,105 @@ class LettuceRedis(private val config: RedisConfig) : SharedRedis {
     object : RedisConnectionStateListener {
       override fun onRedisDisconnected(connection: RedisChannelHandler<*, *>) {
         if (connection === pubSub) setSubscribed(false)
+        if (connection === this@LettuceRedis.connection) later { refreshPublishing() }
       }
 
       override fun onRedisConnected(connection: RedisChannelHandler<*, *>, address: SocketAddress) {
         // Lettuce subscribes again after a reconnect; [subscribed] follows its confirmation
+        if (connection === this@LettuceRedis.connection) later { refreshPublishing() }
       }
     }
 
+  private fun subscribe(subscriber: StatefulRedisPubSubConnection<String, String>) {
+    subscriber.async().subscribe(channel).whenComplete { _, error ->
+      if (error != null && subscribeFailureLogged.compareAndSet(false, true)) {
+        val reason = describe(error)
+        if (reason.contains("NOPERM")) {
+          logger.warn(
+            "Redis refused the subscription to {}: the ACL user needs the channel pattern &{}*. " +
+              "Until it can subscribe, caches keep entries only briefly ({})",
+            channel,
+            prefix,
+            reason,
+          )
+        } else {
+          logger.warn("Could not subscribe to {} on Redis ({}); retrying", channel, reason)
+        }
+      }
+    }
+  }
+
+  /** Runs [task] on the Redis thread, unless closed. */
+  private fun later(task: () -> Unit) {
+    if (closed) return
+    runCatching { executor.execute(task) }
+  }
+
+  /** Tells the listeners when [publishing] changed. Runs on the Redis thread. */
+  private fun refreshPublishing() {
+    val now = publishing
+    synchronized(this) {
+      if (publishingNotified == now) return
+      publishingNotified = now
+    }
+    listeners.forEach { listener ->
+      runCatching { listener.onPublishingChange(now) }
+        .onFailure { logger.warn("A Redis state listener failed", it) }
+    }
+  }
+
+  private fun markPublishLost() {
+    if (publishLost.compareAndSet(false, true)) {
+      if (publishLossLogged.compareAndSet(false, true)) {
+        logger.warn(
+          "A cache invalidation could not be sent to Redis; the other proxies are told to drop " +
+            "their caches once it reaches Redis again"
+        )
+      }
+      later { refreshPublishing() }
+    }
+  }
+
+  private fun publishSucceeded() {
+    breaker.recordSuccess()
+    if (publishLossLogged.compareAndSet(true, false)) {
+      logger.info("Cache invalidations reach Redis again")
+    }
+  }
+
+  /**
+   * After lost messages or a paused circuit: one trial command; when Redis answers, the listeners
+   * publish what the lost messages would have dropped.
+   */
+  private fun recoverPublishing() {
+    if (!publishLost.get() && !breaker.isOpen) return
+    val commands = connection ?: return
+    if (!commands.isOpen || !breaker.allowRequest()) return
+    try {
+      commands
+        .async()
+        .ping()
+        .toCompletableFuture()
+        .get(commandTimeout.toMillis(), TimeUnit.MILLISECONDS)
+      breaker.recordSuccess()
+    } catch (e: Exception) {
+      if (e is InterruptedException) Thread.currentThread().interrupt()
+      onFailure("check", e)
+      return
+    }
+    if (publishLost.compareAndSet(true, false)) {
+      logger.debug("Redis answers; telling the other proxies to drop their caches")
+      listeners.forEach { listener ->
+        runCatching { listener.onPublishRecovered() }
+          .onFailure { logger.warn("A Redis state listener failed", it) }
+      }
+    }
+    refreshPublishing()
+  }
+
   /** Notices a subscription that was lost without a disconnect, and asks for it again. */
   private fun healthCheck() {
+    recoverPublishing()
     val subscriber = pubSub ?: return
     try {
       subscriber
@@ -216,7 +324,7 @@ class LettuceRedis(private val config: RedisConfig) : SharedRedis {
         .ping()
         .toCompletableFuture()
         .get(commandTimeout.toMillis(), TimeUnit.MILLISECONDS)
-      if (!subscribedFlag && subscriber.isOpen) subscriber.async().subscribe(channel)
+      if (!subscribedFlag && subscriber.isOpen) subscribe(subscriber)
     } catch (e: Exception) {
       if (subscribedFlag) {
         logger.debug("Redis health check failed: {}", describe(e))
@@ -231,6 +339,7 @@ class LettuceRedis(private val config: RedisConfig) : SharedRedis {
       subscribedFlag = value
     }
     if (value) {
+      subscribeFailureLogged.set(false)
       logger.info("Listening to cache invalidations of other proxies over Redis")
     } else if (!closed) {
       logger.warn("Lost the Redis subscription; caches keep entries only briefly until it is back")
@@ -292,25 +401,53 @@ class LettuceRedis(private val config: RedisConfig) : SharedRedis {
   }
 
   override fun publish(message: String) {
-    send("publish") { it.publish(channel, message) }
+    val commands = connection
+    if (commands == null || !breaker.allowRequest()) {
+      markPublishLost()
+      return
+    }
+    try {
+      commands.async().publish(channel, message).whenComplete { _, error ->
+        if (error == null) {
+          publishSucceeded()
+        } else {
+          onFailure("publish", error)
+          markPublishLost()
+        }
+      }
+    } catch (e: Exception) {
+      onFailure("publish", e)
+      markPublishLost()
+    }
   }
 
-  override fun deleteByPrefix(keyPrefix: String) {
-    val commands = connection ?: return
-    executor.execute {
-      try {
-        val sync = commands.sync()
-        val match = ScanArgs.Builder.matches(escapeGlob(prefix + keyPrefix) + "*").limit(500)
-        var cursor = sync.scan(ScanCursor.INITIAL, match)
-        while (true) {
-          if (cursor.keys.isNotEmpty()) sync.unlink(*cursor.keys.toTypedArray())
-          if (cursor.isFinished) break
-          cursor = sync.scan(cursor, match)
+  override fun deleteByPrefix(keyPrefix: String, then: () -> Unit) {
+    val commands = connection
+    if (commands == null) {
+      then()
+      return
+    }
+    try {
+      executor.execute {
+        try {
+          val sync = commands.sync()
+          val match = ScanArgs.Builder.matches(escapeGlob(prefix + keyPrefix) + "*").limit(500)
+          var cursor = sync.scan(ScanCursor.INITIAL, match)
+          while (true) {
+            if (cursor.keys.isNotEmpty()) sync.unlink(*cursor.keys.toTypedArray())
+            if (cursor.isFinished) break
+            cursor = sync.scan(cursor, match)
+          }
+          breaker.recordSuccess()
+        } catch (e: Exception) {
+          onFailure("delete", e)
+        } finally {
+          runCatching { then() }.onFailure { logger.warn("A Redis delete callback failed", it) }
         }
-        breaker.recordSuccess()
-      } catch (e: Exception) {
-        onFailure("delete", e)
       }
+    } catch (e: Exception) {
+      // closed meanwhile
+      then()
     }
   }
 
@@ -352,6 +489,7 @@ class LettuceRedis(private val config: RedisConfig) : SharedRedis {
       enabled = true,
       connected = connection?.isOpen == true,
       subscribed = subscribedFlag,
+      publishing = publishing,
       circuitOpen = breaker.isOpen,
       hits = hits.get(),
       misses = misses.get(),

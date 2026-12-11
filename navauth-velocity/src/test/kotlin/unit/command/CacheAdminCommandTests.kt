@@ -83,16 +83,18 @@ class CacheAdminCommandTests :
       command.clear(sender, Optional.of("steve"))
 
       verify(exactly = 1) { profileCache.invalidate(Username("steve")) }
+      verify(exactly = 1) { readCache.changedName("steve") }
       verify(exactly = 1) { readCache.changed(user.uuid, DatabaseReadCache.keysOf(user)) }
       verify(exactly = 0) { readCache.changedAll() }
     }
 
-    test("clear with a name without an account drops only its premium answer") {
+    test("clear with a name no account has drops its answer and whatever a proxy holds under it") {
       every { userService.findUserByUsernameIgnoreCase("nobody") } returns null
 
       command.clear(sender, Optional.of("nobody"))
 
       verify(exactly = 1) { profileCache.invalidate(Username("nobody")) }
+      verify(exactly = 1) { readCache.changedName("nobody") }
       verify(exactly = 0) { readCache.changed(any(), any()) }
     }
 
@@ -101,7 +103,7 @@ class CacheAdminCommandTests :
       every { readCache.stats() } returns
         DatabaseCacheStats(true, 7, 20, 5, true, Duration.ofMinutes(10))
       every { redis.stats() } returns
-        RedisStats(true, true, false, false, 4, 1, 0, "redis://cache.internal:6379/0")
+        RedisStats(true, true, false, true, false, 4, 1, 0, "redis://cache.internal:6379/0")
       val message = slot<Component>()
       every { sender.sendMessage(capture(message)) } returns Unit
 
@@ -112,7 +114,7 @@ class CacheAdminCommandTests :
       text shouldContain "7 entries"
       text shouldContain "kept 10 min"
       text shouldContain "redis://cache.internal:6379/0"
-      text shouldContain "invalidations no"
+      text shouldContain "invalidations in no out yes"
       text shouldNotContain "@"
     }
   })

@@ -29,6 +29,7 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.application.credentials.queue.EncryptionQueueService
 import pl.spcode.navauth.common.domain.common.TransactionService
+import pl.spcode.navauth.common.domain.credentials.CredentialsSummary
 import pl.spcode.navauth.common.domain.credentials.TOTPSecret
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
@@ -58,11 +59,11 @@ constructor(
   }
 
   /**
-   * Like [findCredentials], but may answer from the proxy's read cache: only for showing them
-   * (`/lookup`), never for checking a password or 2FA code.
+   * Whether [user] has a password and 2FA; may answer from the proxy's read cache: only for showing
+   * them (`/lookup`), never for checking a password or 2FA code.
    */
-  fun findCredentialsCached(user: User): UserCredentials? {
-    return credentialsRepository.findByUserCached(user)
+  fun findCredentialsSummaryCached(user: User): CredentialsSummary? {
+    return credentialsRepository.findSummaryByUserCached(user)
   }
 
   /**

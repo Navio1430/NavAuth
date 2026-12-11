@@ -32,10 +32,11 @@ interface UserCredentialsRepository {
   fun findByUser(user: User): UserCredentials?
 
   /**
-   * Like [findByUser], but may answer from the proxy's read cache. Only for reads no security
-   * decision rests on (a password or 2FA check always reads the database).
+   * Whether [user] has a password and 2FA; may answer from the proxy's read cache. Only for showing
+   * them (a password or 2FA check always reads [findByUser]).
    */
-  fun findByUserCached(user: User): UserCredentials? = findByUser(user)
+  fun findSummaryByUserCached(user: User): CredentialsSummary? =
+    findByUser(user)?.let(CredentialsSummary::of)
 
   fun deleteByUser(user: User)
 }

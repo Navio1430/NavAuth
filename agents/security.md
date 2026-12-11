@@ -33,8 +33,12 @@ security fixes are handled.
 - **Secrets:** compare secrets in constant time; use `SecureRandom` for anything secret.
 - **Caches are hints:** a password, 2FA code, premium switch, registration, rename or admin change
   is decided on the database row, never on a cached copy; a join that PreLogin decided on a cached
-  copy is confirmed against the database at GameProfileRequest. A profile answer another proxy
-  shared through Redis never renames an account ([caching-and-redis.md](caching-and-redis.md)).
+  copy is confirmed against the database at GameProfileRequest. A profile answer read from Redis
+  never renames an account and never reaches a command, whatever source it claims; only this
+  proxy's own answers do. Redis must be as protected as the database: forged answers can still
+  force online mode for a name or let an unregistered premium name be registered as cracked
+  ([caching-and-redis.md](caching-and-redis.md)). The read cache keeps only whether an account has
+  a password and 2FA, never the hash or the 2FA secret.
 
 Details of each: [login-flow.md](login-flow.md), [accounts.md](accounts.md).
 

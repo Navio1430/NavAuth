@@ -46,8 +46,8 @@ constructor(private val userService: UserService, private val profileService: Pr
       return it
     }
 
-    // The answer would rename an account, but another proxy shared it through Redis: renames need
-    // an answer this proxy got from a profile API itself, or one Mojang's session server confirmed.
+    // The answer would rename an account, but it was read from Redis: renames need an answer this
+    // proxy got itself (from a profile API, or from a login Mojang verified here).
     val trusted =
       try {
         profileService.lookupProfile(connUsername, useNotFoundCache = false, sharedAnswers = false)

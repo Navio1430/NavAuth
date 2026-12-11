@@ -55,7 +55,7 @@ constructor(
     val user = userArgumentResolver.resolve(usernameOrUuidRaw, cached = true)
 
     val isPremium = user.isPremium
-    val credentials = credentialsService.findCredentialsCached(user)
+    val credentials = credentialsService.findCredentialsSummaryCached(user)
     val isTwoFactorEnabled = credentials?.isTwoFactorEnabled ?: false
     val isPasswordEnabled = credentials?.isPasswordRequired ?: false
     val username = user.username

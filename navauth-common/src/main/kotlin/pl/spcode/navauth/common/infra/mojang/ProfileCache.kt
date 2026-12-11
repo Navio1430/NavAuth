@@ -50,19 +50,22 @@ enum class ProfileSource {
 }
 
 sealed interface CachedProfile {
-  /** @property shared read from the shared tier (Redis): any proxy may have written it */
+  /**
+   * @property shared read from the shared tier (Redis): any proxy, or anyone who can write to
+   *   Redis, may have written it, whatever its [source] says
+   */
   data class Found(
     val profile: MojangProfile,
     val source: ProfileSource,
     val shared: Boolean = false,
   ) : CachedProfile {
     /**
-     * Whether this answer may rename an account before Mojang verified anyone: an answer this proxy
-     * got from a profile API itself, or one Mojang's session server confirmed. An answer another
-     * proxy shared through Redis is not enough on its own.
+     * Whether this answer may rename an account or link one to a Mojang account: only an answer
+     * this proxy got itself, from a profile API or from a login Mojang's session server verified
+     * here. An answer read from Redis never is, whatever its [source].
      */
     val trustedForRename: Boolean
-      get() = !shared || source == ProfileSource.VERIFIED
+      get() = !shared
   }
 
   data object NotFound : CachedProfile
@@ -105,9 +108,21 @@ class ProfileCache(
   private val sharedHits = AtomicLong()
   private val misses = AtomicLong()
 
+  /**
+   * Counts invalidations: a shared-tier answer read before one is not put into memory after it, so
+   * a late Redis reply never brings back a dropped entry.
+   */
+  private val lock = Any()
+  @Volatile private var generation = 0L
+
   init {
     // another proxy changed or cleared a shared entry: drop the copy in memory
-    shared.onInvalidation { key ->
+    shared.onInvalidation { key -> dropFromMemory(key) }
+  }
+
+  private fun dropFromMemory(key: String?) {
+    synchronized(lock) {
+      generation++
       if (key == null) memory.invalidateAll() else memory.invalidate(key)
     }
   }
@@ -116,8 +131,8 @@ class ProfileCache(
    * The cached answer for [username], or null. Blocking when the shared tier is asked (bounded by
    * its timeout): never call it on a network thread.
    *
-   * @param sharedAnswers false: an answer another proxy shared is skipped, unless Mojang's session
-   *   server confirmed it (see [CachedProfile.Found.trustedForRename])
+   * @param sharedAnswers false: only this proxy's own answers (see
+   *   [CachedProfile.Found.trustedForRename]); anything read from Redis is skipped
    */
   fun get(username: Username, sharedAnswers: Boolean = true): CachedProfile? {
     val key = key(username)
@@ -131,6 +146,7 @@ class ProfileCache(
       }
     }
 
+    val ticket = generation
     val sharedEntry = shared.get(key)
     if (sharedEntry != null) {
       // any proxy may have written it: marked, so that it renames nothing unless verified
@@ -142,7 +158,9 @@ class ProfileCache(
       if (sharedAnswers || value.isTrusted()) {
         val ttl = minOf(sharedEntry.remainingTtl, ttlOf(value))
         if (!ttl.isZero && !ttl.isNegative) {
-          memory.put(key, Entry(value, ticker.read() + ttl.toNanos()))
+          synchronized(lock) {
+            if (generation == ticket) memory.put(key, Entry(value, ticker.read() + ttl.toNanos()))
+          }
         }
         sharedHits.incrementAndGet()
         return value
@@ -181,16 +199,17 @@ class ProfileCache(
   /** Drops the answer for [username] in both tiers and on every proxy. */
   fun invalidate(username: Username) {
     val key = key(username)
-    memory.invalidate(key)
+    dropFromMemory(key)
+    // sent in this order on one connection: the key is gone before the others hear of it
     shared.delete(key)
     shared.publishInvalidation(key)
   }
 
   /** Drops every answer in both tiers and on every proxy. */
   fun invalidateAll() {
-    memory.invalidateAll()
-    shared.deleteAll()
-    shared.publishInvalidation(null)
+    dropFromMemory(null)
+    // the others drop their memory copies only once Redis holds no old answer to refill them
+    shared.deleteAll { shared.publishInvalidation(null) }
   }
 
   fun stats(): ProfileCacheStats =

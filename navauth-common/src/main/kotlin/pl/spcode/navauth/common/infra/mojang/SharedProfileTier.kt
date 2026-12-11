@@ -40,7 +40,8 @@ interface SharedProfileTier {
 
   fun delete(key: String)
 
-  fun deleteAll()
+  /** Deletes every entry; [then] runs once they are deleted (or deleting failed). */
+  fun deleteAll(then: () -> Unit = {})
 
   /** Tells the other proxies to drop their memory copy of [key]; null: of every key. */
   fun publishInvalidation(key: String?)
@@ -60,7 +61,9 @@ interface SharedProfileTier {
 
         override fun delete(key: String) {}
 
-        override fun deleteAll() {}
+        override fun deleteAll(then: () -> Unit) {
+          then()
+        }
 
         override fun publishInvalidation(key: String?) {}
 

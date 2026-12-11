@@ -45,6 +45,7 @@ import pl.spcode.navauth.common.infra.cache.CachingUserRepository
 import pl.spcode.navauth.common.infra.cache.DatabaseReadCache
 import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.crypto.PasswordHash
+import pl.spcode.navauth.common.infra.crypto.TOTP2FA
 import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.infra.database.SchemaMigrations
 import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
@@ -119,16 +120,20 @@ class RedisDatabaseCacheTests {
     a.credentials.insert(password(steve, "old"))
     // A's messages about the insert arrive a moment later and drop what B read before them
     waitUntil { b.users.findByUsernameIgnoreCaseCached(steve.username.value).fromCache }
-    b.credentials.findByUserCached(steve)
+    b.credentials.findSummaryByUserCached(steve)
 
-    a.credentials.save(password(steve, "new"))
+    a.credentials.save(
+      UserCredentials.create(
+        steve,
+        HashedPassword(PasswordHash("new"), HashingAlgorithm.BCRYPT),
+        TOTP2FA().generateSecret(),
+      )
+    )
     val renamed = steve.withNewUsername(Username("Alex${UUID.randomUUID().toString().take(6)}"))
     a.users.save(renamed)
 
     waitUntil { !b.users.findByUsernameIgnoreCaseCached(steve.username.value).fromCache }
-    waitUntil {
-      b.credentials.findByUserCached(steve)?.hashedPassword?.passwordHash?.value == "new"
-    }
+    waitUntil { b.credentials.findSummaryByUserCached(steve)?.isTwoFactorEnabled == true }
     assertEquals(null, b.users.findByUsernameIgnoreCaseCached(steve.username.value).value)
     assertEquals(renamed, b.users.findByUserUuidCached(steve.uuid).value)
   }

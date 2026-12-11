@@ -22,6 +22,7 @@ import com.google.inject.Inject
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import pl.spcode.navauth.common.domain.credentials.CredentialsSummary
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
 import pl.spcode.navauth.common.domain.user.User
@@ -29,9 +30,10 @@ import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
 
 /**
- * [UserCredentialsRepository] with the [DatabaseReadCache] in front: only [findByUserCached] may
- * answer from memory; [findByUser], which password and 2FA checks use, always asks the database.
- * Every write reports the account after its transaction commits.
+ * [UserCredentialsRepository] with the [DatabaseReadCache] in front: only [findSummaryByUserCached]
+ * may answer from memory, and the cache keeps only that summary (no hash, no 2FA secret);
+ * [findByUser], which password and 2FA checks use, always asks the database. Every write reports
+ * the account after its transaction commits.
  */
 class CachingUserCredentialsRepository
 @Inject
@@ -58,14 +60,16 @@ constructor(
 
   override fun findByUser(user: User): UserCredentials? = delegate.findByUser(user)
 
-  override fun findByUserCached(user: User): UserCredentials? {
+  override fun findSummaryByUserCached(user: User): CredentialsSummary? {
     if (!cache.enabled || TransactionManager.currentOrNull()?.db == database) {
-      return delegate.findByUser(user)
+      return delegate.findByUser(user)?.let(CredentialsSummary::of)
     }
     cache.credentials(user.uuid)?.let {
       return it.value
     }
     val ticket = cache.ticket()
-    return delegate.findByUser(user).also { cache.putCredentials(ticket, user.uuid, it) }
+    return delegate.findByUser(user)?.let(CredentialsSummary::of).also {
+      cache.putCredentials(ticket, user.uuid, it)
+    }
   }
 }

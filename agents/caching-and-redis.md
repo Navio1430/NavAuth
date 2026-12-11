@@ -37,12 +37,12 @@ singletons. Code that builds an `...Impl` itself (migrators, most tests) bypasse
 
 **Which reads may answer from memory.** Only the `...Cached` reads:
 `UserRepository.findByUsernameIgnoreCaseCached`, `findByUserUuidCached` and
-`UserCredentialsRepository.findByUserCached`. Their callers are the whole list:
+`UserCredentialsRepository.findSummaryByUserCached`. Their callers are the whole list:
 
 | Caller | Reads |
 | --- | --- |
 | PreLogin (`LoginListeners.onPreLogin`) | `UserService.findUserByUsernameIgnoreCaseCached` |
-| `/lookup` (`PlayerLookupAdminCommand`) | `UserArgumentResolver.resolve(raw, cached = true)`, `UserCredentialsService.findCredentialsCached` |
+| `/lookup` (`PlayerLookupAdminCommand`) | `UserArgumentResolver.resolve(raw, cached = true)`, `UserCredentialsService.findCredentialsSummaryCached` |
 
 Every other read asks the database: password and 2FA checks, registration, premium switches,
 renames, data migration, every command that changes an account, the API. The plain
@@ -64,11 +64,13 @@ connections that never get that far (join floods, refused premium handshakes) an
 
 **Entries.** `uuid:<uuid>` holds a row (or "no row"), `name:<name.lowercase()>` points to the uuid
 the database lookup returned (with duplicate rows the same, lowest uuid), `credentials:<uuid>`
-holds credentials. A pointer answers only while its row is cached and still has that name.
-`maxSize` accounts (three entries each), `expireAfterWrite` plus a per-entry deadline.
+holds a `CredentialsSummary` (has a password, has 2FA): never the hash or the 2FA secret, which
+only the uncached `findByUser` returns. A pointer answers only while its row is cached and still
+has that name. `maxSize` accounts (three entries each; the product saturates at `Long.MAX_VALUE`),
+`expireAfterWrite` plus a per-entry deadline.
 
-**TTL.** `ttl` (10 min) while `CacheInvalidationBus.coherent` (Redis enabled and subscribed), else
-`ttlWithoutRedis` (5 s). Every change of that state drops everything: invalidations may have been
+**TTL.** `ttl` (10 min) while `CacheInvalidationBus.coherent` (Redis enabled, subscribed, and
+`publishing`: this proxy's own messages reach Redis), else `ttlWithoutRedis` (5 s). Every change of that state drops everything: invalidations may have been
 missed and the TTL changes. "No account" entries live `negativeTtl` (default `0s`: never), never
 longer than the current TTL. `enabled: false`, `maxSize: 0` or both TTLs `0s` turn the cache off.
 
@@ -82,7 +84,8 @@ ends with `changedAll()`, also after a failure.
 
 **Races.** A fill takes `ticket()` (a generation counter) before its database read; every
 invalidation increments it and a fill with an older ticket is dropped, so a row read before a
-commit never outlives the invalidation of that commit. Reads inside a transaction on the same
+commit never outlives the invalidation of that commit. `ProfileCache` does the same for its memory
+tier: a Redis answer read before an invalidation of profiles is not put into memory after it. Reads inside a transaction on the same
 database neither use nor fill the cache (the row may be uncommitted).
 
 ## Redis
@@ -100,24 +103,38 @@ NavAuth starts and works while Redis is down. Once connected, Lettuce reconnects
 becomes true on Redis' subscribe confirmation and false when the pub/sub connection drops or the
 health check (a `PING` on it every 5 s) fails; the health check also subscribes again. Each change
 logs once (info / warning) and reaches the bus listeners, which is what drops the database cache.
+A refused subscription logs one warning; `NOPERM` (an ACL user without the channel pattern
+`&<keyPrefix>*`) says so. `publishing` is true while the command connection is open, the circuit is
+closed and no message was lost.
 
 **Calls.** `get` sends `GET` and `PTTL` together and waits at most `commandTimeout`; it is skipped
 (a miss) inside an Exposed transaction, so no pool connection waits for Redis. `set` (`PX`),
-`delete` (`UNLINK`) and `publish` are sent without waiting. `deleteByPrefix` runs `SCAN MATCH
-<prefix>*` and `UNLINK` on the Redis thread. Three failures in a row open the `CircuitBreaker`:
-no calls for 30 s (one warning), then one trial; a success closes it (one info).
+`delete` (`UNLINK`) and `publish` are sent without waiting, on one connection and so in order.
+`deleteByPrefix(prefix, then)` runs `SCAN MATCH <prefix>*` and `UNLINK` on the Redis thread, then
+`then` (also after a failure): `ProfileCache.invalidateAll` publishes `profiles` from there, so no
+proxy refills its memory from keys not deleted yet. Three failures in a row open the
+`CircuitBreaker`: no calls for 30 s (one warning), then one trial; a success closes it (one info).
+
+**Lost messages.** A `publish` dropped (not connected, circuit open) or failed sets `publishLost`:
+`publishing` turns false, so this proxy's own cache is not `coherent` either (one warning until a
+message reaches Redis again). Every 5 s the health check sends one `PING` on the command connection
+(when the circuit lets a trial through); when it answers, the flag clears and the bus publishes
+`users` and `profiles`: the lost messages are unknown, so every proxy drops everything. If those
+fail too, the flag is set again and the next check retries.
 
 **Keys and messages** (versioned; a later format gets a new version):
 
 | What | Format |
 | --- | --- |
 | profile answer | key `<keyPrefix>profile:v1:<name.lowercase()>`, `PX` = the answer's TTL, value `{"s":"found","id":"<uuid>","name":"<Mojang spelling>","src":"PLAYERDB\|MINETOOLS\|MOJANG\|VERIFIED","at":<epoch ms>}` or `{"s":"not_found","at":…}` |
-| invalidation | channel `<keyPrefix>invalidate:v1`, `{"v":1,"proxy":"<id>","kind":"profile","name":…}`, `"kind":"profiles"`, `"kind":"user","uuid":…,"keys":[…]`, `"kind":"users"` |
+| invalidation | channel `<keyPrefix>invalidate:v1`, `{"v":1,"proxy":"<id>","kind":"profile","name":…}`, `"kind":"profiles"`, `"kind":"user","uuid":…,"keys":[…]`, `"kind":"users"`, `"kind":"user_name","name":…` |
 
 A profile value is used only when `s` is known, `src` is a `ProfileSource`, `id` a canonical UUID
 and `name` a Minecraft name equal to the key ignoring case; anything else is a miss (one debug
 line). A `user` message carries the uuid and the keys the account has now; the receiving proxy
-drops the keys of its own cached row too, which covers the old name. `proxy` is a random id per
+drops the keys of its own cached row too, which covers the old name. A `user_name` message
+(`/navauth cache clear <name>`) drops the name pointer and the row it points to, for a name the
+database no longer has. `proxy` is a random id per
 start: a proxy ignores its own messages, messages of another `v` and malformed ones (debug).
 
 ## Rules
@@ -137,15 +154,28 @@ start: a proxy ignores its own messages, messages of another `v` and malformed o
   Never call Redis on a Velocity network thread or inside a database transaction.
 - Key normalisation stays `String.lowercase()`, identical to `username_lowercase`.
 - Changing a key or message format adds a new version (`profile:v2:`, `invalidate:v2`, `"v":2`):
-  proxies of the old and new version share one Redis during a rolling upgrade.
+  proxies of the old and new version share one Redis during a rolling upgrade. The new version
+  publishes both formats until no proxy reads only the old one, or older proxies miss its
+  invalidations and keep stale copies for the full `ttl`.
+- **Only this proxy's own answers are trusted.** A profile answer read from Redis
+  (`CachedProfile.Found.shared`) never renames an account and never reaches `fetchProfileInfo`
+  (`/premium`, `/forcepremium`, other linking commands), whatever its `src` says: only an API
+  answer this proxy got or a login Mojang verified here is.
 
 ## Traps
 
-- **Redis is as trusted as the database.** Whoever can write to it can store a profile answer or
-  flood invalidations. Neither logs anyone in, and an answer another proxy shared never renames an
-  account at PreLogin ([mojang-profiles.md](mojang-profiles.md#profile-cache)), but a forged answer
-  can force online mode for a name or refuse a login. The docs ask for a password or ACL user, no
-  internet exposure and `rediss://` across hosts.
+- **Redis must be as protected as the database.** Whoever can write to it can store profile
+  answers or flood invalidations. That logs no one in, and a shared answer never renames or links
+  an account, even one marked `VERIFIED` ([mojang-profiles.md](mojang-profiles.md#profile-cache)).
+  But PreLogin uses shared answers: a forged "found" forces online mode for a name (its cracked
+  player cannot join), and a forged "not_found" lets someone register an unregistered premium name
+  as cracked; the owner then meets the name-conflict flow. The docs ask for a password or ACL
+  user, no internet exposure and `rediss://` across hosts.
+- An ACL user without the channel pattern `&<keyPrefix>*` reads and writes keys but never
+  subscribes (one warning): its caches stay non-`coherent` (short TTL), and its publishes fail too.
+- A read replica or read/write split behind the database URL can return a row from before a commit
+  after the invalidation of that commit arrived: that copy then lives the full `ttl`. NavAuth reads
+  must go to the primary.
 - Proxies of one network need the same `keyPrefix`; networks sharing one Redis need different ones.
   A proxy of an older version neither reads nor publishes: upgrade every proxy before enabling
   Redis.

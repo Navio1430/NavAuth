@@ -36,11 +36,19 @@ class FakeRedisNetwork {
 
 class FakeSharedRedis internal constructor(private val network: FakeRedisNetwork) : SharedRedis {
   private val listeners = CopyOnWriteArrayList<SharedRedis.Listener>()
+  /** Messages Redis took from this proxy. */
   val published = CopyOnWriteArrayList<String>()
 
   @Volatile
   override var subscribed: Boolean = true
     private set
+
+  /** Whether Redis takes this proxy's messages (false: its circuit is open, or it is cut off). */
+  @Volatile private var reachable = true
+  @Volatile private var lost = false
+
+  override val publishing: Boolean
+    get() = reachable && !lost
 
   override val enabled = true
 
@@ -51,6 +59,20 @@ class FakeSharedRedis internal constructor(private val network: FakeRedisNetwork
     listeners.forEach { it.onSubscriptionChange(value) }
   }
 
+  /**
+   * Cuts this proxy's commands off from Redis (a paused circuit) or lets them through again, while
+   * its subscription stays; once reachable, lost messages are recovered as the health check does.
+   */
+  fun setReachable(value: Boolean) {
+    reachable = value
+    listeners.forEach { it.onPublishingChange(publishing) }
+    if (value && lost) {
+      lost = false
+      listeners.forEach { it.onPublishRecovered() }
+      listeners.forEach { it.onPublishingChange(publishing) }
+    }
+  }
+
   override fun start() {}
 
   override fun get(key: String): RedisValue? = null
@@ -59,9 +81,18 @@ class FakeSharedRedis internal constructor(private val network: FakeRedisNetwork
 
   override fun delete(key: String) {}
 
-  override fun deleteByPrefix(keyPrefix: String) {}
+  override fun deleteByPrefix(keyPrefix: String, then: () -> Unit) {
+    then()
+  }
 
   override fun publish(message: String) {
+    if (!reachable) {
+      if (!lost) {
+        lost = true
+        listeners.forEach { it.onPublishingChange(false) }
+      }
+      return
+    }
     published += message
     if (!subscribed) return
     network.members
@@ -75,7 +106,7 @@ class FakeSharedRedis internal constructor(private val network: FakeRedisNetwork
     listeners += listener
   }
 
-  override fun stats() = RedisStats(true, subscribed, subscribed, false, 0, 0, 0, "fake")
+  override fun stats() = RedisStats(true, reachable, subscribed, publishing, false, 0, 0, 0, "fake")
 
   override fun close() {}
 }

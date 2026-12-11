@@ -81,7 +81,7 @@ class CacheSecurityBypassTests {
   fun `the login password check uses the password changed elsewhere`() {
     val user = cracked()
     credentialsBehindTheCache.insert(UserCredentials.create(user, hash(user, "oldpassword1"), null))
-    assertNotNull(credentialsService.findCredentialsCached(user))
+    assertNotNull(credentialsService.findCredentialsSummaryCached(user))
     credentialsBehindTheCache.save(UserCredentials.create(user, hash(user, "newpassword1"), null))
 
     assertFalse(verify(user, "oldpassword1"))
@@ -93,16 +93,16 @@ class CacheSecurityBypassTests {
     val user = cracked()
     val secret: TOTPSecret = TOTP2FA().generateSecret()
     credentialsBehindTheCache.insert(UserCredentials.create(user, hash(user, "password1"), secret))
-    assertTrue(credentialsService.findCredentialsCached(user)!!.isTwoFactorEnabled)
+    assertTrue(credentialsService.findCredentialsSummaryCached(user)!!.isTwoFactorEnabled)
 
     credentialsBehindTheCache.save(UserCredentials.create(user, hash(user, "password1"), null))
     // the cached copy still has 2FA; the login reads the database
-    assertTrue(credentialsService.findCredentialsCached(user)!!.isTwoFactorEnabled)
+    assertTrue(credentialsService.findCredentialsSummaryCached(user)!!.isTwoFactorEnabled)
     assertFalse(credentialsService.findCredentials(user)!!.isTwoFactorEnabled)
 
     val other = cracked()
     credentialsBehindTheCache.insert(UserCredentials.create(other, hash(other, "password1"), null))
-    assertFalse(credentialsService.findCredentialsCached(other)!!.isTwoFactorEnabled)
+    assertFalse(credentialsService.findCredentialsSummaryCached(other)!!.isTwoFactorEnabled)
     credentialsBehindTheCache.save(UserCredentials.create(other, hash(other, "password1"), secret))
     assertTrue(credentialsService.findCredentials(other)!!.isTwoFactorEnabled)
   }

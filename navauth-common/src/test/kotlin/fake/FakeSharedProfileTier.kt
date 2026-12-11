@@ -36,10 +36,15 @@ class FakeSharedProfileTier : SharedProfileTier {
   val published = mutableListOf<String?>()
   var remainingTtl: Duration? = null
   var failing = false
+  /** Runs at the start of every read, as something landing while Redis answers. */
+  var beforeGet: () -> Unit = {}
+  /** Runs at every published invalidation. */
+  var onPublish: () -> Unit = {}
   private val listeners = mutableListOf<(String?) -> Unit>()
 
   override fun get(key: String): SharedProfileEntry? {
     if (failing) return null
+    beforeGet()
     val value = entries[key] ?: return null
     return SharedProfileEntry(value, remainingTtl ?: ttls.getValue(key))
   }
@@ -54,11 +59,13 @@ class FakeSharedProfileTier : SharedProfileTier {
     entries.remove(key)
   }
 
-  override fun deleteAll() {
+  override fun deleteAll(then: () -> Unit) {
     entries.clear()
+    then()
   }
 
   override fun publishInvalidation(key: String?) {
+    onPublish()
     published += key
   }
 

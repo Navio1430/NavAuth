@@ -65,7 +65,9 @@ constructor(
     }
     val name = username.get()
     profileCache.invalidate(Username(name))
-    // the database decides which account the name belongs to now
+    // whatever account a proxy holds under the name, also one the database no longer has
+    readCache.changedName(name)
+    // and the account that has the name in the database now, also under its uuid
     userService.findUserByUsernameIgnoreCase(name)?.let {
       readCache.changed(it.uuid, DatabaseReadCache.keysOf(it))
     }
@@ -88,7 +90,7 @@ constructor(
       } else {
         "<white>Redis:</white> <blue>${redisStats.address}</blue>, " +
           "connected ${yesNo(redisStats.connected)}, " +
-          "invalidations ${yesNo(redisStats.subscribed)}, " +
+          "invalidations in ${yesNo(redisStats.subscribed)} out ${yesNo(redisStats.publishing)}, " +
           (if (redisStats.circuitOpen) "<red>paused after failures</red>, " else "") +
           "${redisStats.hits} hits, ${redisStats.misses} misses, ${redisStats.failures} failures"
       }

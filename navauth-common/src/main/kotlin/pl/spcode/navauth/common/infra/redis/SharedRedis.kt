@@ -35,6 +35,13 @@ interface SharedRedis : AutoCloseable {
    */
   val subscribed: Boolean
 
+  /**
+   * True while what this proxy publishes reaches Redis: connected, not paused after failures, and
+   * no message lost since Redis last answered. While false, other proxies may miss this proxy's
+   * invalidations.
+   */
+  val publishing: Boolean
+
   /** Connects in the background; NavAuth does not wait for it. */
   fun start()
 
@@ -51,11 +58,16 @@ interface SharedRedis : AutoCloseable {
   /** Deletes [key]; does not wait. */
   fun delete(key: String)
 
-  /** Deletes every key starting with [keyPrefix]; does not wait. */
-  fun deleteByPrefix(keyPrefix: String)
+  /**
+   * Deletes every key starting with [keyPrefix]; does not wait. [then] runs once the keys are
+   * deleted, or deleting them failed.
+   */
+  fun deleteByPrefix(keyPrefix: String, then: () -> Unit = {})
 
   /**
    * Sends [message] to the invalidation channel of every proxy (this one included); does not wait.
+   * A message Redis does not take is remembered as lost: [Listener.onPublishRecovered] runs once
+   * Redis answers again.
    */
   fun publish(message: String)
 
@@ -71,6 +83,16 @@ interface SharedRedis : AutoCloseable {
 
     /** [subscribed] changed: invalidations may have been missed while it was false. */
     fun onSubscriptionChange(subscribed: Boolean)
+
+    /** [publishing] changed. */
+    fun onPublishingChange(publishing: Boolean) {}
+
+    /**
+     * Messages this proxy published were lost while Redis could not take them, and Redis takes
+     * messages again: publish what makes the other proxies drop everything those messages would
+     * have dropped.
+     */
+    fun onPublishRecovered() {}
   }
 }
 
@@ -81,6 +103,8 @@ data class RedisStats(
   val enabled: Boolean,
   val connected: Boolean,
   val subscribed: Boolean,
+  /** Whether this proxy's invalidations reach Redis ([SharedRedis.publishing]). */
+  val publishing: Boolean,
   val circuitOpen: Boolean,
   val hits: Long,
   val misses: Long,
@@ -93,6 +117,7 @@ data class RedisStats(
 object DisabledRedis : SharedRedis {
   override val enabled = false
   override val subscribed = false
+  override val publishing = false
 
   override fun start() {}
 
@@ -102,13 +127,15 @@ object DisabledRedis : SharedRedis {
 
   override fun delete(key: String) {}
 
-  override fun deleteByPrefix(keyPrefix: String) {}
+  override fun deleteByPrefix(keyPrefix: String, then: () -> Unit) {
+    then()
+  }
 
   override fun publish(message: String) {}
 
   override fun addListener(listener: SharedRedis.Listener) {}
 
-  override fun stats() = RedisStats(false, false, false, false, 0, 0, 0, "")
+  override fun stats() = RedisStats(false, false, false, false, false, 0, 0, 0, "")
 
   override fun close() {}
 }

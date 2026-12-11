@@ -18,6 +18,7 @@
 
 package integration.database
 
+import pl.spcode.navauth.common.domain.credentials.CredentialsSummary
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
 import pl.spcode.navauth.common.domain.user.User
@@ -39,8 +40,16 @@ class CachedReadUserRepository(private val caching: CachingUserRepository) :
   override fun findByUserUuid(uuid: UserUuid): User? = caching.findByUserUuidCached(uuid).value
 }
 
+/** The cache keeps only summaries of credentials: each read checks the cached summary as well. */
 class CachedReadUserCredentialsRepository(private val caching: CachingUserCredentialsRepository) :
   UserCredentialsRepository by caching {
 
-  override fun findByUser(user: User): UserCredentials? = caching.findByUserCached(user)
+  override fun findByUser(user: User): UserCredentials? {
+    val summary = caching.findSummaryByUserCached(user)
+    val credentials = caching.findByUser(user)
+    check(summary == credentials?.let(CredentialsSummary::of)) {
+      "cached summary $summary differs from the database"
+    }
+    return credentials
+  }
 }

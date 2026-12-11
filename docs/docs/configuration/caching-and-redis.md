@@ -25,6 +25,12 @@ again once, and the next join uses the current account.
 
 Account data never goes to Redis: no passwords, 2FA secrets or IP addresses. Redis holds only
 premium answers (a name and its Mojang UUID) and short messages that name the accounts to forget.
+The accounts cache in the proxy's memory keeps no password hashes or 2FA secrets either: for
+`/lookup` it keeps only whether an account has a password and 2FA.
+
+Premium answers another proxy shared through Redis only speed up joins. They never rename an
+account, and commands such as `/premium` and `/forcepremium` always ask the profile APIs (or use an
+answer this proxy got itself).
 
 ## Accounts cache (`database-cache.yml`)
 
@@ -100,7 +106,8 @@ Changes to `redis.yml` and `database-cache.yml` need a restart.
    `enabled: true`.
 4. Restart the proxies. The log says `Connected to Redis at …` and
    `Listening to cache invalidations of other proxies over Redis`.
-5. Check with `/navauth cache stats`: Redis connected, invalidations `yes`, accounts kept `10 min`.
+5. Check with `/navauth cache stats`: Redis connected, invalidations in `yes` out `yes`, accounts
+   kept `10 min`.
 
 ### When Redis is down
 
@@ -109,10 +116,20 @@ and keeps accounts only for `ttlWithoutRedis`, because it may miss changes made 
 NavAuth reconnects by itself and logs when Redis answers again. NavAuth also starts while Redis is
 down.
 
+If a change made on this proxy could not be announced through Redis (Redis down, or not answering
+for a moment), the other proxies may keep their old copy of that account: for example, a player
+switched to cracked may still be asked for a Mojang login on another proxy. As soon as Redis takes
+messages again, this proxy tells every proxy to forget every cached account and premium answer.
+Until then it keeps accounts only for `ttlWithoutRedis` itself. Run `/navauth cache clear` if you
+cannot wait.
+
 ### Securing Redis
 
-Treat Redis like your database. Whoever can write to it cannot log in as anyone, but can disturb
-logins on your network (refuse them, or make a cracked name ask for a Mojang login).
+Protect Redis as well as your database. Whoever can write to it cannot log in as anyone, rename an
+account or link one to a Mojang account, but can disturb logins on your network: refuse them, make
+a cracked name ask for a Mojang login, or claim that a premium name nobody has registered yet is not
+premium, so that someone can register it as a cracked account (when the real owner joins later,
+NavAuth handles it as a name conflict).
 
 - **Set a password.** Better: give NavAuth its own ACL user limited to its keys. With the default
   `keyPrefix`:
@@ -121,19 +138,24 @@ logins on your network (refuse them, or make a cracked name ask for a Mojang log
   ACL SETUSER navauth on >a-long-random-password ~navauth:* &navauth:* +@read +@write +@pubsub +@connection +select -@dangerous
   ```
 
-  Then set `username: navauth` and the password in `redis.yml`.
+  Then set `username: navauth` and the password in `redis.yml`. The channel pattern
+  (`&navauth:*`) is required: without it the proxy never hears about other proxies' changes, logs
+  a warning (`Redis refused the subscription …`) and keeps accounts only for `ttlWithoutRedis`.
 - **Never expose Redis to the internet.** Bind it to a private address (`bind` in `redis.conf`)
   and allow only your proxies in the firewall.
 - **Use TLS (`rediss://`) when Redis runs on another machine** than the proxies, unless the
   connection runs over a private network you trust.
 - Use a `keyPrefix` (or a `database`) of its own for each network that shares one Redis.
+- Point `database.yml` at the primary database server, not at a read replica: a replica that lags
+  behind can hand a proxy an account from before a change it was just told about, and that copy is
+  then kept for `ttl`.
 
 ## Commands
 
 | Command | Permission | What it does |
 | --- | --- | --- |
 | `/navauth cache clear` | `navauth.admin.cache` | forgets every cached premium answer and account, on every proxy with Redis |
-| `/navauth cache clear <name>` | `navauth.admin.cache` | forgets the premium answer of one name and the account that has this name now |
+| `/navauth cache clear <name>` | `navauth.admin.cache` | forgets the premium answer of one name, whatever account a proxy keeps under this name (also after renaming it in the database by hand), and the account that has this name now |
 | `/navauth cache stats` | `navauth.admin.cache` | entries, hits and misses of each cache, and the Redis state of this proxy |
 
 Without Redis, `clear` works on the proxy where you run it only.

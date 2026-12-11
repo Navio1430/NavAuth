@@ -108,10 +108,10 @@ step.
 | L62 | Cached cracked copy of an account switched to premium on another proxy; a refusal decided on a cached copy | decided again on the database: online mode, a cracked client fails Mojang, the owner logs in premium; never a password login | ✅ LoginScenarioTests, LoginListenersSecurityTests |
 | L63 | A rename at PreLogin (Mojang name or letter case changed) on a cached copy older than a change made elsewhere | nothing written, kicked with `authSessionExpired`; the change made elsewhere stays | ✅ LoginScenarioTests, CacheSecurityBypassTests, LoginListenersSecurityTests |
 | L64 | Profile answer shared by another proxy through Redis that names the previous owner of a reclaimed name, or says "not found" for it | the stored identity is never handed out (identity mismatch); a cracked client fails Mojang | ✅ LoginScenarioTests |
-| L65 | Profile answer shared through Redis that would rename an account (outdated or forged) | the name is looked up again without shared answers; no rename on the shared answer alone; an API failure then refuses (`ProfileAPIFailure`); a Mojang-verified answer may rename | ✅ UsernameResolutionServiceIntegrationTests, LoginScenarioTests, CompositeProfileServiceTest, ProfileCacheTest |
+| L65 | Profile answer read from Redis that would rename an account or link one (outdated or forged, also one marked Mojang-verified) | the name is looked up again without shared answers; no rename on the shared answer alone; an API failure then refuses (`ProfileAPIFailure`); `/premium` and `/forcepremium` never use a shared answer; only a login this proxy verified may rename | ✅ UsernameResolutionServiceIntegrationTests, LoginScenarioTests, CompositeProfileServiceTest, ProfileCacheTest, RedisProfileCacheTests |
 | L66 | Premium login verified by Mojang, also one refused afterwards | name and UUID stored as a verified answer; other proxies drop a different copy; an offline connection stores nothing | ✅ LoginListenersSecurityTests, ProfileCacheTest, RedisProfileCacheTests |
 | L67 | Several proxies on one Redis look up the same name | the profile APIs are asked once per network; a shared "not found" serves only joins, commands ask the APIs | ✅ RedisProfileCacheTests |
-| L68 | Profile cache: found and not-found TTLs, `profileCacheMaxSize`, `0s` / `0`, a shared entry with less time left | each answer expires on its own TTL; at most the size; nothing kept with 0; memory keeps a shared entry only for its remaining time | ✅ ProfileCacheTest |
+| L68 | Profile cache: found and not-found TTLs, `profileCacheMaxSize`, `0s` / `0`, a shared entry with less time left, an invalidation that lands while Redis answers | each answer expires on its own TTL; at most the size; nothing kept with 0; memory keeps a shared entry only for its remaining time; a Redis answer read before an invalidation is not kept | ✅ ProfileCacheTest |
 | L69 | Two real proxies, one database, one Redis: joins, a password change and `/forcecracked` on one, then joins on the other | the other proxy uses the new state at once | ✅ RedisDatabaseCacheTests (two cache stacks on one Redis and one database); ❌ two real proxies |
 
 ### S — Account switches and account commands
@@ -131,9 +131,10 @@ step.
 | S11 | `/setup2fa` for a premium account (no password) | the setup starts without a password step | ✅ TwoFactorCommandsTests |
 | S12 | Cracked account with only a 2FA secret | `/disable2fa` is refused (`twoFactorDisablePasswordRequiredError`) and the credentials stay; `/forcesetpassword` creates a credentials row when the account has none | ✅ TwoFactorCommandsTests, TwoFactorCredentialsTests |
 | S13 | Registering a uuid under which a credentials row without a user exists | the row is replaced by the new credentials | ✅ LoginScenarioTests |
-| S20 | `/navauth cache clear` without a name, with a name, with a name no account has | every premium answer and account dropped on every proxy / the name's answer and the account that holds the name now / only the answer | ✅ CacheAdminCommandTests, RedisProfileCacheTests; 🖐 console on the shaded jar |
+| S20 | `/navauth cache clear` without a name, with a name, with a name no account has (also one renamed by hand in the database) | every premium answer and account dropped on every proxy, the others told only once Redis holds no old answer / the name's answer, whatever account a proxy holds under the name, and the account that holds the name now / the answer and whatever a proxy holds under the name | ✅ CacheAdminCommandTests, DatabaseReadCacheTests, ProfileCacheTest, RedisProfileCacheTests; 🖐 console on the shaded jar |
 | S21 | `/navauth cache stats` | entries, hits and misses of both caches, the Redis state; the Redis address without user name or password | ✅ CacheAdminCommandTests; 🖐 console on the shaded jar |
 | S22 | Account commands and `/lookup` while the cache holds an outdated copy | `/forcecracked`, `/forcepremium`, `/forcesetpassword`, `/migrateuser`, `/premium` resolve the account from the database; `/lookup` may show the copy | ✅ CacheSecurityBypassTests |
+| S23 | Account switched to cracked (`/forcecracked`) on proxy A while A's messages do not reach Redis (circuit open, refused); the player joins proxy B with a cracked client | B may still force online mode on its premium copy (the cracked client fails Mojang) until Redis takes A's messages again; then every proxy drops every cached account and the player gets the password login; A keeps entries only `ttlWithoutRedis` meanwhile | ✅ DatabaseReadCacheTests, CacheInvalidationBusTest, RedisProfileCacheTests |
 
 ### P — Passwords, 2FA, hashing
 
@@ -190,16 +191,17 @@ step.
 | D41 | Cached read: hit, expiry; plain reads | memory until the entry expires (5 s without Redis); plain reads always ask the database and refresh the cache | ✅ DatabaseReadCacheTests |
 | D42 | Duplicate rows for one name | the cache answers the same row as the database (lowest uuid) | ✅ DatabaseReadCacheTests |
 | D43 | Rename, premium switch, cracked switch | the old and the new name are dropped; the next cached read sees the change | ✅ DatabaseReadCacheTests |
-| D44 | Credentials inserted, password changed, 2FA changed, credentials deleted | the cached credentials are dropped each time | ✅ DatabaseReadCacheTests |
+| D44 | Credentials inserted, password changed, 2FA changed, credentials deleted | the cached summary (has a password, has 2FA) is dropped each time; the cache never holds the hash or the 2FA secret | ✅ DatabaseReadCacheTests |
 | D45 | A write in a transaction that rolls back / commits | rollback: the cache is untouched and nothing is published; commit: dropped only after the commit; reads inside the transaction never use or fill the cache | ✅ DatabaseReadCacheTests |
 | D46 | A read that started before a commit caches its old row after the commit's invalidation | not cached | ✅ DatabaseReadCacheTests |
 | D47 | "No account with this name" | not cached with `negativeTtl` `0s`; otherwise at most `negativeTtl`; a registration of the name drops it | ✅ DatabaseReadCacheTests |
-| D48 | `maxSize`; `enabled: false` | at most `maxSize` accounts; disabled: every read asks the database | ✅ DatabaseReadCacheTests |
+| D48 | `maxSize` (also a huge one); `enabled: false` | at most `maxSize` accounts, no overflow; disabled: every read asks the database | ✅ DatabaseReadCacheTests |
 | D49 | Many registrations at the same moment, each in its own transaction | each one is seen through the cache | ✅ DatabaseReadCacheTests |
 | D50 | An account changes on proxy A, with Redis | B's cached account and credentials are dropped at once, the old name included; entries live `ttl` | ✅ DatabaseReadCacheTests, RedisDatabaseCacheTests |
 | D51 | Redis subscription lost (Redis frozen or down), then back | everything is dropped both times; entries live `ttlWithoutRedis` while it is lost | ✅ DatabaseReadCacheTests, RedisDatabaseCacheTests |
 | D52 | An import writes more than 256 accounts in one transaction; an import ends, also with an error | one "drop everything" message instead of one per account; every proxy drops every cached account | ✅ DatabaseReadCacheTests, MigrationManagerTests |
 | D53 | Password check, 2FA state, premium state and name lookups while the cache holds an outdated copy (changed behind it) | each reads the database: the old password fails, disabled 2FA is not asked, the switch is seen, a freed name is free | ✅ CacheSecurityBypassTests |
+| D54 | An invalidation of proxy A that Redis drops or refuses (circuit open, not connected, no permission), then Redis takes A's messages again | A counts as not coherent (entries live `ttlWithoutRedis`, one warning); the next health check that gets an answer makes A publish "drop every account" and "drop every premium answer"; every proxy drops its copies | ✅ DatabaseReadCacheTests, CacheInvalidationBusTest, RedisProfileCacheTests |
 
 ### C — Configs
 
@@ -230,6 +232,7 @@ step.
 | C23 | ACL user limited to NavAuth's key prefix and channel | reads, writes, clearing and invalidations all work | ✅ RedisProfileCacheTests |
 | C24 | Redis stops answering (frozen) | each read gives up after `commandTimeout`; after 3 failures in a row no calls for 30 s, then one trial | ✅ RedisProfileCacheTests, CircuitBreakerTest |
 | C25 | Malformed or foreign value under a profile key; malformed message, message of another version, own message | a miss (the APIs answer) / ignored | ✅ RedisProfileCacheTests, RedisProfileTierTest, CacheInvalidationBusTest |
+| C26 | ACL user without NavAuth's channel | keys work; one warning naming the missing channel pattern; never counts as coherent (entries short-lived) | ✅ RedisProfileCacheTests |
 
 ### A — API and events
 

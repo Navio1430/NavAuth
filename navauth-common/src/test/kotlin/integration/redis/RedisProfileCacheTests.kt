@@ -33,6 +33,8 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import org.testcontainers.junit.jupiter.Testcontainers
 import pl.spcode.navauth.common.application.mojang.ProfileLookup
 import pl.spcode.navauth.common.config.MojangAPIConfig
@@ -65,8 +67,11 @@ class RedisProfileCacheTests {
   private val opened = mutableListOf<LettuceRedis>()
 
   /** One proxy: its Redis connection, profile cache and the profile API it asks. */
-  inner class Proxy(redisConfig: RedisConfig) {
-    val redis = LettuceRedis(redisConfig).also { opened += it }
+  inner class Proxy(
+    redisConfig: RedisConfig,
+    logger: Logger = LoggerFactory.getLogger(LettuceRedis::class.java),
+  ) {
+    val redis = LettuceRedis(redisConfig, logger).also { opened += it }
     val bus = CacheInvalidationBus(redis)
     val cache = ProfileCache(MojangAPIConfig(), RedisProfileTier(redis, bus))
     val mojang = mockk<MojangProfileServiceImpl>()
@@ -161,8 +166,110 @@ class RedisProfileCacheTests {
     waitUntil {
       (b.cache.get(Username("steve")) as? CachedProfile.Found)?.profile == newOwner
     }
-    val verified = b.cache.get(Username("steve"), sharedAnswers = false) as CachedProfile.Found
-    assertTrue(verified.trustedForRename)
+    // only A verified it: on B it is a shared answer, which never renames or links an account
+    assertNull(b.cache.get(Username("steve"), sharedAnswers = false))
+    assertTrue(
+      (a.cache.get(Username("steve"), sharedAnswers = false) as CachedProfile.Found)
+        .trustedForRename
+    )
+  }
+
+  @Test
+  fun `a forged verified answer in Redis renames nothing and reaches no command`() {
+    val config = server.config()
+    val a = Proxy(config)
+    a.awaitSubscribed()
+    val victim = UUID.randomUUID()
+    server.cli(
+      "SET",
+      "${config.keyPrefix}profile:v1:alt1",
+      "{\"s\":\"found\",\"id\":\"$victim\",\"name\":\"Alt1\",\"src\":\"VERIFIED\"," +
+        "\"at\":${System.currentTimeMillis()}}",
+      "PX",
+      "60000",
+    )
+    val real = profile("Alt1")
+    every { a.mojang.fetchProfileInfo(any()) } returns real
+
+    // a join sees the forged answer, but may not rename with it
+    val joined = a.profiles.lookupProfile(Username("Alt1"))
+    assertEquals(MojangId(victim), joined.profile?.uuid)
+    assertFalse(joined.trustedForRename)
+    // commands that link accounts ask the profile APIs
+    assertEquals(real, a.profiles.fetchProfileInfo(Username("Alt1")))
+  }
+
+  @Test
+  fun `an invalidation Redis refused is made up for once Redis takes messages again`() {
+    val prefix = "lostnet-${UUID.randomUUID()}:"
+    server.cli(
+      "ACL",
+      "SETUSER",
+      "publisher",
+      "reset",
+      "on",
+      ">acl-password-2",
+      "~${prefix}*",
+      "&${prefix}*",
+      "+@all",
+    )
+    val a =
+      Proxy(server.config(keyPrefix = prefix, username = "publisher", password = "acl-password-2"))
+    val b = Proxy(server.config(keyPrefix = prefix))
+    a.awaitSubscribed()
+    b.awaitSubscribed()
+    waitUntil { a.bus.coherent && b.bus.coherent }
+    every { a.mojang.fetchProfileInfo(any()) } answers { profile(firstArg<Any>().toString()) }
+    a.profiles.fetchProfileInfo(Username("Alex"))
+    // B copies it into memory
+    waitUntil { b.cache.get(Username("alex")) != null }
+
+    server.cli("ACL", "SETUSER", "publisher", "-publish")
+    try {
+      a.cache.invalidate(Username("Alex"))
+      waitUntil { !a.bus.coherent && !a.redis.stats().publishing }
+      // gone from Redis, but B never heard of it
+      assertTrue(b.cache.get(Username("alex")) != null)
+    } finally {
+      server.cli("ACL", "SETUSER", "publisher", "+publish")
+    }
+
+    waitUntil(Duration.ofSeconds(20)) { b.cache.get(Username("alex")) == null }
+    waitUntil { a.bus.coherent }
+  }
+
+  @Test
+  fun `an ACL user without the channel permission works, warns, and is never coherent`() {
+    val prefix = "nochannel-${UUID.randomUUID()}:"
+    server.cli(
+      "ACL",
+      "SETUSER",
+      "nochannel",
+      "reset",
+      "on",
+      ">acl-password-3",
+      "~${prefix}*",
+      "resetchannels",
+      "+@all",
+    )
+    val logger = mockk<Logger>(relaxed = true)
+    val a =
+      Proxy(
+        server.config(keyPrefix = prefix, username = "nochannel", password = "acl-password-3"),
+        logger,
+      )
+    val b = Proxy(server.config(keyPrefix = prefix))
+    b.awaitSubscribed()
+    every { a.mojang.fetchProfileInfo(any()) } answers { profile(firstArg<Any>().toString()) }
+
+    a.profiles.fetchProfileInfo(Username("Alex"))
+    // its answers still reach the other proxies through the keys
+    waitUntil { b.cache.get(Username("alex")) != null }
+    verify(timeout = 5000) {
+      logger.warn(match<String> { it.startsWith("Redis refused the subscription") }, *anyVararg())
+    }
+    assertFalse(a.redis.subscribed)
+    assertFalse(a.bus.coherent)
   }
 
   @Test

@@ -23,9 +23,9 @@ import pl.spcode.navauth.common.domain.user.Username
 
 interface ProfileService {
   /**
-   * The premium account named [usernameCaseIgnored], or null when there is none. Answers another
-   * proxy shared through Redis are used only when Mojang's session server confirmed them: commands
-   * that link or check accounts rely on this answer.
+   * The premium account named [usernameCaseIgnored], or null when there is none. Answers read from
+   * Redis are never used, whatever their source: commands that link or check accounts rely on this
+   * answer, and anyone who can write to Redis could have written it.
    *
    * @param useNotFoundCache true: a cached "not premium" answer is used too
    * @throws ProfileApiFetchException when the lookup cannot decide
@@ -39,8 +39,8 @@ interface ProfileService {
    * Like [fetchProfileInfo], and tells whether a found answer may rename an account at PreLogin
    * ([ProfileLookup.trustedForRename]).
    *
-   * @param sharedAnswers false: an answer another proxy shared through Redis is not used unless
-   *   Mojang's session server confirmed it; the profile APIs are asked instead
+   * @param sharedAnswers false: an answer read from Redis is not used, whatever its source; only
+   *   this proxy's own answers, else the profile APIs
    * @throws ProfileApiFetchException when the lookup cannot decide
    */
   fun lookupProfile(

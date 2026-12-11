@@ -37,8 +37,8 @@ name: every API said so, or Mojang did (its answer is authoritative, see below).
 **`CompositeProfileService.fetchProfileInfo`:**
 
 1. The cache key is `name.lowercase()` ([Profile cache](#profile-cache)). A cached `Found` is
-   returned to every caller; one another proxy shared through Redis only to `lookupProfile` with
-   `sharedAnswers = true` (PreLogin's first pass), unless Mojang's session server confirmed it. A
+   returned to every caller; one read from Redis only to `lookupProfile` with
+   `sharedAnswers = true` (PreLogin's first pass), whatever its source says. A
    cached `NotFound` is returned (as `null`) only when `useNotFoundCache` is true; otherwise it is
    ignored and the APIs are asked.
 2. `ProfileApiCooldowns.plan(apiOrder)` decides which APIs to ask (below); default order
@@ -94,18 +94,21 @@ of the network shares ([caching-and-redis.md](caching-and-redis.md#redis)). Entr
 `NotFound` `profileNotFoundCacheTTL` (default `null`: the same), in both tiers; read at startup.
 
 - **Read:** memory, then the shared tier. A shared entry fills memory for its remaining time in
-  Redis, never longer than the memory TTL, and is marked `shared`.
+  Redis, never longer than the memory TTL, and is marked `shared`; not when an invalidation landed
+  while Redis answered (a generation counter, as in the database read cache).
 - **Write:** an API answer goes to both tiers (`putFound`, `putNotFound`).
 - **Verified write-through:** when Mojang's session server authenticated a premium handshake
   (GameProfileRequest, online mode, `ENFORCE_PREMIUM`; also when the login is then refused),
   `rememberVerified` stores `Found(name, uuid, VERIFIED)`, and other proxies drop their memory copy
   when this proxy held another answer. The only write not from a profile API.
-- **Trust:** `Found.trustedForRename` is true for an answer this proxy got from an API itself and
-  for a `VERIFIED` one, false for one read from the shared tier. PreLogin renames an account only on
+- **Trust:** `Found.trustedForRename` is true for an answer this proxy got itself (from an API, or
+  `VERIFIED` by a login here), false for any read from the shared tier, `VERIFIED` included: anyone
+  who can write to Redis can write that source. PreLogin renames an account only on
   a trusted answer: when the first pass would rename on an untrusted one, `UsernameResolutionService`
   asks again with `sharedAnswers = false` (memory answers of this proxy, then the APIs) and decides
   on that. `fetchProfileInfo` (commands) never returns an untrusted shared `Found`.
-- **Invalidation:** `invalidate(name)` and `invalidateAll()` drop both tiers on every proxy. Callers:
+- **Invalidation:** `invalidate(name)` and `invalidateAll()` drop both tiers on every proxy;
+  `invalidateAll` tells the other proxies once the Redis keys are deleted. Callers:
   `/navauth cache clear`, and a PreLogin rename that moved an account off a name (`forget(oldName)`).
 
 ## Where lookups happen
@@ -146,8 +149,8 @@ PreLogin can refuse a login or demand online mode; it never hands out a stored i
   ([login-flow.md](login-flow.md), [security.md](security.md)).
 - **A failed lookup is never "not found".** `ProfileApiFetchException` refuses or aborts; never
   fall back to treating the name as cracked. A Redis error or a malformed Redis value is a miss.
-- **An answer another proxy shared never renames an account** unless Mojang's session server
-  confirmed it (`trustedForRename`); a new rename path asks with `sharedAnswers = false`.
+- **An answer read from Redis never renames or links an account**, whatever its `src`
+  (`trustedForRename`); a new rename or linking path asks with `sharedAnswers = false`.
 - The cache key stays normalised exactly like `username_lowercase` (`String.lowercase()`).
 - Lookups are blocking HTTP: never on Velocity network threads, never inside a database
   transaction.
@@ -165,7 +168,8 @@ PreLogin can refuse a login or demand online mode; it never hands out a stored i
 - `Found` entries this proxy got itself are served to every caller, commands included: `/premium`
   can act on an answer up to `profileCacheTTL` old.
 - `profileCacheTTL: 0s` keeps no found answer, also not the verified ones.
-- A `VERIFIED` entry is still only a hint: it says who held the name when they last logged in.
+- A `VERIFIED` entry is still only a hint: it says who held the name when they last logged in on
+  this proxy, or (read from Redis) what someone wrote there.
 - Names go into the request URL unencoded. The default `usernamePattern` is safe; a pattern that
   allows spaces, `/`, `?` or `#` makes lookups fail or ask about another name.
 - `ProfileApiFetchException` already logs at error level; do not log it again with its stack trace.
