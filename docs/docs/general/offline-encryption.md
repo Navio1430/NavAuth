@@ -1,0 +1,128 @@
+# Offline encryption
+
+A premium player's connection is always encrypted: the login with Mojang sets up a secret key, and
+everything after it travels scrambled. A cracked (offline) player's connection is not. Their
+passwords (`/login`, `/register`, `/changepassword`), their 2FA codes and their chat cross the
+network as plain text. Anyone who can watch the traffic, for example on a shared Wi-Fi, can read
+them.
+
+Since Minecraft 1.20.5 a server can ask the game to encrypt the connection without Mojang. With
+offline encryption switched on, NavAuth does this for every cracked player whose game supports it.
+
+Example: Alex plays with an offline launcher on Minecraft 1.21.4 in a café. Without offline
+encryption, anyone on the café Wi-Fi with a packet sniffer can see `/login hunter2`. With it, Alex's
+game and the proxy agree on a secret key while he joins, and the café sees only scrambled bytes.
+
+## What it protects, and what not
+
+- **It protects** what cracked players type and read (passwords, 2FA codes, chat, commands)
+  against people who can only **read** the traffic.
+- **It does not prove who a player is.** A cracked player still logs in with a password. An
+  encrypted cracked player is never treated as premium, never logged in automatically and never
+  gets a premium account.
+- **It does not stop an attacker who can change the traffic** (for example a hacked router). Such
+  an attacker can answer in the player's place. Premium players are protected against this by
+  Mojang's login, cracked players are not. Never tell players that it is as safe as a premium
+  account.
+- The connections between the proxy and your backend servers are not encrypted by Minecraft, with
+  or without this feature. Keep them in a private network.
+
+## Enabling it
+
+Offline encryption is off by default. Switch it on in `offline-encryption.yml`:
+
+```yml
+enabled: true
+```
+
+Then restart the proxy (`/navauth reload` does not apply it). The log shows:
+
+```
+Offline encryption enabled: cracked players on Minecraft 1.20.5 to 26.3 get an encrypted connection
+```
+
+## Which players are encrypted
+
+| Player | Connection |
+| --- | --- |
+| premium, any version | encrypted by the Mojang login, as always |
+| cracked, Minecraft 1.20.5 to 26.3 | encrypted by NavAuth |
+| cracked, older than 1.20.5 | not encrypted: these versions cannot do it. They join as before |
+| cracked, a version newer than this NavAuth knows | not encrypted until a NavAuth update adds the version |
+| cracked, version translated by ViaVersion on the proxy | not encrypted ([ViaVersion](#viaversion)) |
+
+A player who is not encrypted joins exactly as without the feature. Nobody is locked out because
+the feature is on.
+
+On Minecraft 1.20.5 to 26.1 an encrypted cracked player also sees player heads in the tab list,
+because these versions show heads on encrypted connections. Newer versions do not.
+
+## Notices on join
+
+While offline encryption is on, every player gets one notice when they join (on their first
+server). Both are in `messages.yml`, in the `multification` section:
+
+```yml
+connectionEncryptedInfo: <green>Your connection to this server is encrypted.</green>
+connectionNotEncryptedInfo: <yellow>Your connection to this server is not encrypted. Use Minecraft 1.20.5 or newer to keep your password private.</yellow>
+```
+
+- `connectionEncryptedInfo` goes to every player whose connection is encrypted: premium players
+  and encrypted cracked players.
+- `connectionNotEncryptedInfo` goes to everyone else.
+- Both are [notices](/configuration/multification): chat, title, action bar, sound and more.
+- An empty notice (`''`) is not sent.
+- `/navauth reload` applies changed texts.
+
+While offline encryption is off, neither notice is sent.
+
+## When encryption fails
+
+A cracked player whose game does not answer within 10 seconds, or answers wrongly, is disconnected
+with `offlineEncryptionFailedKickMessage` from `messages.yml`:
+
+```yml
+offlineEncryptionFailedKickMessage: <red>Could not set up an encrypted connection. Please try again.</red>
+```
+
+Most games show a connection error instead of this text, because they have already switched to
+encryption. The log has one line with the player's name, their protocol version and the reason:
+
+```
+Offline encryption failed for Alex (protocol 769): wrong verify token
+```
+
+NavAuth never lets such a player in unencrypted. Anybody on the player's network could cause the
+failure on purpose and then read the next join.
+
+**A player is disconnected on every join:** their game (for example a modified client) claims to be
+1.20.5 or newer but cannot encrypt without Mojang. Ask them to use the normal game or another
+launcher, or switch offline encryption off.
+
+## ViaVersion
+
+With [ViaVersion](https://modrinth.com/plugin/viaversion) (and its add-ons) on the proxy, players
+whose game version ViaVersion translates are not encrypted and get the "not encrypted" notice.
+Players whose version the proxy supports by itself are encrypted as usual. ViaVersion on the
+backend servers changes nothing.
+
+## Velocity updates
+
+Offline encryption uses parts of Velocity that are not a public API. If a Velocity update changes
+them, NavAuth logs a warning at startup that names what is missing, and every player joins
+unencrypted, as without the feature. Logins keep working. Update NavAuth to get encryption back.
+
+## Other plugins
+
+- **Do not combine it with another plugin that encrypts offline players.** A game that is asked
+  twice cannot join.
+- A plugin that takes "the connection is encrypted" as "the player is premium" would take
+  encrypted cracked players for premium. Plugins should use Velocity's online mode flag of the
+  player, or NavAuth's API.
+- A protection in front of the proxy that checks Minecraft traffic must allow the encryption step
+  for cracked players too (it already sees it for premium players).
+
+## Performance
+
+Encrypted cracked players use the same cipher as premium players. Their login takes one more round
+trip between the game and the proxy.

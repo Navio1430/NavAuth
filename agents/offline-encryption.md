@@ -1,0 +1,161 @@
+# Offline encryption
+
+With `offline-encryption.yml` `enabled: true`, NavAuth encrypts the connections of cracked
+(offline-mode) players whose client is Minecraft 1.20.5 to 26.3: during the login it sends its own
+Encryption Request with the 1.20.5 "authenticate" flag set to `false`, so a vanilla client sets up
+the usual AES/CFB8 cipher without asking Mojang. Every player then gets a notice on join saying
+whether their connection is encrypted. **The cipher is never identity:** an encrypted cracked
+connection stays offline in every way NavAuth's login looks at ([security.md](security.md)).
+
+User docs: `docs/docs/general/offline-encryption.md`.
+
+## Where it lives
+
+| Path | What |
+| --- | --- |
+| `common/config/OfflineEncryptionConfig.kt` | `offline-encryption.yml`: `enabled` (default `false`, read at startup only) |
+| `common/config/MessagesConfig.kt` | `offlineEncryptionFailedKickMessage`; `multification.connectionEncryptedInfo`, `connectionNotEncryptedInfo` |
+| `velocity/module/OfflineEncryptionModule.kt` | provides the `OfflineEncryptionRuntime` singleton (`DISABLED` when `enabled: false`) |
+| `velocity/infra/offlineencryption/OfflineEncryptionRuntime.kt` | startup: finds Velocity's internals, creates the RSA key pair, picks the client version probe; `RSA_KEY_BITS` |
+| `velocity/infra/offlineencryption/VelocityLoginInternals.kt`, `ReflectiveVelocityLoginInternals.kt` | everything NavAuth needs from Velocity's proxy classes, looked up by reflection with a self-check ([below](#velocity-internals)) |
+| `velocity/infra/offlineencryption/OfflineEncryptionExchange.kt` | one exchange on one channel: Netty handler, request, answer, timeout; `ExchangeResult` |
+| `velocity/infra/offlineencryption/ClientVersionProbe.kt`, `ViaVersionProbe.kt` | the client's real version; with ViaVersion on the proxy, read from its API by reflection |
+| `velocity/application/offlineencryption/OfflineEncryptionPolicy.kt` | which connections are asked (pure function) |
+| `velocity/application/offlineencryption/OfflineEncryptionService.kt` | runs the policy and the exchange, handles the result, picks the join notice |
+| `velocity/listener/velocity/OfflineEncryptionListeners.kt` | `PermissionsSetupEvent` (`PostOrder.FIRST`) and `ServerPostConnectEvent` |
+| `velocity/multification/BlankNotices.kt` | whether a `Notice` shows nothing (`''`, `[]`, `{}`, blank text lines) |
+| `navauth-velocity/src/test/kotlin/unit/offlineencryption/` | tests ([TESTING.md](../TESTING.md) L70–L77, C40–C41, V30–V34) |
+
+## How it works
+
+1. **Startup** (`enabled: true` only): `ReflectiveVelocityLoginInternals.find` looks up every
+   member it needs; anything missing logs one WARN naming the member, and the runtime has no
+   internals: nobody is asked, logins work unencrypted. Startup never fails because of this
+   feature. Then one RSA-1024 key pair is created (memory only) and, when the `viaversion` plugin
+   is loaded, `ViaVersionProbe.find` with ViaVersion's class loader.
+2. **PermissionsSetupEvent**, `PostOrder.FIRST`: the last login event before Velocity writes
+   anything to the client (Set Compression comes after it), the online/offline decision is final,
+   and the subject is the `ConnectedPlayer`, whose connection has a public getter. The listener
+   returns `EventTask.resumeWhenComplete(future)`, so Velocity's login waits without blocking a
+   thread.
+3. **Policy** (`OfflineEncryptionPolicy.decide`), every point must hold, else `Skip` (DEBUG log,
+   the player joins unencrypted): not `isOnlineMode`; NavAuth's handshake session exists with
+   `requestedEncryptionType == NONE`; protocol 766–777; the probe reports `Native` with the
+   protocol Velocity sees (`Translated` and `Unknown` skip; a probe that throws is `Unknown`).
+4. **Exchange** (`OfflineEncryptionExchange.start`, on the channel's event loop). Guards, each
+   giving `NotSent`: channel open, connection in `LOGIN`, no `cipher-decoder`, no
+   `compression-decoder` (Velocity's login order changed), `handler` present, no exchange already
+   running. Then the handler `navauth-offline-encryption` goes right before Velocity's `handler`,
+   the 10 s timeout is scheduled and the request (server id `""`, NavAuth's public key, 4 random
+   bytes, authenticate = false) is written. An encoder that fails the write gives `NotSent` too.
+5. **Answer**: the first Encryption Response is taken (released after use), every other packet
+   goes on to Velocity unchanged and in order. Both fields are decrypted with
+   `RSA/ECB/PKCS1Padding`, the token compared with `MessageDigest.isEqual`, the secret must be 16
+   bytes; then Velocity's `enableEncryption(secret)` puts its own cipher (native where available)
+   in front of the frame codecs and fires its "encryption enabled" pipeline event, exactly as for
+   premium players. The secret array is zero-filled. The handler removes itself and cancels the
+   timeout.
+6. **Result** (`OfflineEncryptionService.end`): `Encrypted` and `Closed` (the client left) let the
+   login go on. `NotSent`: unencrypted, WARN once per reason per start. `Failed` (wrong token,
+   undecryptable answer, wrong secret length, timeout, `enableEncryption` threw): one INFO line
+   with name, protocol and reason (WARN with the stack trace when there is a cause), then
+   `disconnectIfActive(offlineEncryptionFailedKickMessage)`; the future completes only when the
+   channel is closed, so Velocity never continues the login of a broken connection.
+7. **Join notice** (`ServerPostConnectEvent` with no previous server = first server of the join):
+   only while `enabled: true`. Encrypted = `cipher-decoder` in the pipeline; without the
+   internals, `isOnlineMode`. Premium players get `connectionEncryptedInfo` too. A blank notice
+   (`BlankNotices`) is not sent: multification would send `''` as an empty chat line. Texts are
+   read at send time, so `/navauth reload` applies.
+
+## Velocity internals
+
+NavAuth compiles against `velocity-api` only (the proxy jar is not published). These are looked up
+by name; `VelocityClassNames` holds the class names (tests point them at fakes):
+
+| Member | Used for |
+| --- | --- |
+| `proxy.connection.client.ConnectedPlayer#getConnection()` (return type must be the connection class) | the connection of the PermissionsSetup subject |
+| `proxy.connection.MinecraftConnection#getChannel()` (must return Netty `Channel`), `getState()`, `enableEncryption(byte[])` | pipeline and event loop, the LOGIN guard, the cipher |
+| `StateRegistry.LOGIN` (enum of `getState()`) | the LOGIN guard |
+| `proxy.network.Connections.HANDLER`, `CIPHER_DECODER`, `COMPRESSION_DECODER` | handler placement, guards, the notice |
+| `proxy.protocol.packet.EncryptionRequestPacket()`, `setPublicKey`, `setVerifyToken`, private field `shouldAuthenticate` (boolean, no setter) | the request |
+| `proxy.protocol.packet.EncryptionResponsePacket#getSharedSecret()`, `getVerifyToken()` (`byte[]`) | the answer |
+| `ProtocolUtils$Direction.CLIENTBOUND`, `EncryptionRequestPacket#encode(ByteBuf, Direction, ProtocolVersion)` | self-check only |
+
+**Self-check:** a request is encoded for 1.20.5 with authenticate = false and with true; the last
+byte must be `0` and `1`. A renamed field, or an encoder that ignores it, makes the lookup
+`Missing` instead of sending requests that send cracked clients to Mojang.
+
+Netty is `compileOnly` and `testImplementation` (`libs.netty.transport`, the version Velocity
+bundles); Velocity provides it at runtime and it is never shaded.
+
+## ViaVersion
+
+With ViaVersion on the proxy, Velocity sees the version ViaVersion shows it: a client newer than
+Velocity's newest version appears as that version, an old one as a supported one. Asking a
+translated client is unsafe, so `ViaVersionProbe` walks
+`Via.getManager().getConnectionManager().getConnections()`, matches `UserConnection.getChannel()`
+with the player's channel and compares the client and server versions of `getProtocolInfo()`
+(`protocolVersion().getVersion()` of current releases, the `int` getters of older ones). Equal
+and equal to Velocity's protocol: `Native`; different: `Translated`; not found, no manager yet or
+an error: `Unknown`. An API that does not match at startup gives a probe that always answers
+`Unknown` (WARN): with ViaVersion present but unreadable, nobody is asked.
+
+## Values
+
+| Value | Where | Why |
+| --- | --- | --- |
+| protocols 766–777 (1.20.5 – 26.3) | `OfflineEncryptionPolicy.FIRST_PROTOCOL`, `LAST_PROTOCOL` | 1.20.5 added the authenticate flag; 26.4 (778) replaced the RSA exchange by a key exchange that is not implemented; a newer protocol may change the exchange again, so it is added only by a release that supports it |
+| RSA-1024 | `OfflineEncryptionRuntime.RSA_KEY_BITS` | as Velocity and vanilla: Velocity reads at most 128 bytes per encrypted field of the answer |
+| 10 s | `OfflineEncryptionExchange.TIMEOUT` | below the 15 s handshake session (`AuthHandshakeSessionService.SESSION_TTL`) and Velocity's 30 s read timeout; a client answers within one round trip |
+| 4-byte token, 16-byte secret | `VERIFY_TOKEN_LENGTH`, `SHARED_SECRET_LENGTH` | as vanilla; AES-128 key and IV |
+
+## Rules
+
+- **The cipher is not identity.** Only `OfflineEncryptionService.isConnectionEncrypted` (the join
+  notice) reads it. No identity check, auto-login, premium account, rename, 2FA rule,
+  `InvalidSessionCacheService` or API answer may use it; premium stays "Mojang-verified,
+  `isOnlineMode`".
+- **Never ask a connection Velocity encrypts itself, and never ask twice:** a vanilla client fails
+  a second Encryption Request on every attempt. Premium handshakes and online connections are
+  always skipped; the `cipher-decoder` guard catches anything else.
+- **Never ask a client that cannot answer.** A client older than 1.20.5 ignores the flag, goes to
+  Mojang and fails: a lock-out. Use the real client version; when in doubt, skip.
+- **Doubt before sending → do not send; failure after sending → disconnect.** No unencrypted
+  fallback or retry after a request: the client has switched (or is switching) its cipher, and a
+  retry that anyone on the player's network could trigger would be a downgrade.
+- **Nothing between the request and the cipher.** A packet written to the client in between
+  arrives after the client switched and breaks the connection. Velocity writes nothing during
+  PermissionsSetup.
+- **No blocking, no leaks:** RSA work runs on the channel's event loop, as Velocity's own for
+  premium logins; handler and timeout belong to the channel (removed when the exchange ends or the
+  channel closes). No map keyed by players.
+- **Privacy:** never log the token, the secret or keys. The key pair is never written.
+- **Velocity internals are reached only through `VelocityLoginInternals`.** A new member goes into
+  `ReflectiveVelocityLoginInternals.find` with its own `step`, so a missing one is named in the
+  WARN.
+
+## Traps
+
+- **Re-check after every Velocity update:** run the real-jar test
+  (`./gradlew :navauth-velocity:test --tests 'unit.offlineencryption.*' -PvelocityJar=<velocity.jar>`,
+  [build-and-release.md](build-and-release.md)). It proves the members exist and that Velocity's
+  own codecs and cipher agree with a byte-level 1.21.4 client. The login order (PermissionsSetup
+  before Set Compression) is guarded by the `compression-decoder` check, which turns a change into
+  `NotSent` warnings instead of broken logins.
+- The real-jar test loads Velocity's classes into the test JVM: it points log4j at a console-only
+  configuration, otherwise Velocity's `log4j2.xml` writes `logs/latest.log` into the module folder.
+- `getDeclaredField("shouldAuthenticate")` does not see superclass fields; test fakes that need it
+  declare their own.
+- `ServerPostConnectEvent.previousServer == null` is the only "first server of this join" signal;
+  a player kept on the limbo and moved later gets no second notice.
+- Another plugin that encrypts offline connections, or that decides "premium" by "encrypted", is
+  incompatible (user docs say so).
+- 26.4 (protocol 778): Velocity 4.1.2 has no 26.4 support and NavAuth does not implement its key
+  exchange; such clients are never asked.
+
+## Related
+
+[login-flow.md](login-flow.md) · [security.md](security.md) ·
+[configs-and-messages.md](configs-and-messages.md) · [build-and-release.md](build-and-release.md) ·
+[../TESTING.md](../TESTING.md) (L70–L77, C40–C41, V30–V34)

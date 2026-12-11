@@ -25,6 +25,7 @@ import pl.spcode.navauth.common.config.GeneralConfig
 import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.config.MigrationConfig
 import pl.spcode.navauth.common.config.MojangAPIConfig
+import pl.spcode.navauth.common.config.OfflineEncryptionConfig
 import pl.spcode.navauth.common.config.PasswordsConfig
 import pl.spcode.navauth.common.config.TwoFactorAuthConfig
 import pl.spcode.navauth.common.config.UsernamesConfig
@@ -40,6 +41,7 @@ object ConfigModules {
   const val TWO_FACTOR = "two-factor.yml"
   const val USERNAMES = "usernames.yml"
   const val PREMIUM_LOOKUPS = "premium-lookups.yml"
+  const val OFFLINE_ENCRYPTION = "offline-encryption.yml"
   const val MESSAGES = "messages.yml"
   const val COMMANDS = "commands.yml"
   const val MIGRATION = "migration.yml"
@@ -62,6 +64,7 @@ object ConfigModules {
       YamlConfigModule(TwoFactorAuthConfig::class, file(TWO_FACTOR)),
       YamlConfigModule(UsernamesConfig::class, file(USERNAMES)),
       YamlConfigModule(MojangAPIConfig::class, file(PREMIUM_LOOKUPS)),
+      YamlConfigModule(OfflineEncryptionConfig::class, file(OFFLINE_ENCRYPTION)),
       YamlConfigModule(MessagesConfig::class, file(MESSAGES)),
       YamlConfigModule(MigrationConfig::class, file(MIGRATION)),
       YamlConfigModule(CommandsConfig::class, file(COMMANDS)),

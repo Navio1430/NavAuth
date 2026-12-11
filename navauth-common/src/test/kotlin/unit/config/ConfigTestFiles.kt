@@ -55,6 +55,7 @@ object ConfigTestFiles {
       "two-factor.yml",
       "usernames.yml",
       "premium-lookups.yml",
+      "offline-encryption.yml",
       "messages.yml",
       "commands.yml",
       "migration.yml",

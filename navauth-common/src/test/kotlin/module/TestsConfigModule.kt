@@ -24,6 +24,7 @@ import kotlin.io.path.Path
 import pl.spcode.navauth.common.config.EncryptionQueueConfig
 import pl.spcode.navauth.common.config.GeneralConfig
 import pl.spcode.navauth.common.config.MojangAPIConfig
+import pl.spcode.navauth.common.config.OfflineEncryptionConfig
 import pl.spcode.navauth.common.config.PasswordsConfig
 import pl.spcode.navauth.common.config.TwoFactorAuthConfig
 import pl.spcode.navauth.common.config.UsernamesConfig
@@ -43,6 +44,7 @@ class TestsConfigModule : AbstractModule() {
     bind(TwoFactorAuthConfig::class.java).toInstance(TwoFactorAuthConfig())
     bind(UsernamesConfig::class.java).toInstance(UsernamesConfig())
     bind(MojangAPIConfig::class.java).toInstance(MojangAPIConfig())
+    bind(OfflineEncryptionConfig::class.java).toInstance(OfflineEncryptionConfig())
 
     install(PluginDirectoryModule(Path("")))
   }

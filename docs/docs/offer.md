@@ -58,6 +58,13 @@ Cracking the whole database of a bad plugin takes less than a **FEW MINUTES**.
 We care about security, and we want to make sure that your players/administrators are safe.  
 Check [2FA page](/general/2fa.html) for more information.
 
+## Encrypted connections for cracked players
+
+Premium players' connections are encrypted by the Mojang login. With
+[offline encryption](/general/offline-encryption.html) switched on, NavAuth encrypts the
+connections of cracked players on Minecraft 1.20.5 and newer too, so their passwords, 2FA codes
+and chat cannot be read by people watching the network.
+
 ## Forward skin and profile data to backend servers
 
 Why use SkinsRestorer while you have an auth gateway?

@@ -55,6 +55,7 @@ import pl.spcode.navauth.velocity.infra.command.VelocityMissingPermissionHandler
 import pl.spcode.navauth.velocity.infra.component.VelocityAudienceProvider
 import pl.spcode.navauth.velocity.infra.packetevents.PacketEventsIntegration
 import pl.spcode.navauth.velocity.listener.VelocityListenersRegistry
+import pl.spcode.navauth.velocity.module.OfflineEncryptionModule
 import pl.spcode.navauth.velocity.module.QrMapModule
 import pl.spcode.navauth.velocity.module.SchedulerModule
 import pl.spcode.navauth.velocity.module.VelocityCommandsModule
@@ -117,6 +118,7 @@ constructor(
           ServicesModule(),
           VelocityServicesModule(),
           QrMapModule(packetEventsLoaded),
+          OfflineEncryptionModule(),
           MigrationModule(),
         )
 

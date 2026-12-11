@@ -30,6 +30,9 @@ security fixes are handled.
   ([login-flow.md](login-flow.md#chat-and-commands-before-login)).
 - **Passwords:** a premium account never keeps a password (only a 2FA secret). Every stored hash
   keeps verifying; legacy hashers stay until the owner removes them.
+- **Connection encryption is never identity:** offline encryption gives cracked connections the
+  same cipher as premium ones, but they stay offline (`isOnlineMode` false). Nothing but offline
+  encryption itself reads the cipher state ([offline-encryption.md](offline-encryption.md)).
 - **Secrets:** compare secrets in constant time; use `SecureRandom` for anything secret.
 
 Details of each: [login-flow.md](login-flow.md), [accounts.md](accounts.md).

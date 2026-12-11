@@ -10,7 +10,7 @@ agent-facing knowledge lives in this wiki instead.
 | --- | --- |
 | `docs/docs/.vitepress/config.mts` | site config; the sidebar is built from the files by `vitepress-sidebar` (titles from the first heading, `generated/` excluded) |
 | `docs/docs/index.md`, `navauth-release.md`, `setup.md`, `requirements.md`, `offer.md` | landing, release status, setup, requirements, comparison with other plugins |
-| `docs/docs/general/` | commands overview, 2FA, user lookup, database |
+| `docs/docs/general/` | commands overview, 2FA, offline encryption, user lookup, database |
 | `docs/docs/configuration/` | config topics (the config files and their update, multification, premium name lookups) |
 | `docs/docs/migration/` | migration from other plugins, database type migration |
 | `docs/docs/developers/api/` | API: adding the dependency, events, pre-auth hold (with a flow chart) |

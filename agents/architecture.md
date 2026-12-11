@@ -38,8 +38,9 @@ Built in `velocity/NavAuthVelocity.kt` as a child injector of Velocity's, in thi
 `PluginDirectoryModule`, one `YamlConfigModule` per config file from `ConfigModules.create` (which
 first runs the config migrations: [configs-and-messages.md](configs-and-messages.md)), `ExecutorsModule`, `EventsModule`, `VelocityMultificationsModule`,
 `VelocityCommandsModule`, `SchedulerModule`, `GsonModule`, `HttpClientModule`,
-`DataPersistenceModule`, `ServicesModule`, `VelocityServicesModule`, `MigrationModule`. The order
-matters: later modules read configs bound by earlier ones.
+`DataPersistenceModule`, `ServicesModule`, `VelocityServicesModule`, `QrMapModule`,
+`OfflineEncryptionModule` ([offline-encryption.md](offline-encryption.md)), `MigrationModule`. The
+order matters: later modules read configs bound by earlier ones.
 
 ## Startup and shutdown
 
@@ -63,6 +64,7 @@ tolerates a failed startup (uninitialised injector).
 | Joining the proxy | `velocity/listener/velocity/LoginListeners.kt` ([login-flow.md](login-flow.md)) |
 | Limbo, initial server, disconnects | `velocity/listener/velocity/ConnectionListeners.kt` |
 | Chat and commands before login | `velocity/listener/velocity/ChatListeners.kt`, `CommandsListeners.kt` |
+| Encrypting cracked connections, the join notice | `velocity/listener/velocity/OfflineEncryptionListeners.kt` ([offline-encryption.md](offline-encryption.md)) |
 | Login, register, 2FA sessions | `velocity/infra/auth/*AuthSession.kt`, `common/infra/auth/*` |
 | Account changes | `common/application/user/UserService.kt` ([accounts.md](accounts.md)) |
 | Commands | `velocity/command/**` ([commands-and-permissions.md](commands-and-permissions.md)) |

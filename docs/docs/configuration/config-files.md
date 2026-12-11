@@ -11,6 +11,7 @@ file of their own, and `messages.yml` holds every text players see.
 | `two-factor.yml` | what authenticator apps show for [2FA](/general/2fa) |
 | `usernames.yml` | which names players may join with (`usernamePattern`) |
 | `premium-lookups.yml` | the profile APIs that tell whether a name is premium ([premium name lookups](/configuration/premium-name-lookups)) |
+| `offline-encryption.yml` | encrypted connections for cracked players, off by default ([offline encryption](/general/offline-encryption)) |
 | `messages.yml` | every message, kick text and notice ([multification](/configuration/multification)) |
 | `commands.yml` | command names, aliases, enabled or not |
 | `migration.yml` | imports from other plugins and database type migration ([migration](/migration/migration)) |

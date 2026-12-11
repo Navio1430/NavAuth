@@ -21,6 +21,7 @@ before changing it.
 | `velocity/application/auth/InvalidSessionCacheService.kt` | descriptive "invalid session" message for a failed premium handshake |
 | `velocity/application/server/*` | limbo / initial server selection and sending players on |
 | `common/domain/auth/session/PreAuthHolds.kt`, `velocity/application/auth/session/PreAuthHoldService.kt` | pre-auth holds of other plugins: post the event, start or hold the session |
+| `velocity/listener/velocity/OfflineEncryptionListeners.kt` | offline encryption at PermissionsSetup, the join notice ([offline-encryption.md](offline-encryption.md)) |
 
 ## Steps
 
@@ -43,6 +44,13 @@ before changing it.
      and goes on as a new player. `/register` stores this UUID;
    - premium connection: the session is flagged `uuidInUseByAnotherAccount` and the connection
      gets a throwaway random-UUID profile (name and properties kept) until LoginEvent denies it.
+
+   Then **PermissionsSetupEvent** (`PostOrder.FIRST`, only with `offline-encryption.yml`
+   `enabled: true`): a cracked connection of a client that can do it is encrypted without Mojang
+   before Velocity writes Set Compression; the login waits for it. A failure after the request
+   disconnects the player; anything before it leaves the connection unencrypted
+   ([offline-encryption.md](offline-encryption.md)). It changes nothing about identity: the
+   connection stays offline.
 3. **LoginEvent** (`priority = Short.MIN_VALUE`, runs last, only ever denies): denies a missing
    session ("Auth session expired"), a premium identity mismatch
    (`premiumUsernameOwnedByAnotherAccountError` or `unexpectedLoginErrorKickMessage`) and a premium

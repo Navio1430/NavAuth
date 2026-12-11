@@ -17,6 +17,7 @@ Paths are shortened: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/na
 | [persistence.md](persistence.md) | Exposed tables and repositories, transactions, `DatabaseManager`, Flyway migrations, dialect traps, database rules |
 | [configs-and-messages.md](configs-and-messages.md) | the config files (`general.yml`, `database.yml`, `passwords.yml`, …, `messages.yml`), config versions and migrations, messages and multification |
 | [commands-and-permissions.md](commands-and-permissions.md) | LiteCommands, every command and permission, commands allowed before login |
+| [offline-encryption.md](offline-encryption.md) | encrypting cracked players' connections without Mojang (`offline-encryption.yml`), the Velocity internals it uses, the join notices |
 | [mojang-profiles.md](mojang-profiles.md) | Profile lookups (PlayerDB, MineTools, Mojang), their cache and rate limits |
 | [migrators.md](migrators.md) | imports from other plugins and database type migration |
 | [api-and-events.md](api-and-events.md) | `navauth-api`, events, the AjQueue integration |
