@@ -21,10 +21,12 @@ package module
 import com.google.inject.AbstractModule
 import config.InMemoryDatabaseConfig
 import kotlin.io.path.Path
+import pl.spcode.navauth.common.config.DatabaseCacheConfig
 import pl.spcode.navauth.common.config.EncryptionQueueConfig
 import pl.spcode.navauth.common.config.GeneralConfig
 import pl.spcode.navauth.common.config.MojangAPIConfig
 import pl.spcode.navauth.common.config.PasswordsConfig
+import pl.spcode.navauth.common.config.RedisConfig
 import pl.spcode.navauth.common.config.TwoFactorAuthConfig
 import pl.spcode.navauth.common.config.UsernamesConfig
 import pl.spcode.navauth.common.infra.database.DatabaseConfig
@@ -43,6 +45,8 @@ class TestsConfigModule : AbstractModule() {
     bind(TwoFactorAuthConfig::class.java).toInstance(TwoFactorAuthConfig())
     bind(UsernamesConfig::class.java).toInstance(UsernamesConfig())
     bind(MojangAPIConfig::class.java).toInstance(MojangAPIConfig())
+    bind(RedisConfig::class.java).toInstance(RedisConfig())
+    bind(DatabaseCacheConfig::class.java).toInstance(DatabaseCacheConfig())
 
     install(PluginDirectoryModule(Path("")))
   }

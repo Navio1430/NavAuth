@@ -40,6 +40,13 @@ tasks.named<ShadowJar>("shadowJar") {
   relocatePrefixed("dev.rollczi")
   relocatePrefixed("eu.okaeri")
   relocatePrefixed("google.protobuf")
+  // Redis client (Lettuce) and what it brings; never Velocity's Netty
+  relocatePrefixed("io.lettuce")
+  relocatePrefixed("io.netty")
+  relocatePrefixed("reactor")
+  relocatePrefixed("org.reactivestreams")
+  relocatePrefixed("org.jspecify")
+  relocatePrefixed("redis.clients")
   relocatePrefixed("jakarta.inject")
   relocatePrefixed("javax.annotation")
   relocatePrefixed("org.aopalliance")

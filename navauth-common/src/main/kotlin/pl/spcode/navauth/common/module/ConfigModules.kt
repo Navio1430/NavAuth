@@ -21,11 +21,13 @@ package pl.spcode.navauth.common.module
 import com.google.inject.Module
 import java.nio.file.Path
 import pl.spcode.navauth.common.config.CommandsConfig
+import pl.spcode.navauth.common.config.DatabaseCacheConfig
 import pl.spcode.navauth.common.config.GeneralConfig
 import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.config.MigrationConfig
 import pl.spcode.navauth.common.config.MojangAPIConfig
 import pl.spcode.navauth.common.config.PasswordsConfig
+import pl.spcode.navauth.common.config.RedisConfig
 import pl.spcode.navauth.common.config.TwoFactorAuthConfig
 import pl.spcode.navauth.common.config.UsernamesConfig
 import pl.spcode.navauth.common.config.migration.ConfigMigrator
@@ -43,6 +45,8 @@ object ConfigModules {
   const val MESSAGES = "messages.yml"
   const val COMMANDS = "commands.yml"
   const val MIGRATION = "migration.yml"
+  const val REDIS = "redis.yml"
+  const val DATABASE_CACHE = "database-cache.yml"
 
   /**
    * Brings the files of [dataDirectory] to the current layout ([ConfigMigrator]), then returns one
@@ -65,6 +69,8 @@ object ConfigModules {
       YamlConfigModule(MessagesConfig::class, file(MESSAGES)),
       YamlConfigModule(MigrationConfig::class, file(MIGRATION)),
       YamlConfigModule(CommandsConfig::class, file(COMMANDS)),
+      YamlConfigModule(RedisConfig::class, file(REDIS)),
+      YamlConfigModule(DatabaseCacheConfig::class, file(DATABASE_CACHE)),
     )
   }
 }

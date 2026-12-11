@@ -45,6 +45,7 @@ import pl.spcode.navauth.common.command.user.UsernameOrUuidParser
 import pl.spcode.navauth.common.command.user.UsernameOrUuidRaw
 import pl.spcode.navauth.common.config.TwoFactorAuthConfig
 import pl.spcode.navauth.common.infra.database.DatabaseManager
+import pl.spcode.navauth.common.infra.redis.SharedRedis
 import pl.spcode.navauth.common.module.*
 import pl.spcode.navauth.common.shared.qr.QRCodeGenerator
 import pl.spcode.navauth.velocity.command.CommandsRegistry
@@ -123,6 +124,8 @@ constructor(
       // Database must be connected (and migrated) before any repository/service is resolved,
       // because repositories depend on the bound Exposed Database.
       connectAndInitDatabase()
+      // optional; connects in the background, NavAuth works while Redis is unreachable
+      injector.getInstance(SharedRedis::class.java).start()
 
       val apiImpl = injector.getInstance(NavAuthApiImpl::class.java)
       NavAuthAPI.setAPIInstance(apiImpl)
@@ -199,6 +202,7 @@ constructor(
   fun shutdown(event: ProxyShutdownEvent) {
     // both stay uninitialized when the startup failed
     if (::injector.isInitialized) {
+      injector.getInstance(SharedRedis::class.java).close()
       injector.getInstance(DatabaseManager::class.java).closeConnections()
     }
     if (proxyServer.pluginManager.isLoaded(PacketEventsIntegration.PLUGIN_ID)) {

@@ -58,6 +58,8 @@ object ConfigTestFiles {
       "messages.yml",
       "commands.yml",
       "migration.yml",
+      "redis.yml",
+      "database-cache.yml",
     )
 
   fun fixture(name: String): ByteArray =

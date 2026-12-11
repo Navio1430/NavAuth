@@ -42,6 +42,9 @@ dependencies {
   // qr code generation
   api(libs.zxing.core)
 
+  // Redis (optional shared cache); its Netty and Reactor are shaded and relocated
+  implementation(libs.lettuce.core)
+
   // tests
   testImplementation(libs.kotest.runner.junit5)
   testImplementation(libs.kotest.assertions.core)

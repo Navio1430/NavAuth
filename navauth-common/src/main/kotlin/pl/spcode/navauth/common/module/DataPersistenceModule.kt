@@ -37,6 +37,8 @@ class DataPersistenceModule : AbstractModule() {
       .`in`(Singleton::class.java)
 
     bind(DatabaseManager::class.java).`in`(Singleton::class.java)
+
+    install(RedisModule())
   }
 
   @Provides

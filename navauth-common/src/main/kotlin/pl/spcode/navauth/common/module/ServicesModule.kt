@@ -34,7 +34,6 @@ import pl.spcode.navauth.common.infra.mojang.MojangProfileServiceImpl
 import pl.spcode.navauth.common.infra.mojang.PlayerDbProfileService
 import pl.spcode.navauth.common.infra.mojang.ProfileApiCooldowns
 import pl.spcode.navauth.common.infra.mojang.ProfileCache
-import pl.spcode.navauth.common.infra.mojang.SharedProfileTier
 import pl.spcode.navauth.common.infra.persistence.impl.common.TransactionServiceImpl
 
 class ServicesModule : AbstractModule() {
@@ -46,7 +45,6 @@ class ServicesModule : AbstractModule() {
 
     bind(UsernameResolutionService::class.java)
 
-    bind(SharedProfileTier::class.java).toInstance(SharedProfileTier.NONE)
     bind(ProfileCache::class.java)
     bind(MojangProfileServiceImpl::class.java)
     bind(MineToolsProfileService::class.java)
