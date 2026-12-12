@@ -32,7 +32,8 @@ before changing it.
      `ENFORCE_PREMIUM` (Velocity forces online mode: Mojang encryption + session server) or `NONE`
      (offline), or a failure reason that becomes a kick message. The account may be a copy from the
      read cache: only a `NO_CHANGE` success goes on with it, anything else is decided again on the
-     database, and a rename on an outdated copy kicks with `authSessionExpired`
+     database, and a rename on an outdated copy is denied with the hardcoded `NavAuth: Auth session expired, please
+     try again` (`LoginListeners.authSessionExpiredComponent`)
      ([caching-and-redis.md](caching-and-redis.md#database-read-cache));
    - stores an `AuthHandshakeSession(existingUser, connUsername, encryption, state,
      existingUserFromCache)`.

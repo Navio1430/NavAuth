@@ -206,7 +206,7 @@ placeholders before MiniMessage parsing so the click tag works.
 ### Texts that are not configurable
 
 Hardcoded English: the `/lookup profile` output, `UserResolveExceptionHandler` errors, `/migration
-start` replies, and a few fail-closed kicks in `LoginListeners` and
+start` replies, the `/navauth cache stats` output, the `/navauth db check|fix` reports, and a few fail-closed kicks in `LoginListeners` and
 `ConnectionListeners` (`NavAuth: internal error`, `NavAuth: initial limbo server not found.`,
 `NavAuth: Auth session expired…`). Moving one into `messages.yml` means a new key whose default is
 today's text.
@@ -297,8 +297,8 @@ without a restart:
 - YAML 1.1 reads unquoted `012345` as an octal number and `yes` as `true`; okaeri then turns that
   value into the field's type (`"5349"`). This was so in 0.4.0 as well; the migration keeps the
   text as written and changes nothing about it.
-- `/navauth reload` sends `adminCmdConfigReloadError` when the reload throws and then still sends
-  `adminCmdConfigReloadSuccess` (the `catch` does not return).
+- A failed `/navauth reload` sends `adminCmdConfigReloadError` with `%CAUSE%` (the innermost cause
+  on one line), logs the stack trace and keeps the previous messages; no success line follows.
 - `VelocityMultification` is bound without a scope (a new instance per injection); this is harmless
   because all instances read the one `MessagesConfig`. Never copy a `Notice` or text into a field at
   construction if it must follow a reload.

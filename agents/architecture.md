@@ -55,11 +55,13 @@ Velocity for `provideInstance()`, not for `NavAuthVelocity` itself.
    here);
 2. `DatabaseManager.connectAndInit()`: Hikari pool, Flyway migrations, Exposed `Database`
    ([persistence.md](persistence.md)). **Nothing may resolve a repository before this**, because
-   repositories get the bound Exposed `Database`;
-   then `SharedRedis.start()`, which connects in the background and never blocks or fails the
+   repositories get the bound Exposed `Database`; `DatabaseIntegrityService.warnOnStartup()`
+   (the account check's startup warning); then `SharedRedis.start()`, which connects in the background and never blocks or fails the
    startup ([caching-and-redis.md](caching-and-redis.md#redis));
 3. sets the `NavAuthAPI` instance, starts bStats, registers listeners
-   (`VelocityListenersRegistry`) and commands (`CommandsRegistry`, LiteCommands).
+   (`VelocityListenersRegistry`), commands (`CommandsRegistry`, LiteCommands) and the 2FA QR map
+   (`registerQrMap`, with PacketEvents), then logs the password algorithm counts in the background
+   (`UserCredentialsService.logPasswordAlgorithmCounts()`).
 
 Any `Throwable` during startup shuts the proxy down: a proxy without NavAuth's listeners would let
 everyone in unauthenticated. `ProxyShutdownEvent` closes the pool and unregisters commands, and

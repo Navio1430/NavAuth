@@ -93,7 +93,7 @@ handlers above.
   synchronized), logs each one and drops every cached account on every proxy. The reports show the
   counts, at most 10 change lines, the cracked accounts nobody can log in to and those a 2FA code
   alone logs in to (2FA but no usable password; both fixed with `/forcesetpassword`); they are
-  fixed English MiniMessage text (like `/navauth cache`), not `messages.yml` entries. Both are
+  fixed English MiniMessage text (like `/navauth cache stats`), not `messages.yml` entries. Both are
   `@Async`.
 - `/navauth reload`, `/navauth cache …` and `/navauth db …` are separate classes with
   `@Command(name = "navauth")`; LiteCommands merges them under one root, and

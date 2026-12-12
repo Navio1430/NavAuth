@@ -31,7 +31,7 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 | --- | --- |
 | `navauth_users` | `uuid` PK, `mojang_uuid` (null = cracked; `UNIQUE`), `username`, `username_lowercase` (`UNIQUE`), `credentials_required` |
 | `navauth_credentials` | `uuid` PK (the user's; foreign key to `navauth_users.uuid`, `ON DELETE NO ACTION`), `passwordHash`, `algo` (`HashingAlgorithm` name), `twoFactorSecret` |
-| `navauth_credentials_orphans` | credentials rows the account cleanup took out (V003): `id`, `uuid`, `passwordHash`, `algo`, `twoFactorSecret` (as they were), `reason`, `moved_at` (epoch ms); NavAuth never reads it |
+| `navauth_credentials_orphans` | credentials rows the account cleanup took out (V003): `id`, `uuid`, `passwordHash`, `algo`, `twoFactorSecret` (as they were), `reason`, `moved_at` (epoch ms); NavAuth reads it only to copy it in the `NAVAUTH` migration |
 | `navauth_users_sessions` | only on installs from 0.3.0 or older: the player session log (`uuid`, `joined_at`, `left_at`, `ip`; no PK); unused |
 | `navauth_flyway_schema_history` | Flyway's history |
 

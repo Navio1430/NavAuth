@@ -57,8 +57,10 @@ Details of each: [login-flow.md](login-flow.md), [accounts.md](accounts.md).
   credentials for a report or a log (the account cleanup) selects only `IS NULL` flags.
 - `navauth_credentials_orphans` keeps hashes and 2FA secrets of removed credentials rows, as
   sensitive as `navauth_credentials`; NavAuth reads it only to copy it in the `NAVAUTH` migration.
-- A class that holds a hash or a 2FA secret is not a Kotlin `data class`, or overrides `toString`
-  (`RawCredentials`): the generated `toString` would print them into any log line or exception
+- A hash or a 2FA secret never shows in a `toString`: `PasswordHash` and `TOTPSecret` print `***`,
+  so the data classes holding them (`HashedPassword`, `UserCredentials`, …) are safe. A new class
+  that holds one as a plain `String` is not a Kotlin `data class`, or overrides `toString`
+  (`RawCredentials`): the generated `toString` would print it into any log line or exception
   message that shows the object.
 - Nothing about accounts goes to Redis but uuids and names: no rows, hashes, secrets or IP
   addresses. The Redis password and URI user info are never logged.

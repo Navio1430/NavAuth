@@ -38,7 +38,8 @@ Modrinth.
 Velocity gives every plugin its own class loader but plugins can see each other's classes, so a
 bundled library that is not relocated can clash with another plugin's copy.
 
-- Every bundled library is relocated under `pl.spcode.navauth.lib`. Velocity provides Gson, Guice
+- Every bundled library is relocated under `pl.spcode.navauth.lib`, except `org.sqlite` and Netty's
+  DNS resolver (below). Velocity provides Gson, Guice
   and SLF4J: they are excluded, not bundled.
 - **`org.sqlite` is not relocated:** its native library looks up `org/sqlite/core/NativeDB` by
   name; relocated, opening a database fails with `NoClassDefFoundError`. It runs fine next to

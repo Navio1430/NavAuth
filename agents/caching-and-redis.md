@@ -53,7 +53,8 @@ renames, data migration, every command that changes an account, the API. The pla
 `NO_CHANGE` and `PREMIUM_USERNAME_MIGRATED`, is decided again on the database. A rename
 (`PREMIUM_USERNAME_MIGRATED`) reads the row again inside its transaction
 (`UserService.migrateUsernameNoTx`); a row that differs from the copy throws `UserChangedException`,
-nothing is written and the player is kicked with `authSessionExpired` ("join again"). `NO_CHANGE`
+nothing is written and the player is denied with the hardcoded `NavAuth: Auth session expired,
+please try again` (`LoginListeners.authSessionExpiredComponent`). `NO_CHANGE`
 keeps the copy and flags the handshake session `existingUserFromCache`. GameProfileRequest then reads
 the account again (by uuid; by name when the copy was "no account") and
 `AuthHandshakeSession.confirmExistingUser` takes the current row when its uuid, name and Mojang
@@ -74,7 +75,8 @@ has that name. `maxSize` accounts (three entries each; the product saturates at 
 missed and the TTL changes. "No account" entries live `negativeTtl` (default `0s`: never), never
 longer than the current TTL. `enabled: false`, `maxSize: 0` or both TTLs `0s` turn the cache off.
 
-**Writes.** `save` and `insert` (users), `save`, `insert` and `deleteByUser` (credentials) run in
+**Writes.** `update` and `insert` (users), `save`, `insert`, `deleteByUser` and
+`replacePasswordIfUnchanged` (credentials) run in
 `transaction(database)`, which joins an outer transaction, and register the account with
 `AfterCommit`. After the root transaction commits, `DatabaseReadCache.changed(uuid, keys)` drops
 the account here and publishes it; more than 256 accounts in one transaction become one

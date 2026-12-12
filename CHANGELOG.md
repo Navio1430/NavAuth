@@ -177,6 +177,7 @@
   "failed #load". It now names the cause (for example the line of a YAML error) and logs it; the old
   messages stay in use
 - After a wrong 2FA code, "Logging in, please wait..." came after the error message
+- **Security:** hardened the handling of sensitive values
 
 ### Config
 **General** config (`config.yml`, renamed from `general.yml`):
