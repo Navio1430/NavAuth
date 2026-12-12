@@ -298,9 +298,8 @@
   `general.yml` is left to edit by mistake; a start after a crash finishes the update. NavAuth
   stops the proxy without changing anything, and the log says what to do, when `config.yml` and
   `general.yml` both exist with different settings, when `general.yml` is a symbolic or hard link
-  or mounted on its own (a single-file Docker volume: mount `config.yml` instead), when a file is
-  not valid YAML, or when `general.yml` comes from a development build that split it into several
-  files. See the
+  or mounted on its own (a single-file Docker volume: mount `config.yml` instead), or when a file
+  is not valid YAML. See the
   [config files](https://navio1430.github.io/NavAuth/docs/configuration/config-files.html) page.
 - **Downgrading** to 0.4.0 or older: stop the proxy, rename `general.yml.bak-before-v1` back to
   `general.yml`, then start the older jar. It ignores `config.yml`, and an older NavAuth ignores

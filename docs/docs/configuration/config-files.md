@@ -74,12 +74,6 @@ What can happen:
   Fix the file, then start again.
 - The backup is never replaced. If `general.yml.bak-before-v1` already exists with other content,
   the backup is `general.yml.bak-before-v1-2` (then `-3`, …).
-- A `general.yml` with `configVersion: 1` or higher and no `config.yml` comes from a development
-  build of 0.5.0 that kept the settings in several files (`database.yml`, `passwords.yml`, …).
-  NavAuth stops the proxy and changes nothing. Either rename the `general.yml.bak-before-v1` that
-  build left back to `general.yml` (settings you changed in the other files since are not in it),
-  or merge `general.yml` and those files into `config.yml` by hand: each file becomes the section
-  of the table above (`database.yml` is `databaseConfig`, `redis.yml` is `redisConfig`, …).
 
 ## Shared, linked or mounted general.yml
 

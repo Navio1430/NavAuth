@@ -30,7 +30,8 @@ import org.yaml.snakeyaml.nodes.Tag
  * Brings the config files of the plugin folder to the layout of this NavAuth before they are
  * loaded. The layout version is `configVersion` of `config.yml`, read as written (missing: 0),
  * never from a class default. Before version 1 the settings file was `general.yml` (0.4.0 and
- * earlier wrote `configVersion: 0` or nothing); version 1 renamed it to `config.yml`.
+ * earlier wrote `configVersion: 0` or nothing); version 1 renamed it to `config.yml`. A
+ * `general.yml` is always version 0, whatever `configVersion` it holds.
  *
  * Every step above the version runs in order on the file as a node tree held in memory. After each
  * step `config.yml` is written with the step's version: when the step read `general.yml`, that
@@ -93,8 +94,9 @@ internal constructor(
       source = configFile
     } else if (Files.exists(generalFile)) {
       document = readMapping(generalFile)
-      fileVersion = readVersion(document, GENERAL)
-      if (fileVersion >= 1) throw splitLayout(fileVersion)
+      // checked like any configVersion, but general.yml always holds the layout before version 1
+      readVersion(document, GENERAL)
+      fileVersion = 0
       source = generalFile
     } else {
       // a fresh install: config.yml is created in the current layout
@@ -180,17 +182,6 @@ internal constructor(
         "mount the whole folder if you can), then start again: $DOCS"
     )
   }
-
-  private fun splitLayout(version: Int) =
-    ConfigMigrationException(
-      "$GENERAL has $VERSION_KEY $version and there is no $CONFIG: it was written by a " +
-        "development build of NavAuth that kept the settings in several files (database.yml, " +
-        "passwords.yml, two-factor.yml, …). NavAuth now keeps them in $CONFIG and changed " +
-        "nothing. Either put the $GENERAL.bak-before-v1 that build left back as $GENERAL " +
-        "(settings changed in the other files since are not taken over), or merge $GENERAL and " +
-        "those files into $CONFIG by hand (each file is one section of it). Then start again: " +
-        DOCS
-    )
 
   private fun readMapping(file: Path): MappingNode {
     val root = ConfigYaml.read(file)

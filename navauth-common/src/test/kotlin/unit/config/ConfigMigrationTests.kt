@@ -203,7 +203,7 @@ class ConfigMigrationTests :
         "a crash at any step of the rename, half-written temporary file left: $leaveTemporary; " +
           "the next start ends like an uninterrupted one"
       ) {
-        val fixtureName = "general-0.5.0-before-split-from-0.3.0.yml"
+        val fixtureName = "general-0.5.0-dev-from-0.3.0.yml"
         val clean = pluginFolderWith(fixtureName)
         start(clean)
         val expected = snapshot(clean)
@@ -316,17 +316,16 @@ class ConfigMigrationTests :
       names(folder) shouldBe setOf("config.yml", "general.yml.bak-before-v1")
     }
 
-    test("a general.yml of the split layout (configVersion 1 or more) stops startup") {
-      listOf(1, 2).forEach { version ->
+    test("a general.yml is renamed whatever configVersion it holds") {
+      listOf(0, 1, 2).forEach { version ->
         val folder = general(newPluginFolder(), "configVersion: $version\nmaxLoginAttempts: 4\n")
-        Files.writeString(folder.resolve("database.yml"), "driverType: MYSQL\n")
-        val before = snapshot(folder)
 
-        val e = shouldThrow<ConfigMigrationException> { migrator(folder).migrate() }
+        val result = migrator(folder).migrate()
 
-        snapshot(folder) shouldBe before
-        e.message shouldContain "general.yml has configVersion $version and there is no config.yml"
-        e.message shouldContain "general.yml.bak-before-v1"
+        result.version shouldBe 1
+        result.backups shouldContainExactly listOf("general.yml.bak-before-v1")
+        names(folder) shouldBe setOf("config.yml", "general.yml.bak-before-v1")
+        data(folder, "config.yml") shouldBe mapOf("configVersion" to 1, "maxLoginAttempts" to 4)
       }
     }
 

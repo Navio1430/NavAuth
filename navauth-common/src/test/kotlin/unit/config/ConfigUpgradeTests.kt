@@ -87,7 +87,7 @@ class ConfigUpgradeTests :
         "general-0.3.0.yml" to before050,
         "general-0.4.0.yml" to before050,
         "general-0.4.0-from-0.3.0.yml" to before050,
-        "general-0.5.0-before-split.yml" to
+        "general-0.5.0-dev.yml" to
           Expected(
             maxPreAuthHold = since050.maxPreAuthHold,
             accountName = since050.accountName,
@@ -95,7 +95,7 @@ class ConfigUpgradeTests :
             rateLimitCooldown = since050.rateLimitCooldown,
             failureCooldown = since050.failureCooldown,
           ),
-        "general-0.5.0-before-split-from-0.3.0.yml" to since050,
+        "general-0.5.0-dev-from-0.3.0.yml" to since050,
       )
 
     fun assertValues(injector: Injector, expect: Expected) {
@@ -285,7 +285,7 @@ class ConfigUpgradeTests :
     }
 
     test("an install from before offline encryption gets it switched off; nothing else changes") {
-      val folder = pluginFolderWith("general-0.5.0-before-split.yml")
+      val folder = pluginFolderWith("general-0.5.0-dev.yml")
       start(folder)
       // the files of the release before offline encryption
       val configFile = folder.resolve("config.yml")

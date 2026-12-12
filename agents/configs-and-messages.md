@@ -111,10 +111,8 @@ class default; not a whole number of 0 or more: `ConfigMigrationException`.
    otherwise the startup stops and nothing changes: NavAuth never picks between two sets of
    settings (a downgrade to 0.4.0 that wrote or changed `general.yml`). The pending steps then run
    on `config.yml`.
-3. Only `general.yml`: version 1 or more means a development build of the multi-file layout
-   (0.5.0 builds that split `general.yml` into `database.yml`, `passwords.yml`, …): the startup
-   stops, nothing changes, the message says to put back their `general.yml.bak-before-v1` or merge
-   by hand. Version 0: the steps run on the tree of `general.yml`.
+3. Only `general.yml`: it is version 0 whatever `configVersion` it holds (the value is still
+   checked to be a whole number), and the steps run on its tree.
 4. Before `general.yml` is renamed, one that is a symbolic link, a hard link (POSIX link count
    above 1) or a mount point (listed in `/proc/self/mountinfo`, as a single-file Docker volume is)
    stops the startup (`ConfigFileLinks.sharedReason`): other proxies sharing it, or a recreated

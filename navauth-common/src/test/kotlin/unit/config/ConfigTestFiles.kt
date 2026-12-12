@@ -35,16 +35,17 @@ object ConfigTestFiles {
 
   /**
    * `general.yml` as written by the config classes of a release (same okaeri version in all of
-   * them), every section with values other than the defaults. The `0.5.0-before-split` ones come
-   * from development builds of 0.5.0 that had the keys 0.5.0 adds in `general.yml`.
+   * them), every section with values other than the defaults. The `0.5.0-dev` ones come from
+   * development builds of 0.5.0 that had the keys 0.5.0 adds in `general.yml`, before it was
+   * renamed to `config.yml`.
    */
   val legacyFixtures =
     listOf(
       "general-0.3.0.yml",
       "general-0.4.0.yml",
       "general-0.4.0-from-0.3.0.yml",
-      "general-0.5.0-before-split.yml",
-      "general-0.5.0-before-split-from-0.3.0.yml",
+      "general-0.5.0-dev.yml",
+      "general-0.5.0-dev-from-0.3.0.yml",
     )
 
   /** Files every start has afterwards. */
