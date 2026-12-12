@@ -168,7 +168,7 @@ open class LoginAuthSession<T : PlayerAdapter>(
       if (userCredentials.isTwoFactorEnabled) {
         require(twoFactorCode != null) { "twoFactorCode parameter is required by user credentials" }
         userCredentialsService.findUnusedCodeStep(userCredentials, twoFactorCode)
-          ?: return CompletableFuture.completedFuture(AuthTaskResult.WrongCredentials)
+          ?: return completeAttempt(matched = false, codeStep = null)
       } else {
         null
       }
@@ -183,11 +183,7 @@ open class LoginAuthSession<T : PlayerAdapter>(
             future.completeExceptionally(throwable)
             return@whenComplete
           }
-          if (!isCorrect) {
-            future.complete(AuthTaskResult.WrongCredentials)
-            return@whenComplete
-          }
-          completeVerified(codeStep).whenComplete { result, error ->
+          completeAttempt(isCorrect, codeStep).whenComplete { result, error ->
             if (error != null) future.completeExceptionally(error) else future.complete(result)
           }
         }
@@ -196,16 +192,26 @@ open class LoginAuthSession<T : PlayerAdapter>(
     }
 
     // 2fa was the only one required and it passed
-    return completeVerified(codeStep)
+    return completeAttempt(matched = true, codeStep = codeStep)
   }
 
   /**
-   * The password and code matched [userCredentials]; the login completes only while the database
-   * still holds them, so a change made after this session read them is never logged in with.
+   * Ends an attempt checked against [userCredentials]: only while the database still holds them.
+   * Once they changed (an admin command, another proxy), every attempt ends with
+   * [AuthTaskResult.CredentialsChanged], whatever was typed, and uses no attempt.
+   *
+   * @param matched whether the password and code matched [userCredentials]
    */
-  private fun completeVerified(codeStep: Long?): CompletableFuture<AuthTaskResult> =
+  private fun completeAttempt(
+    matched: Boolean,
+    codeStep: Long?,
+  ): CompletableFuture<AuthTaskResult> =
     userCredentialsService.isStillStored(userCredentials).thenApply { unchanged ->
-      if (unchanged) useCode(codeStep) else AuthTaskResult.CredentialsChanged
+      when {
+        !unchanged -> AuthTaskResult.CredentialsChanged
+        !matched -> AuthTaskResult.WrongCredentials
+        else -> useCode(codeStep)
+      }
     }
 
   /**

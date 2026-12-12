@@ -326,17 +326,33 @@ class LoginAuthSessionTests :
       verify(exactly = 0) { service.useCodeStep(any(), any()) }
     }
 
-    test("a wrong password does not read the stored credentials") {
+    test("once the stored credentials changed, a wrong password ends the session too") {
       val credentials = passwordCredentials()
       val service =
         mockk<UserCredentialsService> {
+          every { isStillStored(credentials) } returns CompletableFuture.completedFuture(false)
           every { enqueueVerifyPassword(credentials, any(), any()) } returns
             CompletableFuture.completedFuture(false)
         }
       val session = CountingLoginSession(credentials, service)
 
-      session.enqueueAuthTask("wrong1", null).get() shouldBe
-        LoginAuthSession.AuthTaskResult.WrongCredentials
-      verify(exactly = 0) { service.isStillStored(any()) }
+      session.enqueueAuthTask("other1", null).get() shouldBe
+        LoginAuthSession.AuthTaskResult.CredentialsChanged
+      session.tooManyAttemptsCalls.get() shouldBe 0
+      session.credentialsChangedCalls.get() shouldBe 1
+    }
+
+    test("once the stored credentials changed, a wrong 2FA code ends the session too") {
+      val credentials = twoFactorOnlyCredentials()
+      val service =
+        mockk<UserCredentialsService> {
+          every { isStillStored(credentials) } returns CompletableFuture.completedFuture(false)
+          every { findUnusedCodeStep(credentials, any()) } returns null
+        }
+      val session = CountingLoginSession(credentials, service)
+
+      session.enqueueAuthTask(null, "000000").get() shouldBe
+        LoginAuthSession.AuthTaskResult.CredentialsChanged
+      session.credentialsChangedCalls.get() shouldBe 1
     }
   })

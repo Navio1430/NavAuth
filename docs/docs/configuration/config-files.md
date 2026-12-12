@@ -24,6 +24,9 @@ its default on the next start, and your values stay as they are. Comments in the
 by NavAuth: your own comments are not kept. Only `messages.yml` can be reloaded without a restart
 ([/navauth reload](/general/commands.html#navauth-reload)).
 
+Renaming a command in `commands.yml` does not change the texts that name it: the login and register
+prompts in `messages.yml` still say `/login` and `/register` until you change them too.
+
 ## configVersion
 
 `configVersion` in `general.yml` is the version of this layout. NavAuth sets it. Do not change it:

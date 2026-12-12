@@ -168,8 +168,9 @@
 
 ### Fixes
 - **Security:** fixed an issue in the login flow. Every server should update.
-- `/navauth reload` reported success after it failed to read `messages.yml` (the old messages stay
-  in use, as the error says)
+- `/navauth reload` reported success after it failed to read `messages.yml`, and its error only said
+  "failed #load". It now names the cause (for example the line of a YAML error) and logs it; the old
+  messages stay in use
 - After a wrong 2FA code, "Logging in, please wait..." came after the error message
 
 ### Config

@@ -24,6 +24,8 @@ import dev.rollczi.litecommands.annotations.command.Command
 import dev.rollczi.litecommands.annotations.context.Context
 import dev.rollczi.litecommands.annotations.execute.Execute
 import dev.rollczi.litecommands.annotations.permission.Permission
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.annotation.Description
 import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.module.YamlConfigModule
@@ -34,6 +36,8 @@ import pl.spcode.navauth.velocity.multification.VelocityMultification
 class ReloadConfigAdminCommand
 @Inject
 constructor(val config: MessagesConfig, val multification: VelocityMultification) {
+
+  private val logger: Logger = LoggerFactory.getLogger(ReloadConfigAdminCommand::class.java)
 
   @Execute(name = "reload")
   @Permission(Permissions.ADMIN_RELOAD)
@@ -46,10 +50,11 @@ constructor(val config: MessagesConfig, val multification: VelocityMultification
     try {
       YamlConfigModule.reload(config)
     } catch (e: Exception) {
+      logger.warn("Could not reload messages.yml; the previous messages stay in use", e)
       multification
         .create(sender) { it.multification.adminCmdConfigReloadError }
         .placeholder("%NAME%", "messages")
-        .placeholder("%CAUSE%", e.message)
+        .placeholder("%CAUSE%", describeCause(e))
         .send()
       return
     }
@@ -57,5 +62,15 @@ constructor(val config: MessagesConfig, val multification: VelocityMultification
       .create(sender) { it.multification.adminCmdConfigReloadSuccess }
       .placeholder("%NAME%", "messages")
       .send()
+  }
+
+  /**
+   * The innermost cause, on one line: the wrapper of the config library only says "failed #load".
+   */
+  private fun describeCause(e: Exception): String {
+    var cause: Throwable = e
+    while (cause.cause != null && cause.cause !== cause) cause = cause.cause!!
+    val message = cause.message?.replace(Regex("\\s+"), " ")?.trim()
+    return if (message.isNullOrEmpty()) cause.javaClass.simpleName else message
   }
 }

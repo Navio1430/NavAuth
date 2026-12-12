@@ -295,6 +295,7 @@ abstract class PasswordRehashTests : AbstractRepositoryIntegrationTest() {
   fun `a login session completes only with the credentials stored now`() {
     val user = storeUser(Argon2CredentialsHasher(16, 128, 1, 1).hash(password))
     val readBefore = loginSession(user)
+    val readBeforeToo = loginSession(user)
     service.updatePassword(user, "password2").get(30, TimeUnit.SECONDS)
 
     assertEquals(
@@ -302,6 +303,11 @@ abstract class PasswordRehashTests : AbstractRepositoryIntegrationTest() {
       readBefore.enqueueAuthTask(password, null).get(30, TimeUnit.SECONDS),
     )
     assertFalse(readBefore.isAuthenticated)
+    assertEquals(
+      LoginAuthSession.AuthTaskResult.CredentialsChanged,
+      readBeforeToo.enqueueAuthTask("password2", null).get(30, TimeUnit.SECONDS),
+    )
+    assertFalse(readBeforeToo.isAuthenticated)
 
     val readAfter = loginSession(user)
     assertEquals(

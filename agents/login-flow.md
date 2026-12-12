@@ -88,10 +88,11 @@ before changing it.
    The time limit (`maxLoginDuration`) and the repeating prompts start when the session starts:
    in PostLogin, not when the limbo is reached, unless the session was held. `maxLoginAttempts` wrong passwords kick; a login
    session verifies one attempt at a time ([accounts.md](accounts.md#encryption-queue)). The session
-   checks the copy of the credentials read in PostLogin; a matching password or code logs in only
-   after `UserCredentialsService.isStillStored` (one read on the `db` executor) finds that copy
-   still stored. Otherwise (changed by an admin command or another proxy meanwhile) the attempt ends
-   `CredentialsChanged` and the player is kicked with `loginCredentialsChangedError`. On success
+   checks the copy of the credentials read in PostLogin; every attempt ends only after
+   `UserCredentialsService.isStillStored` (one read on the `db` executor) finds that copy still
+   stored. Otherwise (changed by an admin command or another proxy meanwhile) the attempt ends
+   `CredentialsChanged`, whatever was typed and without using an attempt, and the player is kicked
+   with `loginCredentialsChangedError`. On success
    the session is authenticated (`UserAuthenticatedEvent`) and the player is sent to the initial
    server (`VelocityServerConnectService`); after a password login the stored hash may then be
    rehashed in the background ([accounts.md](accounts.md#rehash-on-login)).
@@ -187,7 +188,7 @@ is looked up again without shared answers and decided on that ([mojang-profiles.
 - Nothing after PreLogin rests on a cached account copy: GameProfileRequest confirms it against
   the database first. A new listener step that reads an account reads the database.
 - A login completes only with the credentials stored at that moment, never with the session's
-  older copy alone (`LoginAuthSession.completeVerified`).
+  older copy alone (`LoginAuthSession.completeAttempt`).
 - Every listener fails closed: an exception or a missing session denies or disconnects. An allowed
   result lets the connection continue without NavAuth's checks.
 - Session keys include the IP; never key a session by name or port alone.
