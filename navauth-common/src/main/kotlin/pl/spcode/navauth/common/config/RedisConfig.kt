@@ -20,15 +20,9 @@ package pl.spcode.navauth.common.config
 
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
-import eu.okaeri.configs.annotation.Header
 import java.time.Duration
 
-@Header(
-  "NavAuth Redis: optional, recommended for networks with several proxies. Every proxy then shares",
-  "the premium name answers, and an account change on one proxy reaches the caches of the others",
-  "at once. Account data and passwords never go to Redis. Changes need a restart.",
-  "https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html",
-)
+/** `redisConfig` of `config.yml` (off by default). */
 class RedisConfig : OkaeriConfig() {
 
   @Comment("false: NavAuth never connects to Redis, every cache stays in the proxy's memory.")

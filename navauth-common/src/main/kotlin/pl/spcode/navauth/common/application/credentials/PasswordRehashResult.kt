@@ -26,7 +26,7 @@ enum class PasswordRehashResult {
   /** The stored hash already uses the configured algorithm and settings (or no password). */
   NOT_NEEDED,
 
-  /** `rehashOnLogin` in `passwords.yml` is off. */
+  /** `passwordsConfig.rehashOnLogin` in `config.yml` is off. */
   DISABLED,
 
   /**

@@ -21,6 +21,7 @@ package pl.spcode.navauth.common.config
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
 
+/** `encryptionQueueConfig` of `config.yml`. */
 class EncryptionQueueConfig : OkaeriConfig() {
 
   @Comment(
@@ -33,7 +34,7 @@ class EncryptionQueueConfig : OkaeriConfig() {
   @Comment(
     "Maximum number of passwords hashed or verified at the same time.",
     "When every thread is busy, the pool grows up to this number; further tasks wait in the queue.",
-    "With ARGON2 each running hash uses argon2.memoryKb of memory.",
+    "With ARGON2 each running hash uses passwordsConfig.argon2.memoryKb of memory.",
     "Set higher if you have a powerful server with many concurrent registrations/logins.",
   )
   var encryptionQueueMaxThreads: Int = 4

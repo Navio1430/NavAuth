@@ -29,10 +29,11 @@ game and the proxy agree on a secret key while he joins, and the café sees only
 
 ## Enabling it
 
-Offline encryption is off by default. Switch it on in `offline-encryption.yml`:
+Offline encryption is off by default. Switch it on in `config.yml`:
 
 ```yml
-enabled: true
+offlineEncryptionConfig:
+  enabled: true
 ```
 
 Then restart the proxy (`/navauth reload` does not apply it). The log shows:

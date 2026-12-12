@@ -20,22 +20,15 @@ package pl.spcode.navauth.common.config
 
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
-import eu.okaeri.configs.annotation.Header
 import java.time.Duration
 
-@Header(
-  "NavAuth database cache: accounts read during joins and by /lookup are kept in the proxy's memory.",
-  "Passwords, 2FA, premium switches, registrations and commands that change accounts always read",
-  "the database.",
-  "Changes need a restart.",
-  "https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html",
-)
+/** `databaseCacheConfig` of `config.yml`: the database read cache. */
 class DatabaseCacheConfig : OkaeriConfig() {
 
   @Comment("false: every read goes to the database.") var enabled: Boolean = true
 
   @Comment(
-    "How long an account is kept while Redis (redis.yml) is connected: every proxy then hears of",
+    "How long an account is kept while Redis (redisConfig) is connected: every proxy then hears of",
     "each change at once.",
   )
   var ttl: Duration = Duration.ofMinutes(10)

@@ -1,8 +1,8 @@
 # Passwords and hashing
 
 NavAuth never stores a password. It stores a hash: a one-way fingerprint that can check a
-password but cannot be turned back into it. The settings are in `passwords.yml`
-([config files](/configuration/config-files)).
+password but cannot be turned back into it. The settings are in the
+`passwordsConfig` section of `config.yml` ([config files](/configuration/config-files)).
 
 ## Hashing algorithm
 
@@ -15,12 +15,13 @@ password but cannot be turned back into it. The settings are in `passwords.yml`
 | `ARGON2` | Argon2id, the stronger choice. Its cost is set in `argon2` (below) |
 
 ```yml
-hashingAlgorithm: ARGON2
-argon2:
-  hashLength: 16
-  memoryKb: 65536
-  iterations: 3
-  parallelism: 4
+passwordsConfig:
+  hashingAlgorithm: ARGON2
+  argon2:
+    hashLength: 16
+    memoryKb: 65536
+    iterations: 3
+    parallelism: 4
 ```
 
 Each Argon2 check uses `memoryKb` of memory (64 MiB by default) while it runs. Raise `memoryKb` or
@@ -56,7 +57,8 @@ that was set while Argon2 was configured, or imported from another plugin, keeps
 keeps working.
 
 ```yml
-rehashOnLogin: true
+passwordsConfig:
+  rehashOnLogin: true
 ```
 
 `rehashOnLogin` is on by default, also on servers that update from an older NavAuth. Set it to
@@ -76,7 +78,7 @@ What keeps a rehash from slowing logins down:
   the background.
 - A rehash waits in the encryption queue behind every login and password command. When the queue
   is busy (as many tasks waiting as `encryptionQueueMaxThreads` in the `encryptionQueueConfig`
-  section of `passwords.yml`), the rehash is skipped and done at the player's next login.
+  section of `config.yml`), the rehash is skipped and done at the player's next login.
 - A rehash only replaces the hash the player just logged in with. If the password is changed at
   the same moment (`/changepassword`, `/forcesetpassword`), the new password is kept.
 - A rehash never locks anyone out: it only runs after a login with the right password, and the

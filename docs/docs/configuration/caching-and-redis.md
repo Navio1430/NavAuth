@@ -32,14 +32,17 @@ Premium answers another proxy shared through Redis only speed up joins. They nev
 account, and commands such as `/premium` and `/forcepremium` always ask the profile APIs (or use an
 answer this proxy got itself).
 
-## Accounts cache (`database-cache.yml`)
+## Accounts cache (`databaseCacheConfig`)
+
+In `config.yml`:
 
 ```yml
-enabled: true
-ttl: 10m
-ttlWithoutRedis: 5s
-negativeTtl: '0'
-maxSize: 10000
+databaseCacheConfig:
+  enabled: true
+  ttl: 10m
+  ttlWithoutRedis: 5s
+  negativeTtl: '0'
+  maxSize: 10000
 ```
 
 | Key | Default | What it does |
@@ -54,12 +57,15 @@ With a **single proxy** and no Redis, you can set `ttlWithoutRedis` to the same 
 other proxy can change an account behind its back. If you edit the database by hand, run
 [`/navauth cache clear`](#commands) afterwards.
 
-## Premium answers cache (`premium-lookups.yml`)
+## Premium answers cache (`mojangAPIConfig`)
+
+In `config.yml`, next to the other [premium name lookup](/configuration/premium-name-lookups) settings:
 
 ```yml
-profileCacheTTL: 5m
-profileNotFoundCacheTTL: null
-profileCacheMaxSize: 100000
+mojangAPIConfig:
+  profileCacheTTL: 5m
+  profileNotFoundCacheTTL: null
+  profileCacheMaxSize: 100000
 ```
 
 | Key | Default | What it does |
@@ -71,17 +77,20 @@ profileCacheMaxSize: 100000
 When Mojang confirms a premium player during the login, NavAuth stores that name and account as
 the freshest answer there is.
 
-## Redis (`redis.yml`)
+## Redis (`redisConfig`)
+
+In `config.yml`:
 
 ```yml
-enabled: false
-uri: redis://127.0.0.1:6379
-username: ''
-password: ''
-database: 0
-keyPrefix: 'navauth:'
-connectTimeout: 2s
-commandTimeout: 500ms
+redisConfig:
+  enabled: false
+  uri: redis://127.0.0.1:6379
+  username: ''
+  password: ''
+  database: 0
+  keyPrefix: 'navauth:'
+  connectTimeout: 2s
+  commandTimeout: 500ms
 ```
 
 | Key | Default | What it does |
@@ -95,15 +104,15 @@ commandTimeout: 500ms
 | `connectTimeout` | `2s` | how long a connection attempt may take |
 | `commandTimeout` | `500ms` | how long NavAuth waits for one answer; a slower Redis is skipped |
 
-Changes to `redis.yml` and `database-cache.yml` need a restart.
+Changes to `redisConfig` and `databaseCacheConfig` need a restart.
 
 ### Setting it up for several proxies
 
 1. Install Redis 6 or newer where every proxy can reach it, and [secure it](#securing-redis).
 2. **Update NavAuth on every proxy first.** A proxy with an older NavAuth neither reads Redis nor
    tells the others about changes.
-3. Put the same `redis.yml` on every proxy (same `uri`, `database` and `keyPrefix`), with
-   `enabled: true`.
+3. Give every proxy the same `redisConfig` in `config.yml` (same `uri`, `database` and
+   `keyPrefix`), with `enabled: true`.
 4. Restart the proxies. The log says `Connected to Redis at …` and
    `Listening to cache invalidations of other proxies over Redis`.
 5. Check with `/navauth cache stats`: Redis connected, invalidations in `yes` out `yes`, accounts
@@ -138,7 +147,7 @@ NavAuth handles it as a name conflict).
   ACL SETUSER navauth on >a-long-random-password ~navauth:* &navauth:* +@read +@write +@pubsub +@connection +select -@dangerous
   ```
 
-  Then set `username: navauth` and the password in `redis.yml`. The channel pattern
+  Then set `username: navauth` and the password in `redisConfig`. The channel pattern
   (`&navauth:*`) is required: without it the proxy never hears about other proxies' changes, logs
   a warning (`Redis refused the subscription …`) and keeps accounts only for `ttlWithoutRedis`.
 - **Never expose Redis to the internet.** Bind it to a private address (`bind` in `redis.conf`)
@@ -146,7 +155,7 @@ NavAuth handles it as a name conflict).
 - **Use TLS (`rediss://`) when Redis runs on another machine** than the proxies, unless the
   connection runs over a private network you trust.
 - Use a `keyPrefix` (or a `database`) of its own for each network that shares one Redis.
-- Point `database.yml` at the primary database server, not at a read replica: a replica that lags
+- Point `databaseConfig` at the primary database server, not at a read replica: a replica that lags
   behind can hand a proxy an account from before a change it was just told about, and that copy is
   then kept for `ttl`.
 
@@ -166,5 +175,5 @@ Nothing has to be done. Redis stays off, and the premium answers cache behaves a
 `profileCacheTTL`; a size limit of 100 000 answers is new). The accounts cache is on: a single
 proxy sees no difference. **Several proxies without Redis:** `/lookup` and the start of a join may
 see an account change made on another proxy up to `ttlWithoutRedis` (5 s) late; passwords, 2FA and
-every other decision are unaffected. Set `enabled: false` in `database-cache.yml` if you do not
+every other decision are unaffected. Set `enabled: false` in `databaseCacheConfig` if you do not
 want that, or better, connect Redis.

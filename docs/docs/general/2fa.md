@@ -57,13 +57,14 @@ The QR map needs the [PacketEvents](https://modrinth.com/plugin/packetevents) pl
 warning, and `/setup2fa` tells players that the 2FA setup is not available yet. Players who
 already have 2FA keep logging in with their codes either way.
 
-What the authenticator app shows comes from `two-factor.yml`:
+What the authenticator app shows comes from the `twoFactorAuthConfig` section of `config.yml`:
 
 ```yaml
-# Name of the server in the app (at most 64 characters)
-issuer: NAVAUTH
-# Name of the account in the app. %USERNAME% is the player's name (at most 64 characters)
-accountName: '%USERNAME%'
+twoFactorAuthConfig:
+  # Name of the server in the app (at most 64 characters)
+  issuer: NAVAUTH
+  # Name of the account in the app. %USERNAME% is the player's name (at most 64 characters)
+  accountName: '%USERNAME%'
 ```
 
 Longer values are cut. Short names made of letters and digits work best: the more spaces and

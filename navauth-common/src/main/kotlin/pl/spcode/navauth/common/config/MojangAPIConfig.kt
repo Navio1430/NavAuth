@@ -20,19 +20,15 @@ package pl.spcode.navauth.common.config
 
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
-import eu.okaeri.configs.annotation.Header
 import java.time.Duration
 import pl.spcode.navauth.common.domain.mojang.MojangProfileApi
 
-@Header(
-  "NavAuth premium name lookups: the profile APIs that tell whether a name is premium.",
-  "https://navio1430.github.io/NavAuth/docs/configuration/premium-name-lookups.html",
-)
+/** `mojangAPIConfig` of `config.yml`: the premium name lookups. */
 class MojangAPIConfig : OkaeriConfig() {
 
   @Comment(
     "How long a premium answer (the name belongs to a Mojang account) is kept before the APIs are",
-    "asked again. With Redis (redis.yml) every proxy shares the answers for this long. 0s keeps none.",
+    "asked again. With Redis (redisConfig) every proxy shares the answers for this long. 0s keeps none.",
   )
   var profileCacheTTL: Duration = Duration.ofMinutes(5)
 

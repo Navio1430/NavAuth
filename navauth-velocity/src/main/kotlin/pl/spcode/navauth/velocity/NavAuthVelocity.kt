@@ -202,7 +202,7 @@ constructor(
       val twoFactor = injector.getInstance(TwoFactorAuthConfig::class.java)
       if (twoFactor.issuer.length > QRCodeGenerator.MAX_ISSUER_LENGTH) {
         logger.warn(
-          "issuer in two-factor.yml is longer than {} characters; the QR code uses the first {}",
+          "twoFactorAuthConfig.issuer in config.yml is longer than {} characters; the QR code uses the first {}",
           QRCodeGenerator.MAX_ISSUER_LENGTH,
           QRCodeGenerator.MAX_ISSUER_LENGTH,
         )

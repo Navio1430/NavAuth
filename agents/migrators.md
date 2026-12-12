@@ -2,7 +2,7 @@
 
 `/migration start` imports accounts from another auth plugin's database (LibreLogin) into NavAuth's
 database, or copies NavAuth's own tables to another database type (origin `NAVAUTH`). The source
-is configured in `migration.yml`, the target is the plugin's database from `database.yml`. Plugin
+is configured in `migration.yml`, the target is the plugin's database from `databaseConfig` of `config.yml`. Plugin
 migrators only add accounts: a row whose account already exists, or that is damaged, is skipped and
 logged, and the run goes on.
 
@@ -30,7 +30,7 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 ## Configuration and command
 
 - `MigrationConfig`: `chunkSize` (200), `sourceDatabaseConfig` (the same `DatabaseConfig` shape
-  as `database.yml`; H2/SQLite file names resolve in the plugin folder),
+  as `databaseConfig`; H2/SQLite file names resolve in the plugin folder),
   `originPluginType` (default `LIBRELOGIN`). Read at startup only: after editing `migration.yml`,
   restart the proxy before migrating.
 - `/migration start`: console or RCON only (`CommandSourceUtils.isConsoleOrRcon`), permission
@@ -122,7 +122,7 @@ Mojang-verified login (`UserService.removeLeftoverPremiumPassword`, [accounts.md
 
 ## NavAuth database type (`NAVAUTH`)
 
-- The source is the current database (`migration.yml`), the target the new one (`database.yml`,
+- The source is the current database (`migration.yml`), the target the new one (`databaseConfig`,
   already migrated by Flyway at startup, so it has every constraint). The source must have
   `navauth_users` and `navauth_credentials`; it is only read, never migrated or changed.
 - `MigrationManager.startDatabaseMigration` → `NavAuthDatabaseMigrator.init()` and `migrateAll()`.

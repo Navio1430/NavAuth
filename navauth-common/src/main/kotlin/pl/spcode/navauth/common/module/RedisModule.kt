@@ -30,8 +30,8 @@ import pl.spcode.navauth.common.infra.redis.RedisProfileTier
 import pl.spcode.navauth.common.infra.redis.SharedRedis
 
 /**
- * The optional Redis connection (`redis.yml`) and what uses it. Not connected yet: the plugin calls
- * [SharedRedis.start] once the database is ready.
+ * The optional Redis connection (`redisConfig` of `config.yml`) and what uses it. Not connected
+ * yet: the plugin calls [SharedRedis.start] once the database is ready.
  */
 class RedisModule : AbstractModule() {
 

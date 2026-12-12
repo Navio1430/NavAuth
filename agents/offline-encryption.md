@@ -1,6 +1,6 @@
 # Offline encryption
 
-With `offline-encryption.yml` `enabled: true`, NavAuth encrypts the connections of cracked
+With `offlineEncryptionConfig.enabled: true` (`config.yml`), NavAuth encrypts the connections of cracked
 (offline-mode) players whose client is Minecraft 1.20.5 to 26.3: during the login it sends its own
 Encryption Request with the 1.20.5 "authenticate" flag set to `false`, so a vanilla client sets up
 the usual AES/CFB8 cipher without asking Mojang. Every player then gets a notice on join saying
@@ -13,7 +13,7 @@ User docs: `docs/docs/general/offline-encryption.md`.
 
 | Path | What |
 | --- | --- |
-| `common/config/OfflineEncryptionConfig.kt` | `offline-encryption.yml`: `enabled` (default `false`, read at startup only) |
+| `common/config/OfflineEncryptionConfig.kt` | section `offlineEncryptionConfig` of `config.yml`: `enabled` (default `false`, read at startup only) |
 | `common/config/MessagesConfig.kt` | `offlineEncryptionFailedKickMessage`; `multification.connectionEncryptedInfo`, `connectionNotEncryptedInfo` |
 | `velocity/module/OfflineEncryptionModule.kt` | provides the `OfflineEncryptionRuntime` singleton (`DISABLED` when `enabled: false`) |
 | `velocity/infra/offlineencryption/OfflineEncryptionRuntime.kt` | startup: finds Velocity's internals, creates the first RSA key pair |

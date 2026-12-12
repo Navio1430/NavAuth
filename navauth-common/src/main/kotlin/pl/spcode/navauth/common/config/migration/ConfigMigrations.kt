@@ -15,13 +15,12 @@
  * and navigate to version 3 of the GNU Affero General Public License.
  *
  */
-
 package pl.spcode.navauth.common.config.migration
 
 /** Every config migration of NavAuth. A new step gets the next version and is appended here. */
 object ConfigMigrations {
 
-  val ALL: List<ConfigMigration> = listOf(SplitGeneralConfigMigration)
+  val ALL: List<ConfigMigration> = listOf(RenameGeneralConfigMigration)
 
   /** `configVersion` of a fresh install and of every file after the migrations. */
   val LATEST_VERSION: Int = ALL.maxOf { it.version }

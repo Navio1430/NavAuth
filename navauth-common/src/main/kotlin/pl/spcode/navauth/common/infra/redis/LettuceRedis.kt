@@ -62,7 +62,7 @@ class LettuceRedis(
 
   private val prefix: String =
     config.keyPrefix.ifBlank {
-      logger.warn("redis.yml: keyPrefix is empty, using {}", DEFAULT_PREFIX)
+      logger.warn("config.yml: redisConfig.keyPrefix is empty, using {}", DEFAULT_PREFIX)
       DEFAULT_PREFIX
     }
   private val channel = prefix + CHANNEL

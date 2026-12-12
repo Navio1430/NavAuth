@@ -53,7 +53,7 @@ before changing it.
    - premium connection: the session is flagged `uuidInUseByAnotherAccount` and the connection
      gets a throwaway random-UUID profile (name and properties kept) until LoginEvent denies it.
 
-   Then **PermissionsSetupEvent** (`PostOrder.FIRST`, only with `offline-encryption.yml`
+   Then **PermissionsSetupEvent** (`PostOrder.FIRST`, only with `offlineEncryptionConfig`
    `enabled: true`): a cracked connection of a client that can do it is encrypted without Mojang
    before Velocity writes Set Compression; the login waits for it. A failure after the request
    disconnects the player; anything before it leaves the connection unencrypted

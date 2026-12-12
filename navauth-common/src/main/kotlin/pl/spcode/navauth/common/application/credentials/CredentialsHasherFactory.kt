@@ -37,7 +37,7 @@ class CredentialsHasherFactory @Inject constructor(val passwordsConfig: Password
   }
 
   /**
-   * The hasher for new passwords, from `hashingAlgorithm` of `passwords.yml`.
+   * The hasher for new passwords, from `passwordsConfig.hashingAlgorithm` of `config.yml`.
    *
    * @throws IllegalArgumentException if that algorithm can only verify imported hashes
    */
@@ -47,7 +47,7 @@ class CredentialsHasherFactory @Inject constructor(val passwordsConfig: Password
       HashingAlgorithm.ARGON2 -> argon2Hasher()
       else ->
         throw IllegalArgumentException(
-          "hashingAlgorithm $algorithm in passwords.yml cannot hash new passwords " +
+          "passwordsConfig.hashingAlgorithm $algorithm in config.yml cannot hash new passwords " +
             "(it only checks passwords imported from another plugin). Set it to BCRYPT or ARGON2."
         )
     }

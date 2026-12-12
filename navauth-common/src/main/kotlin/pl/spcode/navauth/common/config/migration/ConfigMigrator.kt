@@ -15,7 +15,6 @@
  * and navigate to version 3 of the GNU Affero General Public License.
  *
  */
-
 package pl.spcode.navauth.common.config.migration
 
 import java.nio.file.Files
@@ -29,13 +28,19 @@ import org.yaml.snakeyaml.nodes.Tag
 
 /**
  * Brings the config files of the plugin folder to the layout of this NavAuth before they are
- * loaded. `configVersion` is read from `general.yml` as written (missing or `0`: the single-file
- * layout of 0.4.0 and earlier), never from a class default. Every step above it runs in order;
- * after each step `general.yml` is backed up (unless it held no settings) and written with the
- * step's version, always last, so a restart after a crash runs the unfinished step again.
+ * loaded. The layout version is `configVersion` of `config.yml`, read as written (missing: 0),
+ * never from a class default. Before version 1 the settings file was `general.yml` (0.4.0 and
+ * earlier wrote `configVersion: 0` or nothing); version 1 renamed it to `config.yml`.
  *
- * A `general.yml` that is a link or a mount of its own ([sharing]) is never migrated: other
- * proxies, or a recreated container, would get the new `general.yml` without the new files.
+ * Every step above the version runs in order on the file as a node tree held in memory. After each
+ * step `config.yml` is written with the step's version: when the step read `general.yml`, that
+ * write comes first and `general.yml` is then moved aside as `general.yml.bak-before-v1`; when it
+ * read `config.yml`, a copy of it is kept as `config.yml.bak-before-v<N>` first. So a restart after
+ * a crash runs the unfinished step again, or finds both files with the same settings and only moves
+ * `general.yml` aside.
+ *
+ * A `general.yml` that is a link or a mount of its own ([sharing]) is never moved: other proxies,
+ * or a recreated container, would get no settings at all.
  */
 class ConfigMigrator
 internal constructor(
@@ -51,6 +56,9 @@ internal constructor(
 
   private val logger: Logger = LoggerFactory.getLogger(ConfigMigrator::class.java)
 
+  private val configFile = dataDirectory.resolve(CONFIG)
+  private val generalFile = dataDirectory.resolve(GENERAL)
+
   init {
     val versions = migrations.map { it.version }
     require(versions == (1..versions.size).toList()) {
@@ -64,114 +72,202 @@ internal constructor(
    * @throws ConfigMigrationException when a file must be fixed by the admin first
    */
   fun migrate(): ConfigMigrationResult {
-    val generalFile = dataDirectory.resolve(GENERAL)
-    // a fresh install: the files are created in the current layout
-    if (!Files.exists(generalFile)) return ConfigMigrationResult(null, emptyList(), emptyList())
-
-    val general = readGeneral(generalFile)
-    val fileVersion = readVersion(general)
     val latest = migrations.lastOrNull()?.version ?: 0
-    if (fileVersion > latest) {
-      val warning =
-        "$GENERAL has $VERSION_KEY $fileVersion, newer than this NavAuth knows ($latest): it was " +
-          "written by a newer release. Nothing is migrated; settings that release moved " +
-          "elsewhere are not read."
-      logger.warn(warning)
-      return ConfigMigrationResult(fileVersion, emptyList(), listOf(warning))
+    val backups = mutableListOf<String>()
+    val source: Path
+    val document: MappingNode
+    val fileVersion: Int
+
+    if (Files.exists(configFile)) {
+      document = readMapping(configFile)
+      fileVersion = readVersion(document, CONFIG)
+      if (fileVersion > latest) {
+        val warning =
+          "$CONFIG has $VERSION_KEY $fileVersion, newer than this NavAuth knows ($latest): it " +
+            "was written by a newer release. Nothing is migrated; settings that release moved " +
+            "or renamed are not read."
+        logger.warn(warning)
+        return ConfigMigrationResult(fileVersion, emptyList(), listOf(warning))
+      }
+      if (Files.exists(generalFile)) backups += retireGeneral(document)
+      source = configFile
+    } else if (Files.exists(generalFile)) {
+      document = readMapping(generalFile)
+      fileVersion = readVersion(document, GENERAL)
+      if (fileVersion >= 1) throw splitLayout(fileVersion)
+      source = generalFile
+    } else {
+      // a fresh install: config.yml is created in the current layout
+      return ConfigMigrationResult(null, emptyList(), emptyList())
     }
 
     val pending = migrations.filter { it.version > fileVersion }
-    if (pending.isNotEmpty()) refuseShared(generalFile)
+    if (pending.isNotEmpty() && source == generalFile) refuseShared(generalFile)
 
-    val backups = mutableListOf<String>()
     val warnings = mutableListOf<String>()
+    var current = source
     for (migration in pending) {
-      // a file without settings needs no backup: writing it (even in place) loses nothing
-      val holdsSettings = general.value.isNotEmpty()
-      val context = ConfigMigrationContext(dataDirectory, general, generalFile, store)
+      val context = ConfigMigrationContext(dataDirectory, document, configFile, store)
       migration.migrate(context)
-      val backup = if (holdsSettings) backup(generalFile, migration.version) else null
-      setVersion(general, migration.version)
-      store.write(generalFile, ConfigYaml.write(general).toByteArray(Charsets.UTF_8), generalFile)
+      // a file without settings needs no backup: writing it (even in place) loses nothing
+      val backup =
+        if (current == configFile && document.value.isNotEmpty()) {
+          copyAside(configFile, migration.version)
+        } else null
+      setVersion(document, migration.version)
+      store.write(configFile, ConfigYaml.write(document).toByteArray(Charsets.UTF_8), current)
+      val movedAside = if (current == generalFile) moveAside(generalFile) else null
+      current = configFile
 
+      val kept = backup ?: movedAside
       logger.info(
         "Config migration {} done: {}.{}",
         migration.version,
         migration.description,
-        if (backup != null) " The previous $GENERAL is kept as $backup." else "",
+        when {
+          movedAside != null -> " The previous $GENERAL is kept as $movedAside."
+          backup != null -> " The previous $CONFIG is kept as $backup."
+          else -> ""
+        },
       )
       context.warnings.forEach { logger.warn("Config migration {}: {}", migration.version, it) }
-      backup?.let { backups += it }
+      kept?.let { backups += it }
       warnings += context.warnings
     }
 
-    warnings += warnAboutMovedKeys(general)
     return ConfigMigrationResult(maxOf(fileVersion, latest), backups, warnings)
   }
 
-  private fun refuseShared(generalFile: Path) {
-    val how = sharing(generalFile) ?: return
+  /**
+   * `config.yml` and `general.yml` both exist. When `config.yml` holds every setting of
+   * `general.yml` (a crash after `config.yml` was written, or a `general.yml` put back unchanged),
+   * `general.yml` is moved aside. Otherwise the startup stops: NavAuth never picks between two sets
+   * of settings.
+   *
+   * @return the name `general.yml` now has
+   */
+  private fun retireGeneral(config: MappingNode): String {
+    val general = readMapping(generalFile)
+    val settings = ConfigYaml.mapping(general.value.filter { ConfigYaml.keyOf(it) != VERSION_KEY })
+    if (!ConfigYaml.includes(config, settings)) {
+      throw ConfigMigrationException(
+        "$CONFIG and $GENERAL both exist with different settings (for example an older NavAuth " +
+          "ran with $GENERAL meanwhile). NavAuth changed nothing and does not choose between " +
+          "them. To keep $CONFIG, move $GENERAL out of the plugin folder. To use the settings of " +
+          "$GENERAL, move $CONFIG out of the plugin folder: NavAuth creates it again from " +
+          "$GENERAL. Then start again: $DOCS"
+      )
+    }
+    refuseShared(generalFile)
+    val name = moveAside(generalFile)
+    logger.info(
+      "{} holds every setting of {}; the old {} is kept as {}.",
+      CONFIG,
+      GENERAL,
+      GENERAL,
+      name,
+    )
+    return name
+  }
+
+  private fun refuseShared(file: Path) {
+    val how = sharing(file) ?: return
     throw ConfigMigrationException(
-      "$GENERAL is $how. NavAuth has to move settings from it into new files next to it, which " +
-        "other proxies or a new container using the same $GENERAL would not get: they would " +
-        "start with defaults, such as an empty H2 database. NavAuth changed nothing. Make " +
-        "$GENERAL a plain file in the plugin folder (share or mount the whole folder instead), " +
-        "or split it by hand as the config files page of the NavAuth docs shows, then start " +
-        "again: $DOCS"
+      "$GENERAL is $how. NavAuth now reads its settings from $CONFIG and has to rename " +
+        "$GENERAL, which other proxies or a new container using the same $GENERAL would not " +
+        "see: they would start with defaults, such as an empty H2 database. NavAuth changed " +
+        "nothing. Share or mount $CONFIG instead of $GENERAL (with the same content; share or " +
+        "mount the whole folder if you can), then start again: $DOCS"
     )
   }
 
-  private fun readGeneral(generalFile: Path): MappingNode {
-    val root = ConfigYaml.read(generalFile)
+  private fun splitLayout(version: Int) =
+    ConfigMigrationException(
+      "$GENERAL has $VERSION_KEY $version and there is no $CONFIG: it was written by a " +
+        "development build of NavAuth that kept the settings in several files (database.yml, " +
+        "passwords.yml, two-factor.yml, …). NavAuth now keeps them in $CONFIG and changed " +
+        "nothing. Either put the $GENERAL.bak-before-v1 that build left back as $GENERAL " +
+        "(settings changed in the other files since are not taken over), or merge $GENERAL and " +
+        "those files into $CONFIG by hand (each file is one section of it). Then start again: " +
+        DOCS
+    )
+
+  private fun readMapping(file: Path): MappingNode {
+    val root = ConfigYaml.read(file)
     return when {
       // empty, or `---` or `~` alone: okaeri reads such a file as empty too
       root == null || ConfigYaml.isNull(root) -> ConfigYaml.mapping()
       root is MappingNode -> root
       else ->
         throw ConfigMigrationException(
-          "$GENERAL must hold key: value lines at the top level; fix it, then start again"
+          "${file.fileName} must hold key: value lines at the top level; fix it, then start again"
         )
     }
   }
 
-  private fun readVersion(general: MappingNode): Int {
+  private fun readVersion(document: MappingNode, fileName: String): Int {
     val node =
-      general.value.lastOrNull { ConfigYaml.keyOf(it) == VERSION_KEY }?.valueNode ?: return 0
+      document.value.lastOrNull { ConfigYaml.keyOf(it) == VERSION_KEY }?.valueNode ?: return 0
     if (ConfigYaml.isNull(node)) return 0
     val version = (node as? ScalarNode)?.value?.trim()?.toIntOrNull()
     if (version == null || version < 0) {
       throw ConfigMigrationException(
-        "$VERSION_KEY in $GENERAL must be a whole number of 0 or more; NavAuth sets it itself, " +
+        "$VERSION_KEY in $fileName must be a whole number of 0 or more; NavAuth sets it itself, " +
           "do not change it"
       )
     }
     return version
   }
 
-  private fun setVersion(general: MappingNode, version: Int) {
+  private fun setVersion(document: MappingNode, version: Int) {
     val tuple = NodeTuple(ConfigYaml.scalar(VERSION_KEY), ConfigYaml.scalar("$version", Tag.INT))
-    val tuples = general.value
+    val tuples = document.value
     val index = tuples.indexOfFirst { ConfigYaml.keyOf(it) == VERSION_KEY }
     tuples.removeIf { ConfigYaml.keyOf(it) == VERSION_KEY }
     tuples.add(if (index >= 0) index else 0, tuple)
   }
 
   /**
-   * Copies `general.yml` as it is on disk to `general.yml.bak-before-v<version>`. A backup with the
-   * same bytes (left by an interrupted run) is reused; a different file of that name is never
-   * replaced: the next free name `…-2`, `…-3` is used.
+   * Copies `config.yml` as it is on disk to `config.yml.bak-before-v<version>`.
    *
    * @return the name of the backup
    */
-  private fun backup(generalFile: Path, version: Int): String {
-    val content = Files.readAllBytes(generalFile)
-    val base = "$GENERAL.bak-before-v$version"
+  private fun copyAside(file: Path, version: Int): String {
+    val content = Files.readAllBytes(file)
+    return freeBackupName(file, version, content) { store.write(it, content, file) }
+  }
+
+  /**
+   * Moves `general.yml` to `general.yml.bak-before-v1`.
+   *
+   * @return the name it has now
+   */
+  private fun moveAside(file: Path): String {
+    val content = Files.readAllBytes(file)
+    val name = freeBackupName(file, 1, content) { store.move(file, it) }
+    // a backup with the same bytes already existed: the file is not needed twice
+    if (Files.exists(file)) store.delete(file)
+    return name
+  }
+
+  /**
+   * Finds the backup name of [file] before [version]: a backup with the same bytes (left by an
+   * interrupted run) is reused; a different file of that name is never replaced, the next free name
+   * `…-2`, `…-3` is used and passed to [create].
+   */
+  private fun freeBackupName(
+    file: Path,
+    version: Int,
+    content: ByteArray,
+    create: (Path) -> Unit,
+  ): String {
+    val base = "${file.fileName}.bak-before-v$version"
     var attempt = 1
     while (true) {
       val name = if (attempt == 1) base else "$base-$attempt"
       val path = dataDirectory.resolve(name)
       if (!Files.exists(path)) {
-        store.write(path, content, generalFile)
+        create(path)
         return name
       }
       if (Files.readAllBytes(path).contentEquals(content)) return name
@@ -179,21 +275,10 @@ internal constructor(
     }
   }
 
-  private fun warnAboutMovedKeys(general: MappingNode): List<String> {
-    val keys = general.value.mapNotNull { ConfigYaml.keyOf(it) }.toSet()
-    return migrations
-      .flatMap { it.movedKeys.entries }
-      .filter { it.key in keys }
-      .map { (key, file) ->
-        "$GENERAL contains $key, which NavAuth no longer reads: its settings are in $file. An " +
-          "older NavAuth may have written it after a downgrade; remove it from $GENERAL."
-      }
-      .onEach { logger.warn(it) }
-  }
-
   private companion object {
-    // frozen: the file and key the version lives in never move
+    // frozen: general.yml held the version before 1, config.yml holds it from 1 on
     const val GENERAL = "general.yml"
+    const val CONFIG = "config.yml"
     const val VERSION_KEY = "configVersion"
     const val DOCS = "https://navio1430.github.io/NavAuth/docs/configuration/config-files.html"
   }
@@ -202,9 +287,9 @@ internal constructor(
 /**
  * What [ConfigMigrator.migrate] did.
  *
- * @property version `configVersion` of `general.yml` afterwards; null when there was no
- *   `general.yml` (a fresh install)
- * @property backups names of the backups of `general.yml` written or reused, oldest step first
+ * @property version `configVersion` of `config.yml` afterwards; null when there was neither
+ *   `config.yml` nor `general.yml` (a fresh install)
+ * @property backups names of the backups written, reused or moved aside, oldest first
  * @property warnings what the admin was warned about in the log
  */
 data class ConfigMigrationResult(

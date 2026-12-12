@@ -77,21 +77,6 @@ internal object ConfigYaml {
   }
 
   /**
-   * Whether [node] holds any setting. A document of only `~`, `---` or `{}` holds none (okaeri
-   * treats such a file as empty and fills it with defaults).
-   */
-  fun holdsSettings(node: Node): Boolean =
-    try {
-      when (val data = data(node)) {
-        null -> false
-        is Map<*, *> -> data.isNotEmpty()
-        else -> true
-      }
-    } catch (e: YAMLException) {
-      true
-    }
-
-  /**
    * Whether [container] holds every value of [part] (key order and formatting do not matter): the
    * same data, or for mappings every key of [part] with a value [container] holds in turn. Keys
    * only [container] has do not matter.

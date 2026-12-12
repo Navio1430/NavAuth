@@ -35,7 +35,8 @@ object ConfigTestFiles {
 
   /**
    * `general.yml` as written by the config classes of a release (same okaeri version in all of
-   * them), every section with values other than the defaults.
+   * them), every section with values other than the defaults. The `0.5.0-before-split` ones come
+   * from development builds of 0.5.0 that had the keys 0.5.0 adds in `general.yml`.
    */
   val legacyFixtures =
     listOf(
@@ -47,21 +48,7 @@ object ConfigTestFiles {
     )
 
   /** Files every start has afterwards. */
-  val allFiles =
-    setOf(
-      "general.yml",
-      "database.yml",
-      "passwords.yml",
-      "two-factor.yml",
-      "usernames.yml",
-      "premium-lookups.yml",
-      "offline-encryption.yml",
-      "messages.yml",
-      "commands.yml",
-      "migration.yml",
-      "redis.yml",
-      "database-cache.yml",
-    )
+  val allFiles = setOf("config.yml", "messages.yml", "commands.yml", "migration.yml")
 
   fun fixture(name: String): ByteArray =
     ConfigTestFiles::class.java.getResourceAsStream("/config/legacy/$name")?.use { it.readBytes() }

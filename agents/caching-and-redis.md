@@ -24,7 +24,7 @@ Paths: `common/â€¦` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/â
 | `common/infra/redis/LettuceRedis.kt` | the Lettuce implementation: connections, subscription, health check, timeouts |
 | `common/infra/redis/RedisProfileTier.kt` | profile answers in Redis (`SharedProfileTier`), entry format |
 | `common/infra/redis/CircuitBreaker.kt`, `RedisAddress.kt` | failure circuit; masked address and sanitised error messages |
-| `common/config/RedisConfig.kt`, `DatabaseCacheConfig.kt` | `redis.yml`, `database-cache.yml` |
+| `common/config/RedisConfig.kt`, `DatabaseCacheConfig.kt` | sections `redisConfig`, `databaseCacheConfig` of `config.yml` |
 | `common/module/RedisModule.kt` | binds `SharedRedis`, `SharedProfileTier`, the bus (installed by `DataPersistenceModule`) |
 | `velocity/command/admin/CacheAdminCommand.kt` | `/navauth cache clear [name]`, `/navauth cache stats` |
 | `navauth-common/src/test/kotlin/integration/cache/`, `integration/redis/`, `unit/redis/`, `fake/FakeSharedRedis.kt` | tests; `integration/redis/*` start a Redis container |
@@ -90,7 +90,7 @@ database neither use nor fill the cache (the row may be uncommitted).
 
 ## Redis
 
-**Off by default** (`redis.yml`, `enabled: false`): `SharedRedis` is `DisabledRedis`, the profile
+**Off by default** (`redisConfig.enabled: false`): `SharedRedis` is `DisabledRedis`, the profile
 tier `SharedProfileTier.NONE`, nothing is published and `coherent` is false.
 
 **Lifecycle.** `NavAuthVelocity` calls `SharedRedis.start()` after the database is up and

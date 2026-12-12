@@ -20,12 +20,8 @@ package pl.spcode.navauth.common.config
 
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
-import eu.okaeri.configs.annotation.Header
 
-@Header(
-  "NavAuth offline encryption: encrypted connections for cracked (offline-mode) players.",
-  "https://navio1430.github.io/NavAuth/docs/general/offline-encryption.html",
-)
+/** `offlineEncryptionConfig` of `config.yml`. */
 class OfflineEncryptionConfig : OkaeriConfig() {
 
   @Comment(

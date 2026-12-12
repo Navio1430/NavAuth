@@ -150,8 +150,8 @@ constructor(
       !UsersTable.selectAll().limit(1).empty() || !CredentialsTable.selectAll().limit(1).empty()
     if (hasRows) {
       throw MigrationException(
-        "The database in database.yml already has NavAuth accounts. The NAVAUTH migration copies " +
-          "only into an empty database: point database.yml at a new, empty database (or empty " +
+        "The database in databaseConfig of config.yml already has NavAuth accounts. The NAVAUTH migration copies " +
+          "only into an empty database: point databaseConfig at a new, empty database (or empty " +
           "navauth_users and navauth_credentials there) and run it again."
       )
     }

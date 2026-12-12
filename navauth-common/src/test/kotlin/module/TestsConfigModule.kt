@@ -33,7 +33,7 @@ import pl.spcode.navauth.common.config.UsernamesConfig
 import pl.spcode.navauth.common.infra.database.DatabaseConfig
 import pl.spcode.navauth.common.module.PluginDirectoryModule
 
-/** The config classes of every file, with their defaults (an in-memory H2 database). */
+/** The sections of `config.yml`, with their defaults (an in-memory H2 database). */
 class TestsConfigModule : AbstractModule() {
 
   override fun configure() {
@@ -42,7 +42,7 @@ class TestsConfigModule : AbstractModule() {
     val passwordsConfig = PasswordsConfig()
     bind(PasswordsConfig::class.java).toInstance(passwordsConfig)
     bind(PasswordsConfig.Argon2Config::class.java).toInstance(passwordsConfig.argon2)
-    bind(EncryptionQueueConfig::class.java).toInstance(passwordsConfig.encryptionQueueConfig)
+    bind(EncryptionQueueConfig::class.java).toInstance(EncryptionQueueConfig())
     bind(TwoFactorAuthConfig::class.java).toInstance(TwoFactorAuthConfig())
     bind(UsernamesConfig::class.java).toInstance(UsernamesConfig())
     bind(MojangAPIConfig::class.java).toInstance(MojangAPIConfig())

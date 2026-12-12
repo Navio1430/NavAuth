@@ -26,7 +26,7 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 | Where | Issue |
 | --- | --- |
 | `migration.yml` | read only at startup; a change needs a proxy restart |
-| `hashingAlgorithm` in `passwords.yml` | values other than `BCRYPT`/`ARGON2` are accepted at startup; every new password then fails (`unexpectedErrorOccurred`, a console error names the setting) |
+| `passwordsConfig.hashingAlgorithm` | values other than `BCRYPT`/`ARGON2` are accepted at startup; every new password then fails (`unexpectedErrorOccurred`, a console error names the setting) |
 
 ## Migrators
 

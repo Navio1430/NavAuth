@@ -11,7 +11,7 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 | `common/infra/database/DatabaseManager.kt` | Hikari pool (`configureDataSource`, opens no connection), migrations (`migrate`), Exposed `Database` (`connectAndInit`); `connectExposed` / `exposedDatabaseConfig` (silent `sqlLogger`) in its companion |
 | `common/infra/database/SchemaMigrations.kt` | Flyway setup and baseline rules, Java migrations (`javaMigrations`), the re-run of a failed version 3 or 4, `schemaVersion`, `tableExists`; used by the plugin and the tests |
 | `common/infra/database/DatabaseDriverType.kt` | driver class, JDBC URL format, migration directory per driver |
-| `common/infra/database/DatabaseConfig.kt` | `database.yml` (driver, pool, credentials, SSL) |
+| `common/infra/database/DatabaseConfig.kt` | section `databaseConfig` of `config.yml` (driver, pool, credentials, SSL) |
 | `navauth-common/src/main/resources/migration/<h2\|mysql\|mariadb\|postgresql\|sqlite>/` | Flyway scripts: `V001_initial.sql` (the statements 0.3.0/OrmLite ran, verbatim), `V003_credentials_orphans.sql` |
 | `common/infra/database/migration/V004SchemaConstraints.kt` | version 4, a Java migration for all five databases: account cleanup, then the constraints |
 | `common/infra/database/integrity/` | `AccountIntegrity` (finds and resolves rows the constraints refuse), `IntegrityModel.kt` (counts, plan), `SchemaConstraints` (adds the constraints, `missing`), `Jdbc` (plain JDBC with backticks, for migrations and the check) |

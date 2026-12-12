@@ -22,18 +22,27 @@ import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
 import java.time.Duration
 import pl.spcode.navauth.common.config.migration.ConfigMigrations
+import pl.spcode.navauth.common.infra.database.DatabaseConfig
 
 /**
- * `general.yml`: the general login settings. Database, passwords, 2FA, usernames and premium name
- * lookups have their own files ([pl.spcode.navauth.common.module.ConfigModules]).
+ * `config.yml`: every setting of NavAuth except the texts (`messages.yml`), commands
+ * (`commands.yml`) and the data migration (`migration.yml`). Each section is a config class of its
+ * own, bound in Guice by its class ([pl.spcode.navauth.common.module.ConfigModules]).
  */
 open class GeneralConfig : OkaeriConfig() {
 
   @Comment(
-    "Layout version of NavAuth's config files. Do not change it: NavAuth updates older files on",
-    "start (it moves settings between files) and then sets it.",
+    "Layout version of this file. Do not change it: NavAuth updates older config files on start",
+    "(it moves or renames settings) and then sets it.",
   )
   var configVersion: Int = ConfigMigrations.LATEST_VERSION
+
+  @Comment(
+    "Database connection config",
+    "https://navio1430.github.io/NavAuth/docs/general/database.html",
+  )
+  var databaseConfig: DatabaseConfig = DatabaseConfig()
+    protected set
 
   @Comment(
     "The backend servers players should be sent to after successful authentication.",
@@ -75,6 +84,26 @@ open class GeneralConfig : OkaeriConfig() {
   )
   var maxPreAuthHold: Duration = Duration.ofSeconds(60)
 
+  @Comment("Usernames config: which names players may join with.")
+  var usernamesConfig: UsernamesConfig = UsernamesConfig()
+
+  @Comment(
+    "Two-factor (2FA) TOTP authentication config: what authenticator apps show.",
+    "https://navio1430.github.io/NavAuth/docs/general/2fa.html",
+  )
+  var twoFactorAuthConfig: TwoFactorAuthConfig = TwoFactorAuthConfig()
+
+  @Comment(
+    "Passwords config: rules for new passwords and hashing.",
+    "https://navio1430.github.io/NavAuth/docs/configuration/passwords.html",
+  )
+  var passwordsConfig: PasswordsConfig = PasswordsConfig()
+
+  @Comment(
+    "Encryption queue config - limits concurrent encryption operations (especially bcrypt/argon2) to prevent OOM"
+  )
+  var encryptionQueueConfig: EncryptionQueueConfig = EncryptionQueueConfig()
+
   @Comment(
     "When a non-premium user tries to join with a premium nickname,",
     "an 'invalid session' error occurs. This is default Minecraft behavior.",
@@ -90,4 +119,33 @@ open class GeneralConfig : OkaeriConfig() {
     "(You can set this a little higher than the reconnect throttle from other plugins.)",
   )
   var descriptiveInvalidSessionCacheTimeMs = 8000
+
+  @Comment(
+    "Mojang API and profile resolution config: the premium name lookups that tell whether a name",
+    "is premium.",
+    "https://navio1430.github.io/NavAuth/docs/configuration/premium-name-lookups.html",
+  )
+  var mojangAPIConfig: MojangAPIConfig = MojangAPIConfig()
+
+  @Comment(
+    "Redis config: optional, recommended for networks with several proxies. Every proxy then shares",
+    "the premium name answers, and an account change on one proxy reaches the caches of the others",
+    "at once. Account data and passwords never go to Redis. Changes need a restart.",
+    "https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html",
+  )
+  var redisConfig: RedisConfig = RedisConfig()
+
+  @Comment(
+    "Database read cache config: accounts read during joins and by /lookup are kept in the proxy's",
+    "memory. Passwords, 2FA, premium switches, registrations and commands that change accounts",
+    "always read the database. Changes need a restart.",
+    "https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html",
+  )
+  var databaseCacheConfig: DatabaseCacheConfig = DatabaseCacheConfig()
+
+  @Comment(
+    "Offline encryption config: encrypted connections for cracked (offline-mode) players.",
+    "https://navio1430.github.io/NavAuth/docs/general/offline-encryption.html",
+  )
+  var offlineEncryptionConfig: OfflineEncryptionConfig = OfflineEncryptionConfig()
 }

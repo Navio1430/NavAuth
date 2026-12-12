@@ -114,7 +114,7 @@ public class MyCheckListener implements NavAuthEventListener {
 - Several plugins may hold the same player. NavAuth continues when every hold is released **and**
   the player is connected to a limbo server, so releasing early is fine.
 - `deny(reason)` disconnects the player with your reason and ends every other hold.
-- A player whose holds are neither released nor denied within `maxPreAuthHold` (`general.yml`,
+- A player whose holds are neither released nor denied within `maxPreAuthHold` (`config.yml`,
   60 s by default) is disconnected with `preAuthHoldTimeoutError`. This also ends a check that
   never completes.
 - While not logged in, a held player stays on the limbo: NavAuth refuses moves to other servers

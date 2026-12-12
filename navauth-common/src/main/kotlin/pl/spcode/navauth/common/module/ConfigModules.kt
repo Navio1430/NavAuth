@@ -21,39 +21,24 @@ package pl.spcode.navauth.common.module
 import com.google.inject.Module
 import java.nio.file.Path
 import pl.spcode.navauth.common.config.CommandsConfig
-import pl.spcode.navauth.common.config.DatabaseCacheConfig
 import pl.spcode.navauth.common.config.GeneralConfig
 import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.config.MigrationConfig
-import pl.spcode.navauth.common.config.MojangAPIConfig
-import pl.spcode.navauth.common.config.OfflineEncryptionConfig
-import pl.spcode.navauth.common.config.PasswordsConfig
-import pl.spcode.navauth.common.config.RedisConfig
-import pl.spcode.navauth.common.config.TwoFactorAuthConfig
-import pl.spcode.navauth.common.config.UsernamesConfig
 import pl.spcode.navauth.common.config.migration.ConfigMigrator
-import pl.spcode.navauth.common.infra.database.DatabaseConfig
 
 /** The config files NavAuth reads from its plugin folder, one module each. */
 object ConfigModules {
 
-  const val GENERAL = "general.yml"
-  const val DATABASE = "database.yml"
-  const val PASSWORDS = "passwords.yml"
-  const val TWO_FACTOR = "two-factor.yml"
-  const val USERNAMES = "usernames.yml"
-  const val PREMIUM_LOOKUPS = "premium-lookups.yml"
-  const val OFFLINE_ENCRYPTION = "offline-encryption.yml"
+  const val CONFIG = "config.yml"
   const val MESSAGES = "messages.yml"
   const val COMMANDS = "commands.yml"
   const val MIGRATION = "migration.yml"
-  const val REDIS = "redis.yml"
-  const val DATABASE_CACHE = "database-cache.yml"
 
   /**
    * Brings the files of [dataDirectory] to the current layout ([ConfigMigrator]), then returns one
    * [YamlConfigModule] per file; each loads its file when the injector is created and binds its
-   * class (`passwords.yml` also binds `Argon2Config` and `EncryptionQueueConfig`).
+   * class. `config.yml` also binds the class of each of its sections (`DatabaseConfig`,
+   * `PasswordsConfig`, `Argon2Config`, `EncryptionQueueConfig`, `RedisConfig`, …).
    *
    * @throws pl.spcode.navauth.common.config.migration.ConfigMigrationException when a file must be
    *   fixed by the admin first
@@ -62,18 +47,10 @@ object ConfigModules {
     ConfigMigrator(dataDirectory).migrate()
     fun file(name: String) = dataDirectory.resolve(name).toFile()
     return listOf(
-      YamlConfigModule(GeneralConfig::class, file(GENERAL)),
-      YamlConfigModule(DatabaseConfig::class, file(DATABASE)),
-      YamlConfigModule(PasswordsConfig::class, file(PASSWORDS), autoBindSubconfigs = true),
-      YamlConfigModule(TwoFactorAuthConfig::class, file(TWO_FACTOR)),
-      YamlConfigModule(UsernamesConfig::class, file(USERNAMES)),
-      YamlConfigModule(MojangAPIConfig::class, file(PREMIUM_LOOKUPS)),
-      YamlConfigModule(OfflineEncryptionConfig::class, file(OFFLINE_ENCRYPTION)),
+      YamlConfigModule(GeneralConfig::class, file(CONFIG), autoBindSubconfigs = true),
       YamlConfigModule(MessagesConfig::class, file(MESSAGES)),
       YamlConfigModule(MigrationConfig::class, file(MIGRATION)),
       YamlConfigModule(CommandsConfig::class, file(COMMANDS)),
-      YamlConfigModule(RedisConfig::class, file(REDIS)),
-      YamlConfigModule(DatabaseCacheConfig::class, file(DATABASE_CACHE)),
     )
   }
 }

@@ -29,7 +29,7 @@ import org.slf4j.LoggerFactory
  * the feature is off or Velocity lacks something it needs; then no connection is asked.
  */
 class OfflineEncryptionRuntime(
-  /** `enabled` of `offline-encryption.yml` (join notices are sent only then). */
+  /** `offlineEncryptionConfig.enabled` of `config.yml` (join notices are sent only then). */
   val enabled: Boolean,
   val internals: VelocityLoginInternals?,
   val keys: RotatingKeyPair?,

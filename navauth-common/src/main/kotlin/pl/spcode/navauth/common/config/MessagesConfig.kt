@@ -123,7 +123,7 @@ open class MessagesConfig : OkaeriConfig() {
     )
 
   @Comment(
-    "Offline encryption (offline-encryption.yml): a cracked player's game did not set up the",
+    "Offline encryption (offlineEncryptionConfig in config.yml): a cracked player's game did not set up the",
     "encrypted connection. The game shows this text only if it has not switched to encryption",
     "yet; otherwise it shows a connection error.",
   )
@@ -214,7 +214,7 @@ open class MessagesConfig : OkaeriConfig() {
     var premiumAuthSuccess: Notice = Notice.chat("<green>Auto-logged in</green>")
 
     @Comment(
-      "Sent once when a player joins, only while offline encryption (offline-encryption.yml) is",
+      "Sent once when a player joins, only while offline encryption (offlineEncryptionConfig in config.yml) is",
       "enabled: to players whose connection is encrypted (every premium player, and cracked",
       "players on Minecraft 1.20.5 or newer) and to the others. Empty ('') sends nothing.",
     )

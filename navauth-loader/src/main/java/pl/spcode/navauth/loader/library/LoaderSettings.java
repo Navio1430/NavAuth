@@ -31,7 +31,7 @@ import java.util.Properties;
 /**
  * {@code plugins/navauth/libraries.properties}, created on the first start. A system property
  * ({@code -Dnavauth.libraries.repositories=...}, {@code -Dnavauth.libraries.download=false})
- * overrides the file's value. It is not part of {@code general.yml}: the YAML library is one of the
+ * overrides the file's value. It is not part of {@code config.yml}: the YAML library is one of the
  * libraries it downloads.
  */
 public record LoaderSettings(List<Repository> repositories, boolean download) {

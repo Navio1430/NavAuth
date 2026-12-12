@@ -26,6 +26,7 @@ import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.serdes.commons.SerdesCommons
 import eu.okaeri.configs.yaml.snakeyaml.YamlSnakeYamlConfigurer
 import java.io.File
+import java.lang.reflect.Modifier
 import java.nio.file.Files
 import kotlin.reflect.KClass
 import pl.spcode.navauth.common.config.serdes.TextComponentSerdesPack
@@ -54,6 +55,7 @@ class YamlConfigModule<T : OkaeriConfig>(
         it.saveDefaults()
         // load(true), without the stream okaeri never closes ([reload])
         reload(it)
+        fillEmptySections(it)
         it.save()
       }
 
@@ -74,6 +76,25 @@ class YamlConfigModule<T : OkaeriConfig>(
      */
     fun reload(config: OkaeriConfig) {
       config.load(Files.readAllBytes(config.bindFile))
+    }
+  }
+
+  /**
+   * A section left empty in the file (`twoFactorAuthConfig:` with nothing below it) is read as
+   * null; it gets its defaults, written into the file by the next save, so the bound instance and
+   * the file show the values in use.
+   */
+  private fun fillEmptySections(config: OkaeriConfig) {
+    config.javaClass.declaredFields.forEach { field ->
+      if (Modifier.isStatic(field.modifiers)) return@forEach
+      if (!OkaeriConfig::class.java.isAssignableFrom(field.type)) return@forEach
+      field.isAccessible = true
+      val section =
+        field.get(config) as OkaeriConfig?
+          ?: (field.type.getDeclaredConstructor().newInstance() as OkaeriConfig).also {
+            field.set(config, it)
+          }
+      if (section !== config) fillEmptySections(section)
     }
   }
 

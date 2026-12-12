@@ -21,7 +21,7 @@ package config
 import pl.spcode.navauth.common.infra.database.DatabaseConfig
 import pl.spcode.navauth.common.infra.database.DatabaseDriverType
 
-/** `database.yml` of the tests: an in-memory H2 database. */
+/** `databaseConfig` of the tests: an in-memory H2 database. */
 class InMemoryDatabaseConfig : DatabaseConfig() {
   init {
     this.driverType = DatabaseDriverType.H2_MEM

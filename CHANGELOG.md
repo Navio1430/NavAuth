@@ -71,11 +71,10 @@
 
 **Config files**
 ```diff
-+ The big topics of general.yml have files of their own: database.yml, passwords.yml (with the
-  encryption queue), two-factor.yml, usernames.yml and premium-lookups.yml. messages.yml stays one
-  file
-+ general.yml has configVersion. On start NavAuth updates older config files to the current layout
-  by itself, keeps the old general.yml as a backup and finishes the update after a crash
++ general.yml is renamed to config.yml, with every key and value as it was, and gets configVersion.
+  On start NavAuth updates older config files to the current layout by itself, keeps the old
+  general.yml as a backup and finishes the update after a crash
++ A section left empty in a config file gets its default values written in
 + Config files are no longer left open after loading or /navauth reload (on Windows they could
   not be replaced while the proxy ran)
 ```
@@ -92,7 +91,7 @@
 
 **Caching and Redis**
 ```diff
-+ Optional Redis (redis.yml, off by default, recommended for networks with several proxies): every
++ Optional Redis (redisConfig, off by default, recommended for networks with several proxies): every
   proxy shares the premium name answers, also across restarts, and an account change on one proxy
   makes the other proxies forget their copy at once. Account data, passwords and 2FA secrets never
   go to Redis, and shared answers only speed up joins: renames and linking commands use only
@@ -100,7 +99,7 @@
   could not announce meanwhile make every proxy forget its caches once Redis answers again. Protect
   Redis like the database
 + Accounts read while players join and by /lookup are kept in the proxy's memory
-  (database-cache.yml): 10 minutes with Redis, 5 seconds without. Passwords, 2FA, premium
+  (databaseCacheConfig): 10 minutes with Redis, 5 seconds without. Passwords, 2FA, premium
   switches, registrations and commands that change accounts always read the database
 + A player whose account changed on another proxy while they were joining is asked to join again
   instead of joining with the old state
@@ -155,7 +154,7 @@
 ```diff
 + Cracked players on Minecraft 1.20.5 to 26.3 can get an encrypted connection without Mojang, like
   premium players: their passwords, 2FA codes and chat can no longer be read by people watching the
-  network. Off by default: enabled in offline-encryption.yml. It is not identity: an encrypted
+  network. Off by default: enabled in offlineEncryptionConfig. It is not identity: an encrypted
   cracked player still logs in with a password and is never treated as premium
 + Players whose game cannot do it (older than 1.20.5, a version translated by ViaVersion on the
   proxy, a version newer than NavAuth knows) join unencrypted as before. A Velocity build without
@@ -174,80 +173,36 @@
 - After a wrong 2FA code, "Logging in, please wait..." came after the error message
 
 ### Config
-**General** config (`general.yml`):
+**General** config (`config.yml`, renamed from `general.yml`):
 ```diff
 + configVersion
 + maxPreAuthHold
-- databaseConfig
-- passwordsConfig
-- encryptionQueueConfig
-- twoFactorAuthConfig
-- usernamesConfig
-- mojangAPIConfig
-```
-
-**Database** config (`database.yml`, new file):
-```diff
-+ the keys of databaseConfig
-```
-
-**Passwords** config (`passwords.yml`, new file):
-```diff
-+ the keys of passwordsConfig
-+ encryptionQueueConfig
-+ rehashOnLogin
-```
-
-**Two-factor** config (`two-factor.yml`, new file):
-```diff
-+ the keys of twoFactorAuthConfig
-+ accountName
-```
-
-**Usernames** config (`usernames.yml`, new file):
-```diff
-+ the keys of usernamesConfig
-```
-
-**Premium lookups** config (`premium-lookups.yml`, new file):
-```diff
-+ the keys of mojangAPIConfig
-+ rateLimitCooldown
-+ failureCooldown
-+ profileNotFoundCacheTTL
-+ profileCacheMaxSize
-```
-
-**Database cache** config (`database-cache.yml`, new file):
-```diff
-+ enabled
-+ ttl
-+ ttlWithoutRedis
-+ negativeTtl
-+ maxSize
-```
-
-**Redis** config (`redis.yml`, new file):
-```diff
-+ enabled
-+ uri
-+ username
-+ password
-+ database
-+ keyPrefix
-+ connectTimeout
-+ commandTimeout
++ passwordsConfig.rehashOnLogin
++ twoFactorAuthConfig.accountName
++ mojangAPIConfig.rateLimitCooldown
++ mojangAPIConfig.failureCooldown
++ mojangAPIConfig.profileNotFoundCacheTTL
++ mojangAPIConfig.profileCacheMaxSize
++ redisConfig.enabled
++ redisConfig.uri
++ redisConfig.username
++ redisConfig.password
++ redisConfig.database
++ redisConfig.keyPrefix
++ redisConfig.connectTimeout
++ redisConfig.commandTimeout
++ databaseCacheConfig.enabled
++ databaseCacheConfig.ttl
++ databaseCacheConfig.ttlWithoutRedis
++ databaseCacheConfig.negativeTtl
++ databaseCacheConfig.maxSize
++ offlineEncryptionConfig.enabled
 ```
 
 **Libraries** config (`libraries.properties`, new file, lite jar only):
 ```diff
 + repositories
 + download
-```
-
-**Offline encryption** config (`offline-encryption.yml`, new file):
-```diff
-+ enabled
 ```
 
 **Messages** config:
@@ -321,7 +276,7 @@
   another table has a foreign key to `navauth_credentials`.
 - Several proxies on one database: update all of them together. A proxy still on 0.4.0 keeps
   working, but its writes that break the rules now fail.
-- `/migration start` with `NAVAUTH` stops with an error when `database.yml` points at a database
+- `/migration start` with `NAVAUTH` stops with an error when `databaseConfig` points at a database
   that already has NavAuth accounts; empty `navauth_users` and `navauth_credentials` there or use a
   new database.
 - Scripts and web panels that write `navauth_users` or `navauth_credentials` must respect the new
@@ -331,24 +286,28 @@
   account. It fails while that account has credentials; use `UPDATE`.
 - On SQLite, tools other than NavAuth do not check the account rule of `navauth_credentials` unless
   they turn foreign keys on; NavAuth warns about such rows on its next start.
-- On the first start, `general.yml` is split: `databaseConfig` moves to `database.yml`,
-  `passwordsConfig` and `encryptionQueueConfig` to `passwords.yml`, `twoFactorAuthConfig` to
-  `two-factor.yml`, `usernamesConfig` to `usernames.yml`, `mojangAPIConfig` to
-  `premium-lookups.yml`. Every value is kept as you set it, nothing has to be done. The old file
-  stays as `general.yml.bak-before-v1`. NavAuth stops the proxy without changing anything, and
-  the log says what to do, when one of the new files already exists with other settings, or when
-  `general.yml` is a symbolic or hard link or mounted on its own (a single-file Docker volume).
-  See the [config files](https://navio1430.github.io/NavAuth/docs/configuration/config-files.html) page.
-- **Downgrading** to 0.4.0 or older: stop the proxy, copy `general.yml.bak-before-v1` over
-  `general.yml`, move `database.yml`, `passwords.yml`, `two-factor.yml`, `usernames.yml` and
-  `premium-lookups.yml` out of the folder, then start the older jar. Settings changed after the
-  upgrade must be set in `general.yml` again. An older NavAuth started without the backup creates
-  default sections, for example an H2 database instead of yours.
+- `general.yml` is renamed to `config.yml` on the first start. Every key, section and value stays
+  as you set it, nothing has to be done; the keys and sections added in 0.5.0 get defaults that
+  keep NavAuth working as before. `config.yml` is written completely first, then the old file is
+  renamed to `general.yml.bak-before-v1` (or `-2`, … if that name is taken), so nothing named
+  `general.yml` is left to edit by mistake; a start after a crash finishes the update. NavAuth
+  stops the proxy without changing anything, and the log says what to do, when `config.yml` and
+  `general.yml` both exist with different settings, when `general.yml` is a symbolic or hard link
+  or mounted on its own (a single-file Docker volume: mount `config.yml` instead), when a file is
+  not valid YAML, or when `general.yml` comes from a development build that split it into several
+  files. See the
+  [config files](https://navio1430.github.io/NavAuth/docs/configuration/config-files.html) page.
+- **Downgrading** to 0.4.0 or older: stop the proxy, rename `general.yml.bak-before-v1` back to
+  `general.yml`, then start the older jar. It ignores `config.yml`, and an older NavAuth ignores
+  keys it does not know (Redis, the accounts cache, offline encryption, the new lookup keys).
+  Settings changed after the upgrade must be set in `general.yml` again. When you update again,
+  NavAuth renames `general.yml` aside again if `config.yml` holds the same settings, and otherwise
+  stops and asks you to keep one of the two files.
 - Install [PacketEvents](https://modrinth.com/plugin/packetevents) on the proxy to keep `/setup2fa`
   working. Without it nothing else changes: players who have 2FA still log in with their codes.
 - A changed `twoFactorSetupInstruction` text is not carried over: the new `twoFactorSetupScanMap`
   starts with its default text.
-- `apiOrder` (now in `premium-lookups.yml`) of an existing install stays as it is. Add `- PLAYERDB`
+- `apiOrder` (`mojangAPIConfig`) of an existing install stays as it is. Add `- PLAYERDB`
   to the list (first, to ask it first) to use PlayerDB.
 - Redis is off and nothing has to be done. Networks with several proxies should connect one
   ([caching and Redis](https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html));
@@ -356,11 +315,9 @@
 - The accounts cache is on. A single proxy sees no difference. Several proxies without Redis:
   `/lookup` and the start of a join can see an account change made on another proxy up to 5 s
   (`ttlWithoutRedis`) late; passwords, 2FA and every other decision read the database. Set
-  `enabled: false` in `database-cache.yml` to turn it off.
+  `enabled: false` in `databaseCacheConfig` to turn it off.
 - At most 100 000 premium answers are kept in memory (`profileCacheMaxSize`; before: no limit).
-- Downgrading: an older NavAuth ignores `redis.yml`, `database-cache.yml` and the new keys of
-  `premium-lookups.yml`.
-- `rehashOnLogin` (new in `passwords.yml`) is on after the update: players whose stored hash uses
+- `rehashOnLogin` (new in `passwordsConfig`) is on after the update: players whose stored hash uses
   another algorithm than `hashingAlgorithm` or weaker settings (for example passwords imported from
   another plugin) are rehashed at their next login. Such a login costs about double the CPU of a
   normal login (the old hash is checked, then the new one is made), once per player. Switching
@@ -373,7 +330,7 @@
   proxy needs HTTPS access to Maven Central (or a mirror) on its first start. Plugins that use the
   NavAuth plugin instance instead of the API get the library loader in the lite jar.
 - Offline encryption is off after the update. To encrypt cracked players on 1.20.5 and newer, set
-  `enabled: true` in `offline-encryption.yml` and restart. Read the
+  `enabled: true` in `offlineEncryptionConfig` and restart. Read the
   [offline encryption](https://navio1430.github.io/NavAuth/docs/general/offline-encryption.html)
   page first (do not combine it with another plugin that encrypts offline players).
 

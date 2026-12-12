@@ -23,7 +23,7 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 | `common/infra/mojang/MineToolsProfileService.kt` | `GET https://api.minetools.eu/uuid/<name>` |
 | `common/infra/mojang/ProfileCache.kt` | found / not-found cache in two tiers; `ProfileSource`, `CachedProfile`, stats |
 | `common/infra/mojang/SharedProfileTier.kt` | the second tier's interface (`NONE` without Redis); `RedisProfileTier` implements it ([caching-and-redis.md](caching-and-redis.md)) |
-| `common/config/MojangAPIConfig.kt` | `premium-lookups.yml` |
+| `common/config/MojangAPIConfig.kt` | section `mojangAPIConfig` of `config.yml` |
 | `common/module/ServicesModule.kt`, `HttpClientModule.kt` | `ProfileService` → `CompositeProfileService`; the `HttpClient` |
 | `navauth-common/src/test/kotlin/unit/mojang/*`, `fake/FakeProfileService.kt` | unit tests; the fake used by login scenario tests |
 

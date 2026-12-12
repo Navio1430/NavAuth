@@ -101,7 +101,7 @@ against `project(":navauth-api")` and is not shaded or released. Its comment say
 - `AjQueueIntegrationPlugin.onProxyInitializeEvent` compares NavAuth's plugin version with
   `requiredMinNavAuthVersion` (`0.2.0`, passed through Blossom into `BuildParameters`) using
   `VersionUtils`; an older NavAuth logs an error and the integration stays off. It loads its own
-  `config.yml` with NavAuth's `YamlConfigModule` and registers `NavAuthListeners` on
+  `config.yml` (in the integration's plugin folder, not NavAuth's) with NavAuth's `YamlConfigModule` and registers `NavAuthListeners` on
   `NavAuthAPI.getInstance().getEventBus()`. Any other startup exception shuts the proxy down.
 - `config.yml` (`config/GeneralConfig.kt`): `queueName` (`lobby`; blank turns queueing off),
   `queueAddFailMessage` (`TextComponent`), `kickOnQueueAddFail` (false),

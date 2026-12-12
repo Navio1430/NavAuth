@@ -223,12 +223,12 @@ constructor(
 
   /**
    * Called after a successful login with [password], which matched the stored hash in
-   * [credentials]. When `rehashOnLogin` (`passwords.yml`) is on and that hash does not use the
-   * configured algorithm and settings ([CredentialsHasherFactory.needsRehash]), hashes the password
-   * again as a low-priority task of the encryption queue (behind every login, skipped while the
-   * queue is saturated), then stores it on the `db` executor only while the stored hash is still
-   * the one in [credentials]: a password change at the same time wins. At most one rehash per
-   * account is queued or running.
+   * [credentials]. When `passwordsConfig.rehashOnLogin` (`config.yml`) is on and that hash does not
+   * use the configured algorithm and settings ([CredentialsHasherFactory.needsRehash]), hashes the
+   * password again as a low-priority task of the encryption queue (behind every login, skipped
+   * while the queue is saturated), then stores it on the `db` executor only while the stored hash
+   * is still the one in [credentials]: a password change at the same time wins. At most one rehash
+   * per account is queued or running.
    *
    * Never throws and never waits; the future tells what happened.
    */

@@ -3,8 +3,8 @@
 If you've encountered any problems with your current database type, or you want to scale up,
 then you can move NavAuth to another database type (for example from H2 to PostgreSQL or MySQL).
 It works the same as [migrating from other plugins](./migration.html), with the migrated plugin type
-`NAVAUTH`: your `migration.yml` config has the current database and your `database.yml` config
-has the new one.
+`NAVAUTH`: your `migration.yml` config has the current database and `databaseConfig` in your
+`config.yml` has the new one.
 
 ## How to migrate the database type?
 
@@ -13,9 +13,9 @@ has the new one.
 
 1. Stop the proxy and back up your current database.
 2. In `migration.yml`, set `originPluginType: NAVAUTH` and set `sourceDatabaseConfig` to your
-   current database: copy the settings of `database.yml` under it (indented). NavAuth reads
+   current database: copy the settings of `databaseConfig` (in `config.yml`) under it. NavAuth reads
    `migration.yml` only when it starts, so edit it while the proxy is stopped.
-3. In `database.yml`, set the new, empty database.
+3. In `databaseConfig` of `config.yml`, set the new, empty database.
 4. Start the proxy. NavAuth creates its tables in the new database.
 5. Before any player joins, run [/migration start](/general/commands.html#migration-start) in the
    console and wait for `Migrated successfully!`. The log shows how many accounts were copied.
@@ -39,7 +39,7 @@ old database, then run the copy again. With the default pattern this cannot happ
 > [!WARNING]
 > The migration copies only into an empty database. If the new database already has NavAuth
 > accounts (a second run, or players joined it), `/migration start` stops with
-> `Migration failed: The database in database.yml already has NavAuth accounts...` and changes
-> nothing. Empty `navauth_users` and `navauth_credentials` there, or point `database.yml` at a new
+> `Migration failed: The database in databaseConfig of config.yml already has NavAuth accounts...` and changes
+> nothing. Empty `navauth_users` and `navauth_credentials` there, or point `databaseConfig` at a new
 > database, and run it again. If a copy fails half way, nothing is written to the new database:
 > fix the cause and run it again.

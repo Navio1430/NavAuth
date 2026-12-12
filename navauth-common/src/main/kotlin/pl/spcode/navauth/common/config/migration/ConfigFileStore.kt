@@ -31,7 +31,7 @@ import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFileAttributeView
 
 /** Writes the files of a config migration. Tests replace it to stop a migration midway. */
-internal fun interface ConfigFileStore {
+internal interface ConfigFileStore {
 
   /**
    * Writes [content] to [target] so that a reader (or a restart after a crash) finds the old file
@@ -40,6 +40,16 @@ internal fun interface ConfigFileStore {
    * the POSIX permissions of [permissionsOf]: config files may hold the database password.
    */
   fun write(target: Path, content: ByteArray, permissionsOf: Path)
+
+  /** Renames [source] to [target] in the same folder; fails when [target] exists. */
+  fun move(source: Path, target: Path) {
+    Files.move(source, target)
+  }
+
+  /** Deletes [file]. */
+  fun delete(file: Path) {
+    Files.delete(file)
+  }
 }
 
 /**
