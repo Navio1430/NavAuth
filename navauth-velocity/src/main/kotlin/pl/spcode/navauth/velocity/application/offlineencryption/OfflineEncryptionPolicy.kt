@@ -33,11 +33,28 @@ object OfflineEncryptionPolicy {
   /** Minecraft 1.20.5: the first version whose Encryption Request can skip Mojang. */
   const val FIRST_PROTOCOL = 766
 
-  /** Minecraft 26.3: the last version of this exchange (26.4 replaced it with a key exchange). */
+  /**
+   * Minecraft 26.3: the last version of the RSA exchange (26.4 replaced it with a key exchange).
+   */
   const val LAST_PROTOCOL = 777
 
+  /**
+   * Minecraft 26.4: the only version of the key exchange NavAuth knows. Newer protocols (and
+   * snapshots) may change the exchange again; they are added only by a release that supports them.
+   */
+  const val KEY_EXCHANGE_PROTOCOL = 778
+
+  /** How a connection is asked. */
+  enum class Exchange {
+    /** Minecraft 1.20.5 to 26.3: RSA, one shared secret. */
+    RSA,
+
+    /** Minecraft 26.4: X25519 key exchange, then Apply Options. */
+    KEY_EXCHANGE,
+  }
+
   sealed interface Decision {
-    data object Ask : Decision
+    data class Ask(val exchange: Exchange) : Decision
 
     data class Skip(val reason: String) : Decision
   }
@@ -47,18 +64,22 @@ object OfflineEncryptionPolicy {
    * @param requestedEncryption the handshake session's decision at PreLogin, `null` when there is
    *   no handshake session
    * @param proxyProtocol the protocol Velocity talks with the client
+   * @param keyExchangeAvailable whether this Velocity build has the 26.4 key exchange
    */
   fun decide(
     onlineMode: Boolean,
     requestedEncryption: EncryptionType?,
     proxyProtocol: Int,
     clientVersion: ClientVersion,
+    keyExchangeAvailable: Boolean,
   ): Decision =
     when {
       onlineMode -> Decision.Skip("online mode (encrypted by Velocity)")
       requestedEncryption == null -> Decision.Skip("no handshake session")
       requestedEncryption != EncryptionType.NONE -> Decision.Skip("premium handshake")
-      proxyProtocol !in FIRST_PROTOCOL..LAST_PROTOCOL ->
+      proxyProtocol == KEY_EXCHANGE_PROTOCOL && !keyExchangeAvailable ->
+        Decision.Skip("this Velocity build has no 26.4 key exchange")
+      proxyProtocol !in FIRST_PROTOCOL..KEY_EXCHANGE_PROTOCOL ->
         Decision.Skip("protocol $proxyProtocol not supported")
       clientVersion is ClientVersion.Translated ->
         Decision.Skip(
@@ -69,6 +90,7 @@ object OfflineEncryptionPolicy {
         Decision.Skip("client version unknown: ${clientVersion.reason}")
       clientVersion is ClientVersion.Native && clientVersion.protocol != proxyProtocol ->
         Decision.Skip("client protocol ${clientVersion.protocol} differs from $proxyProtocol")
-      else -> Decision.Ask
+      proxyProtocol == KEY_EXCHANGE_PROTOCOL -> Decision.Ask(Exchange.KEY_EXCHANGE)
+      else -> Decision.Ask(Exchange.RSA)
     }
 }

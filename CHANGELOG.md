@@ -152,10 +152,13 @@
 
 **Offline encryption**
 ```diff
-+ Cracked players on Minecraft 1.20.5 to 26.3 can get an encrypted connection without Mojang, like
++ Cracked players on Minecraft 1.20.5 to 26.4 can get an encrypted connection without Mojang, like
   premium players: their passwords, 2FA codes and chat can no longer be read by people watching the
   network. Off by default: enabled in offlineEncryptionConfig. It is not identity: an encrypted
   cracked player still logs in with a password and is never treated as premium
++ Minecraft 26.4 players get the new key exchange of 26.4. It needs a Velocity build with 26.4
+  support (Velocity 4.3.2 build 59 or newer); on an older build only 26.4 players join unencrypted,
+  and the startup log says so once
 + Players whose game cannot do it (older than 1.20.5, a version translated by ViaVersion on the
   proxy, a version newer than NavAuth knows) join unencrypted as before. A Velocity build without
   what the feature needs logs a warning at startup and everyone joins unencrypted

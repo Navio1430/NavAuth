@@ -36,10 +36,15 @@ import java.net.URLClassLoader
 import java.security.KeyPairGenerator
 import java.security.SecureRandom
 import pl.spcode.navauth.velocity.infra.offlineencryption.ExchangeResult
+import pl.spcode.navauth.velocity.infra.offlineencryption.KeyExchangeLookup
 import pl.spcode.navauth.velocity.infra.offlineencryption.OfflineEncryptionExchange
+import pl.spcode.navauth.velocity.infra.offlineencryption.OfflineKeyExchange
+import pl.spcode.navauth.velocity.infra.offlineencryption.ReflectiveVelocityKeyExchangeInternals
 import pl.spcode.navauth.velocity.infra.offlineencryption.ReflectiveVelocityLoginInternals
 import pl.spcode.navauth.velocity.infra.offlineencryption.RotatingKeyPair
 import pl.spcode.navauth.velocity.infra.offlineencryption.VelocityInternalsLookup
+import unit.offlineencryption.fake.KeyExchangeClient
+import unit.offlineencryption.fake.KeyExchangeKeys
 import unit.offlineencryption.fake.TestClient
 
 /**
@@ -116,7 +121,10 @@ class VelocityJarExchangeTests :
      * A login connection as Velocity's server channel initializer builds it, with Velocity's login
      * session handler in [loginState] (made without its constructor, which needs a running proxy).
      */
-    fun loginConnection(loginState: String): Pair<EmbeddedChannel, Any> {
+    fun loginConnection(
+      loginState: String,
+      protocol: ProtocolVersion = ProtocolVersion.MINECRAFT_1_21_4,
+    ): Pair<EmbeddedChannel, Any> {
       val direction = type("com.velocitypowered.proxy.protocol.ProtocolUtils\$Direction")
       val serverbound = constant(direction, "SERVERBOUND")
       val clientbound = constant(direction, "CLIENTBOUND")
@@ -141,7 +149,7 @@ class VelocityJarExchangeTests :
       pipeline.addLast("handler", connection as ChannelHandler)
       connectionType
         .getMethod("setProtocolVersion", ProtocolVersion::class.java)
-        .invoke(connection, ProtocolVersion.MINECRAFT_1_21_4)
+        .invoke(connection, protocol)
       val stateRegistry = type("com.velocitypowered.proxy.protocol.StateRegistry")
       connectionType
         .getMethod("setState", stateRegistry)
@@ -236,6 +244,159 @@ class VelocityJarExchangeTests :
         Unpooled.wrappedBuffer(client.encrypt(frame { writeVarInt(this, 0x03) }))
       )
       received.single().javaClass.simpleName shouldBe "LoginAcknowledgedPacket"
+    }
+
+    // the Velocity API on the class path is the jar's: it knows 26.4 when the jar supports it
+    val minecraft264 = ProtocolVersion.getProtocolVersion(778)
+    val jarHas264 = jar != null && minecraft264 != ProtocolVersion.UNKNOWN
+
+    test("the 26.4 key exchange is found exactly when this Velocity build supports 26.4").config(
+      enabled = jar != null
+    ) {
+      val lookup = ReflectiveVelocityKeyExchangeInternals.find(velocity)
+      if (jarHas264) {
+        lookup.shouldBeInstanceOf<KeyExchangeLookup.Found>()
+      } else {
+        lookup.shouldBeInstanceOf<KeyExchangeLookup.Missing>().member shouldBe
+          "Minecraft 26.4 (protocol 778) in Velocity's protocol versions"
+      }
+    }
+
+    test("Velocity's 26.4 login connection is encrypted with a byte-level 26.4 client").config(
+      enabled = jarHas264
+    ) {
+      val internals =
+        ReflectiveVelocityLoginInternals.find(velocity)
+          .shouldBeInstanceOf<VelocityInternalsLookup.Found>()
+          .internals
+      val keyExchange =
+        ReflectiveVelocityKeyExchangeInternals.find(velocity)
+          .shouldBeInstanceOf<KeyExchangeLookup.Found>()
+          .internals
+      val (channel, connection) = loginConnection("START", minecraft264)
+      val pipeline = channel.pipeline()
+
+      val exchange =
+        OfflineKeyExchange(
+          internals,
+          keyExchange,
+          connection,
+          channel,
+          "Steve",
+          778,
+          SecureRandom(),
+        )
+      exchange.start()
+      val received = mutableListOf<Any>()
+      pipeline.addBefore(
+        "handler",
+        "recorder",
+        object : ChannelInboundHandlerAdapter() {
+          override fun channelRead(ctx: ChannelHandlerContext, msg: Any) {
+            received += msg
+          }
+        },
+      )
+
+      // 26.4 Encryption Request, as the client reads it
+      val request = Unpooled.wrappedBuffer(outbound(channel))
+      request.readVarInt() shouldBe request.readableBytes()
+      request.readVarInt() shouldBe 0x01
+      val salt = request.readLong()
+      String(request.readByteArray()) shouldBe "server"
+      val serverKey = request.readByteArray()
+      KeyExchangeKeys.publicKey(serverKey) // an X25519 key
+      request.readBoolean() shouldBe false // do not authenticate with Mojang
+      request.readableBytes() shouldBe 0
+
+      // Encryption Response: the client's key and its signature (32 bytes, no length)
+      val client = KeyExchangeClient("Steve", 778)
+      val (clientKey, signature) = client.answer(serverKey, "server", salt)
+      channel.writeInbound(
+        Unpooled.wrappedBuffer(
+          frame {
+            writeVarInt(this, 0x01)
+            writeVarInt(this, clientKey.size)
+            write(clientKey)
+            write(signature)
+          }
+        )
+      )
+
+      // Apply Options (encryption), unencrypted; the cipher waits for the client
+      outbound(channel) shouldBe byteArrayOf(2, 0x06, 0x01)
+      exchange.result.isDone shouldBe false
+      pipeline.get("cipher-decoder") shouldBe null
+
+      // Options Applied, the client's last unencrypted packet
+      channel.writeInbound(Unpooled.wrappedBuffer(frame { writeVarInt(this, 0x05) }))
+
+      exchange.result.getNow(null) shouldBe ExchangeResult.Encrypted
+      pipeline.get("cipher-decoder").shouldNotBeNull()
+      pipeline.get("cipher-encoder").shouldNotBeNull()
+      pipeline.get(OfflineEncryptionExchange.HANDLER_NAME) shouldBe null
+      received.size shouldBe 0
+
+      // what Velocity sends next (Set Compression 256), as the client decrypts it
+      val setCompression =
+        type("com.velocitypowered.proxy.protocol.packet.SetCompressionPacket")
+          .getConstructor(Int::class.javaPrimitiveType)
+          .newInstance(256)
+      channel.writeAndFlush(setCompression)
+      client.decrypt(outbound(channel)) shouldBe byteArrayOf(3, 0x03, 0x80.toByte(), 0x02)
+
+      // what the client sends at the end of the login (Login Acknowledged), encrypted
+      channel.writeInbound(
+        Unpooled.wrappedBuffer(client.encrypt(frame { writeVarInt(this, 0x03) }))
+      )
+      received.single().javaClass.simpleName shouldBe "LoginAcknowledgedPacket"
+    }
+
+    test("a 26.4 client that signs for another name is refused before Apply Options").config(
+      enabled = jarHas264
+    ) {
+      val internals =
+        ReflectiveVelocityLoginInternals.find(velocity)
+          .shouldBeInstanceOf<VelocityInternalsLookup.Found>()
+          .internals
+      val keyExchange =
+        ReflectiveVelocityKeyExchangeInternals.find(velocity)
+          .shouldBeInstanceOf<KeyExchangeLookup.Found>()
+          .internals
+      val (channel, connection) = loginConnection("START", minecraft264)
+      val exchange =
+        OfflineKeyExchange(
+          internals,
+          keyExchange,
+          connection,
+          channel,
+          "Steve",
+          778,
+          SecureRandom(),
+        )
+      exchange.start()
+      val request = Unpooled.wrappedBuffer(outbound(channel))
+      request.readVarInt()
+      request.readVarInt()
+      val salt = request.readLong()
+      request.readByteArray()
+      val serverKey = request.readByteArray()
+
+      val (clientKey, signature) = KeyExchangeClient("Alex", 778).answer(serverKey, "server", salt)
+      channel.writeInbound(
+        Unpooled.wrappedBuffer(
+          frame {
+            writeVarInt(this, 0x01)
+            writeVarInt(this, clientKey.size)
+            write(clientKey)
+            write(signature)
+          }
+        )
+      )
+
+      exchange.result.getNow(null) shouldBe ExchangeResult.Failed("wrong key exchange signature")
+      outbound(channel).size shouldBe 0
+      channel.pipeline().get("cipher-decoder") shouldBe null
     }
 
     test("a connection whose Login Success Velocity sent already is not asked").config(

@@ -18,6 +18,7 @@
 
 package unit.offlineencryption
 
+import com.velocitypowered.api.network.ProtocolVersion
 import com.velocitypowered.api.proxy.Player
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
@@ -28,6 +29,8 @@ import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.mockk.every
 import io.mockk.mockk
 import io.netty.channel.embedded.EmbeddedChannel
+import pl.spcode.navauth.velocity.infra.offlineencryption.KeyExchangeLookup
+import pl.spcode.navauth.velocity.infra.offlineencryption.ReflectiveVelocityKeyExchangeInternals
 import pl.spcode.navauth.velocity.infra.offlineencryption.ReflectiveVelocityLoginInternals
 import pl.spcode.navauth.velocity.infra.offlineencryption.VelocityClassNames
 import pl.spcode.navauth.velocity.infra.offlineencryption.VelocityInternalsLookup
@@ -195,5 +198,21 @@ class ReflectiveVelocityLoginInternalsTests :
       ReflectiveVelocityLoginInternals.find(noProxyClasses)
         .shouldBeInstanceOf<VelocityInternalsLookup.Missing>()
         .member shouldBe "class com.velocitypowered.proxy.connection.client.ConnectedPlayer"
+    }
+
+    test("the 26.4 key exchange of a Velocity without it is missing, no exception") {
+      val noProxyClasses = ClassLoader.getPlatformClassLoader()
+      val member =
+        ReflectiveVelocityKeyExchangeInternals.find(noProxyClasses)
+          .shouldBeInstanceOf<KeyExchangeLookup.Missing>()
+          .member
+      // the Velocity API on the class path decides which comes first
+      if (ProtocolVersion.getProtocolVersion(778) == ProtocolVersion.UNKNOWN) {
+        member shouldBe "Minecraft 26.4 (protocol 778) in Velocity's protocol versions"
+      } else {
+        member shouldBe "class com.velocitypowered.proxy.crypto.SessionKeyExchange"
+      }
+      ReflectiveVelocityKeyExchangeInternals.find(javaClass.classLoader, fakeNames)
+        .shouldBeInstanceOf<KeyExchangeLookup.Missing>()
     }
   })

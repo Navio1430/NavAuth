@@ -93,7 +93,8 @@ class FakeLoginInternals : VelocityLoginInternals {
     return SentRequest(publicKey.copyOf(), verifyToken.copyOf(), authenticate = false)
   }
 
-  override fun isEncryptionResponse(packet: Any) = packet is ReceivedResponse
+  override fun isEncryptionResponse(packet: Any) =
+    packet is ReceivedResponse || packet is ReceivedKeyResponse
 
   override fun sharedSecretOf(response: Any) = (response as ReceivedResponse).sharedSecret
 
@@ -110,26 +111,29 @@ class FakeLoginInternals : VelocityLoginInternals {
   companion object {
     const val HANDLER = "handler"
 
-    private fun transform(cipher: Cipher, buffer: ByteBuf): ByteBuf {
+    fun transform(cipher: Cipher, buffer: ByteBuf): ByteBuf {
       val bytes = ByteArray(buffer.readableBytes()).also { buffer.readBytes(it) }
       buffer.release()
       return Unpooled.wrappedBuffer(cipher.update(bytes))
     }
 
     /** AES/CFB8 with the shared secret as key and IV, as Minecraft uses it. */
-    fun aes(mode: Int, secret: ByteArray): Cipher =
+    fun aes(mode: Int, secret: ByteArray): Cipher = aes(mode, secret, secret)
+
+    /** AES/CFB8 with [key] and [iv]. */
+    fun aes(mode: Int, key: ByteArray, iv: ByteArray): Cipher =
       Cipher.getInstance("AES/CFB8/NoPadding").apply {
-        init(mode, SecretKeySpec(secret, "AES"), IvParameterSpec(secret))
+        init(mode, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
       }
   }
 
-  private class CipherDecoder(private val cipher: Cipher) : ChannelInboundHandlerAdapter() {
+  class CipherDecoder(private val cipher: Cipher) : ChannelInboundHandlerAdapter() {
     override fun channelRead(ctx: ChannelHandlerContext, msg: Any) {
       ctx.fireChannelRead(if (msg is ByteBuf) transform(cipher, msg) else msg)
     }
   }
 
-  private class CipherEncoder(private val cipher: Cipher) : ChannelOutboundHandlerAdapter() {
+  class CipherEncoder(private val cipher: Cipher) : ChannelOutboundHandlerAdapter() {
     override fun write(ctx: ChannelHandlerContext, msg: Any, promise: ChannelPromise) {
       ctx.write(if (msg is ByteBuf) transform(cipher, msg) else msg, promise)
     }

@@ -35,6 +35,7 @@ import pl.spcode.navauth.velocity.infra.offlineencryption.ClientVersion
 import pl.spcode.navauth.velocity.infra.offlineencryption.ExchangeResult
 import pl.spcode.navauth.velocity.infra.offlineencryption.OfflineEncryptionExchange
 import pl.spcode.navauth.velocity.infra.offlineencryption.OfflineEncryptionRuntime
+import pl.spcode.navauth.velocity.infra.offlineencryption.OfflineKeyExchange
 import pl.spcode.navauth.velocity.multification.BlankNotices
 
 /**
@@ -81,6 +82,7 @@ constructor(
         handshake?.requestedEncryptionType,
         protocol,
         clientVersion,
+        runtime.keyExchange != null,
       )
     if (decision is OfflineEncryptionPolicy.Decision.Skip) {
       logger.debug(
@@ -93,14 +95,29 @@ constructor(
     }
 
     val exchange =
-      OfflineEncryptionExchange(
-        internals,
-        connection,
-        channel,
-        keys.current(),
-        runtime.random,
-        runtime.timeout,
-      )
+      when ((decision as OfflineEncryptionPolicy.Decision.Ask).exchange) {
+        OfflineEncryptionPolicy.Exchange.RSA ->
+          OfflineEncryptionExchange(
+            internals,
+            connection,
+            channel,
+            keys.current(),
+            runtime.random,
+            runtime.timeout,
+          )
+        OfflineEncryptionPolicy.Exchange.KEY_EXCHANGE ->
+          OfflineKeyExchange(
+            internals,
+            runtime.keyExchange ?: return null,
+            connection,
+            channel,
+            // the name of the Login Start packet (PreLogin), which the client's keys are made with
+            handshake?.connUsername ?: return null,
+            protocol,
+            runtime.random,
+            runtime.timeout,
+          )
+      }
     channel.eventLoop().execute(exchange::start)
     return exchange.result.thenCompose { end(player, channel, protocol, it) }
   }

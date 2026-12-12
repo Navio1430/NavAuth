@@ -27,6 +27,8 @@ import org.slf4j.LoggerFactory
 /**
  * What offline encryption runs with, set up once at startup. [internals] and [keys] are `null` when
  * the feature is off or Velocity lacks something it needs; then no connection is asked.
+ * [keyExchange] is `null` when Velocity lacks the Minecraft 26.4 key exchange (or the rest); then
+ * 26.4 connections are not asked.
  */
 class OfflineEncryptionRuntime(
   /** `offlineEncryptionConfig.enabled` of `config.yml` (join notices are sent only then). */
@@ -36,6 +38,7 @@ class OfflineEncryptionRuntime(
   val clientVersionProbe: ClientVersionProbe,
   val random: SecureRandom = SecureRandom(),
   val timeout: Duration = OfflineEncryptionExchange.TIMEOUT,
+  val keyExchange: VelocityKeyExchangeInternals? = null,
 ) {
 
   companion object {
@@ -48,7 +51,8 @@ class OfflineEncryptionRuntime(
 
     /**
      * Finds Velocity's internals and creates NavAuth's first RSA key pair. Never throws: whatever
-     * is missing turns the exchange off with a warning, and players join unencrypted.
+     * is missing turns the exchange off with a warning, and players join unencrypted. Without the
+     * 26.4 key exchange only 26.4 players join unencrypted (one startup line says why).
      */
     fun start(proxyServer: ProxyServer): OfflineEncryptionRuntime {
       val internals =
@@ -74,17 +78,35 @@ class OfflineEncryptionRuntime(
           logger.warn("Offline encryption could not create its key; players join unencrypted", e)
           return OfflineEncryptionRuntime(true, null, null, ClientVersionProbe.NO_TRANSLATION)
         }
+      val keyExchangeLookup =
+        ReflectiveVelocityKeyExchangeInternals.find(proxyServer.javaClass.classLoader)
+      val keyExchange = (keyExchangeLookup as? KeyExchangeLookup.Found)?.internals
       logger.info(
         "Offline encryption enabled: cracked players on Minecraft {} to {} get an encrypted connection",
         "1.20.5",
-        "26.3",
+        if (keyExchange != null) "26.4" else "26.3",
       )
+      (keyExchangeLookup as? KeyExchangeLookup.Missing)?.let {
+        logger.info(
+          "Minecraft 26.4 players join without offline encryption: this Velocity build does not " +
+            "have the 26.4 key exchange NavAuth needs ({}: {})",
+          it.member,
+          it.cause.toString(),
+        )
+      }
       if (proxyServer.pluginManager.isLoaded(VIAVERSION_PLUGIN_ID)) {
         logger.info(
           "ViaVersion found: players whose version it translates join without offline encryption"
         )
       }
-      return OfflineEncryptionRuntime(true, internals, keys, ViaVersionProbe(), random)
+      return OfflineEncryptionRuntime(
+        true,
+        internals,
+        keys,
+        ViaVersionProbe(),
+        random,
+        keyExchange = keyExchange,
+      )
     }
   }
 }

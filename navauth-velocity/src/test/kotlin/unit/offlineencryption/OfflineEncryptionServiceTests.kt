@@ -62,9 +62,15 @@ import pl.spcode.navauth.velocity.listener.velocity.OfflineEncryptionListeners
 import pl.spcode.navauth.velocity.multification.BlankNotices
 import pl.spcode.navauth.velocity.multification.VelocityMultification
 import unit.offlineencryption.fake.FakeConnection
+import unit.offlineencryption.fake.FakeKeyExchangeInternals
 import unit.offlineencryption.fake.FakeLoginInternals
+import unit.offlineencryption.fake.KeyExchangeClient
 import unit.offlineencryption.fake.MutableClock
+import unit.offlineencryption.fake.ReceivedKeyResponse
+import unit.offlineencryption.fake.ReceivedOptionsApplied
 import unit.offlineencryption.fake.ReceivedResponse
+import unit.offlineencryption.fake.SentApplyEncryption
+import unit.offlineencryption.fake.SentKeyRequest
 import unit.offlineencryption.fake.SentRequest
 import unit.offlineencryption.fake.TestClient
 
@@ -78,6 +84,7 @@ class OfflineEncryptionServiceTests :
     val address = InetSocketAddress(InetAddress.getByName("192.0.2.7"), 50000)
 
     lateinit var internals: FakeLoginInternals
+    lateinit var keyExchange: FakeKeyExchangeInternals
     lateinit var handshakes: AuthHandshakeSessionService
     lateinit var messages: MessagesConfig
     var probe = ClientVersionProbe.NO_TRANSLATION
@@ -86,12 +93,14 @@ class OfflineEncryptionServiceTests :
       enabled: Boolean = true,
       available: Boolean = true,
       keys: RotatingKeyPair = RotatingKeyPair { keyPair },
+      keyExchangeAvailable: Boolean = true,
     ) =
       OfflineEncryptionRuntime(
         enabled,
         if (available) internals else null,
         if (available) keys else null,
         { channel, protocol -> probe.clientVersion(channel, protocol) },
+        keyExchange = if (available && keyExchangeAvailable) keyExchange else null,
       )
 
     fun service(runtime: OfflineEncryptionRuntime = runtime()) =
@@ -103,12 +112,20 @@ class OfflineEncryptionServiceTests :
       protocol: ProtocolVersion = ProtocolVersion.MINECRAFT_1_21_4,
       handshake: EncryptionType? = EncryptionType.NONE,
       connected: Boolean = true,
+      /** A protocol number the compile-time Velocity API may not know (26.4). */
+      protocolNumber: Int? = null,
     ): Player {
       val player = mockk<Player>(relaxed = true)
       every { player.username } returns name
       every { player.uniqueId } returns UUID.randomUUID()
       every { player.remoteAddress } returns address
-      every { player.protocolVersion } returns protocol
+      if (protocolNumber != null) {
+        val version = mockk<ProtocolVersion>()
+        every { version.protocol } returns protocolNumber
+        every { player.protocolVersion } returns version
+      } else {
+        every { player.protocolVersion } returns protocol
+      }
       every { player.isOnlineMode } returns onlineMode
       every { player.isActive } returns true
       if (handshake != null) {
@@ -139,6 +156,7 @@ class OfflineEncryptionServiceTests :
 
     beforeTest {
       internals = FakeLoginInternals()
+      keyExchange = FakeKeyExchangeInternals()
       handshakes = AuthHandshakeSessionService()
       messages = MessagesConfig()
       probe = ClientVersionProbe.NO_TRANSLATION
@@ -155,6 +173,66 @@ class OfflineEncryptionServiceTests :
         done.isDone shouldBe true
         internals.enabledSecrets.size shouldBe 1
         verify(exactly = 0) { player.disconnect(any()) }
+      }
+
+      test("a cracked 26.4 player is encrypted with the key exchange and the login goes on") {
+        val player = player(protocolNumber = 778)
+        val done = service().encryptBeforeLoginCompletes(player).shouldNotBeNull()
+        val channel = channelOf(player)
+        channel.runPendingTasks()
+        val request = channel.readOutbound<SentKeyRequest>().shouldNotBeNull()
+
+        // the keys are made with the Login Start name and the client's protocol
+        val (publicKey, signature) =
+          KeyExchangeClient("Steve", 778).answer(request.publicKey, request.serverId, request.salt)
+        channel.writeInbound(ReceivedKeyResponse(publicKey, signature))
+        channel.readOutbound<Any>() shouldBe SentApplyEncryption
+        done.isDone shouldBe false
+        channel.writeInbound(ReceivedOptionsApplied)
+
+        done.isDone shouldBe true
+        keyExchange.enabled.size shouldBe 1
+        internals.enabledSecrets.size shouldBe 0
+        verify(exactly = 0) { player.disconnect(any()) }
+      }
+
+      test("a failed 26.4 exchange disconnects the player") {
+        val player = player(protocolNumber = 778)
+        service().encryptBeforeLoginCompletes(player).shouldNotBeNull()
+        val channel = channelOf(player)
+        channel.runPendingTasks()
+        val request = channel.readOutbound<SentKeyRequest>().shouldNotBeNull()
+
+        val (publicKey, signature) =
+          KeyExchangeClient("Alex", 778).answer(request.publicKey, request.serverId, request.salt)
+        channel.writeInbound(ReceivedKeyResponse(publicKey, signature))
+
+        verify(exactly = 1) {
+          player.disconnect(messages.offlineEncryptionFailedKickMessage.toComponent())
+        }
+        keyExchange.enabled.size shouldBe 0
+      }
+
+      test("a 26.4 player is not asked when Velocity has no 26.4 key exchange; 26.3 still is") {
+        val service = service(runtime(keyExchangeAvailable = false))
+        val newer = player(name = "Alex", protocolNumber = 778)
+        service.encryptBeforeLoginCompletes(newer).shouldBeNull()
+        channelOf(newer).runPendingTasks()
+        channelOf(newer).readOutbound<Any>().shouldBeNull()
+
+        val older = player(name = "Bea", protocolNumber = 777)
+        service.encryptBeforeLoginCompletes(older).shouldNotBeNull()
+        requestTo(older).authenticate shouldBe false
+      }
+
+      test("a 26.3 player gets the RSA exchange while the key exchange is available") {
+        val player = player(protocolNumber = 777)
+        service().encryptBeforeLoginCompletes(player).shouldNotBeNull()
+
+        answer(player, requestTo(player))
+
+        internals.enabledSecrets.size shouldBe 1
+        keyExchange.enabled.size shouldBe 0
       }
 
       test("a new key every hour; an exchange in flight keeps the key it started with") {

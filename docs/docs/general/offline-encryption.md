@@ -39,8 +39,11 @@ offlineEncryptionConfig:
 Then restart the proxy (`/navauth reload` does not apply it). The log shows:
 
 ```
-Offline encryption enabled: cracked players on Minecraft 1.20.5 to 26.3 get an encrypted connection
+Offline encryption enabled: cracked players on Minecraft 1.20.5 to 26.4 get an encrypted connection
 ```
+
+On a Velocity build without Minecraft 26.4 support the line says `1.20.5 to 26.3`, and a second
+line says that 26.4 players join without offline encryption ([why](#minecraft-26-4)).
 
 ## Which players are encrypted
 
@@ -48,6 +51,7 @@ Offline encryption enabled: cracked players on Minecraft 1.20.5 to 26.3 get an e
 | --- | --- |
 | premium, any version | encrypted by the Mojang login, as always |
 | cracked, Minecraft 1.20.5 to 26.3 | encrypted by NavAuth |
+| cracked, Minecraft 26.4 | encrypted by NavAuth, on a Velocity build that supports 26.4 ([26.4](#minecraft-26-4)) |
 | cracked, older than 1.20.5 | not encrypted: these versions cannot do it ([why](#why-only-1-20-5-and-newer)). They join as before |
 | cracked, a version newer than this NavAuth knows | not encrypted until a NavAuth update adds the version |
 | cracked, version translated by ViaVersion on the proxy | not encrypted ([ViaVersion](#viaversion)) |
@@ -68,6 +72,16 @@ which speaks the same protocol). This is a limit of the game, not of NavAuth:
 
 On Minecraft 1.20.5 to 26.1 an encrypted cracked player also sees player heads in the tab list,
 because these versions show heads on encrypted connections. Newer versions do not.
+
+### Minecraft 26.4
+
+Minecraft 26.4 changed how the game and the server agree on the secret key: a new key exchange
+replaces the old one. The request can still say "do not contact Mojang", so NavAuth encrypts 26.4
+players too, with the new exchange. What it protects, and what not, stays the same.
+
+It uses the new exchange of Velocity itself, so it needs a Velocity build that supports Minecraft
+26.4 (Velocity 4.3.2 build 59 or newer). On an older Velocity build, 26.4 players join unencrypted
+and the startup log says so once; players on 1.20.5 to 26.3 are encrypted as before.
 
 ## Notices on join
 
@@ -123,6 +137,8 @@ backend servers changes nothing.
 Offline encryption uses parts of Velocity that are not a public API. If a Velocity update changes
 them, NavAuth logs a warning at startup that names what is missing, and every player joins
 unencrypted, as without the feature. Logins keep working. Update NavAuth to get encryption back.
+A Velocity build without Minecraft 26.4 support only leaves 26.4 players unencrypted
+([26.4](#minecraft-26-4)).
 
 ## Other plugins
 
@@ -137,4 +153,4 @@ unencrypted, as without the feature. Logins keep working. Update NavAuth to get 
 ## Performance
 
 Encrypted cracked players use the same cipher as premium players. Their login takes one more round
-trip between the game and the proxy.
+trip between the game and the proxy (two on Minecraft 26.4).

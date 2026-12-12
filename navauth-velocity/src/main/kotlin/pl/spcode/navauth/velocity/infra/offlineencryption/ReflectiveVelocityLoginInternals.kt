@@ -41,6 +41,14 @@ data class VelocityClassNames(
   val encryptionResponse: String =
     "com.velocitypowered.proxy.protocol.packet.EncryptionResponsePacket",
   val packetDirection: String = "com.velocitypowered.proxy.protocol.ProtocolUtils\$Direction",
+  // Minecraft 26.4 (optional, ReflectiveVelocityKeyExchangeInternals)
+  val sessionKeyExchange: String = "com.velocitypowered.proxy.crypto.SessionKeyExchange",
+  val sessionKeys: String = "com.velocitypowered.proxy.crypto.SessionKeyExchange\$SessionKeys",
+  val applyOptions: String =
+    "com.velocitypowered.proxy.protocol.packet.ClientboundApplyOptionsPacket",
+  val optionsApplied: String =
+    "com.velocitypowered.proxy.protocol.packet.ServerboundOptionsAppliedPacket",
+  val connectionOptions: String = "com.velocitypowered.proxy.protocol.packet.ConnectionOptions",
 )
 
 /** Result of [ReflectiveVelocityLoginInternals.find]. */
