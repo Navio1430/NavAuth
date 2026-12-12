@@ -83,6 +83,18 @@ It uses the new exchange of Velocity itself, so it needs a Velocity build that s
 26.4 (Velocity 4.3.2 build 59 or newer). On an older Velocity build, 26.4 players join unencrypted
 and the startup log says so once; players on 1.20.5 to 26.3 are encrypted as before.
 
+With [PacketEvents](https://modrinth.com/plugin/packetevents) installed (NavAuth uses it for the 2FA
+QR map), PacketEvents must support Minecraft 26.4 too: version 2.15.0 or newer. An older
+PacketEvents cannot pass on the packet that switches encryption on, so NavAuth does not encrypt
+26.4 players with it: they join unencrypted, and the startup log says why:
+
+```
+Minecraft 26.4 players join without offline encryption: PacketEvents 2.14.0 does not support Minecraft 26.4; update PacketEvents (2.15.0 or newer)
+```
+
+An older PacketEvents can also break 26.4 logins in general, premium ones included, because
+Velocity sends the same packet to them. Update PacketEvents before players use 26.4.
+
 ## Notices on join
 
 While offline encryption is on, every player gets one notice when they join (on their first

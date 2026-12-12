@@ -25,12 +25,13 @@ User docs: `docs/docs/general/offline-encryption.md`.
 | `velocity/infra/offlineencryption/OfflineEncryptionExchange.kt` | the RSA exchange (1.20.5–26.3): request, answer; `HANDLER_NAME`, `TIMEOUT` of both |
 | `velocity/infra/offlineencryption/OfflineKeyExchange.kt` | the 26.4 key exchange: request, answer, Apply Options, Options Applied |
 | `velocity/infra/offlineencryption/VelocityKeyExchangeInternals.kt`, `ReflectiveVelocityKeyExchangeInternals.kt` | Velocity's 26.4 members, an optional second lookup with its own self-check |
+| `velocity/infra/offlineencryption/PacketEventsCompatibility.kt` | whether an installed PacketEvents knows 26.4 (else the key exchange stays off) |
 | `velocity/infra/offlineencryption/ClientVersionProbe.kt`, `ViaVersionProbe.kt` | the client's real version; with ViaVersion on the proxy, read from its handlers in the connection's pipeline by reflection |
 | `velocity/application/offlineencryption/OfflineEncryptionPolicy.kt` | which connections are asked (pure function) |
 | `velocity/application/offlineencryption/OfflineEncryptionService.kt` | runs the policy and the exchange, handles the result, picks the join notice |
 | `velocity/listener/velocity/OfflineEncryptionListeners.kt` | `PermissionsSetupEvent` (`PostOrder.FIRST`) and `ServerPostConnectEvent` |
 | `velocity/multification/BlankNotices.kt` | whether a `Notice` shows nothing (`''`, `[]`, `{}`, blank text lines) |
-| `navauth-velocity/src/test/kotlin/unit/offlineencryption/` | tests ([TESTING.md](../TESTING.md) L70–L79, L81–L83, C40–C41, V30–V35); `fake/KeyExchangeKeys.kt` is a JDK-only 26.4 key exchange for the fake client and proxy, proven against vanilla's known answers (`KeyExchangeKeysTests`) |
+| `navauth-velocity/src/test/kotlin/unit/offlineencryption/` | tests ([TESTING.md](../TESTING.md) L70–L79, L81–L84, C40–C41, V30–V35); `fake/KeyExchangeKeys.kt` is a JDK-only 26.4 key exchange for the fake client and proxy, proven against vanilla's known answers (`KeyExchangeKeysTests`) |
 
 ## How it works
 
@@ -41,7 +42,8 @@ User docs: `docs/docs/general/offline-encryption.md`.
    it once it is an hour old, when the next exchange starts; an exchange keeps the key it started
    with). Then `ReflectiveVelocityKeyExchangeInternals.find` looks up the 26.4 members: missing
    ones (always on Velocity 4.1.2) log one INFO line naming the member and leave
-   `runtime.keyExchange` `null`, so only 26.4 players are skipped; the "enabled" line says
+   `runtime.keyExchange` `null`, so only 26.4 players are skipped (the same when PacketEvents is
+   installed without 26.4 support, see [Traps](#traps)); the "enabled" line says
    `1.20.5 to 26.4` or `1.20.5 to 26.3`. The client version probe is always `ViaVersionProbe`: it
    needs nothing at startup.
 2. **PermissionsSetupEvent**, `PostOrder.FIRST`: the last login event before Velocity writes
@@ -235,6 +237,17 @@ members are cached per handler class (`ClassValue`).
   Velocity 4.1.2 has none: the 26.4 lookup is `Missing` at its first step, 26.4 clients (which
   cannot connect to it anyway) are never asked, and RSA works unchanged. Run the real-jar test with
   both a 26.4 build and 4.1.2 after a change here.
+- **PacketEvents without 26.4 breaks Apply Options.** PacketEvents' encoder handles every packet
+  the proxy writes; 2.14.0 cannot map login packet `0x06` and fails the write with
+  `EncoderException: PacketProcessException: Failed to map the Packet ID 6 to a PacketType constant. Bound: CLIENT, Connection state: LOGIN, Server version: 26.3`
+  (from its `PacketEventsEncoder`, reached from `OfflineKeyExchange.answer`): every 26.4 exchange
+  would fail closed. So `OfflineEncryptionRuntime.start` asks `PacketEventsCompatibility` when the
+  plugin `packetevents` is installed: PacketEvents' own `ClientVersion.getById(778)` (by name, in
+  the plugin's class loader) must return a version whose `getProtocolVersion()` is 778. Releases
+  without 26.4 clamp newer numbers to their newest version (2.14.0: 777); 2.15.0 added `V_26_4`.
+  Otherwise, or when the check throws, the key exchange is off as on a Velocity without 26.4, with
+  one INFO line. Velocity's own premium 26.4 login writes the same packet, so an old PacketEvents
+  can break those too.
 - The real-jar test runs the 26.4 cases only when the jar's `ProtocolVersion` knows 778
   (`-PvelocityJar` puts the jar first on the test class path).
 - `javax.crypto.KDF` (HKDF) needs Java 25; Velocity's 26.4 key exchange and the test helper use it.
@@ -243,4 +256,4 @@ members are cached per handler class (`ClassValue`).
 
 [login-flow.md](login-flow.md) · [security.md](security.md) ·
 [configs-and-messages.md](configs-and-messages.md) · [build-and-release.md](build-and-release.md) ·
-[../TESTING.md](../TESTING.md) (L70–L79, L81–L83, C40–C41, V30–V35)
+[../TESTING.md](../TESTING.md) (L70–L79, L81–L84, C40–C41, V30–V35)

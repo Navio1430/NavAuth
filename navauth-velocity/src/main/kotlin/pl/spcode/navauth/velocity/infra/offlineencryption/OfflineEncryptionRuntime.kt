@@ -80,12 +80,23 @@ class OfflineEncryptionRuntime(
         }
       val keyExchangeLookup =
         ReflectiveVelocityKeyExchangeInternals.find(proxyServer.javaClass.classLoader)
-      val keyExchange = (keyExchangeLookup as? KeyExchangeLookup.Found)?.internals
+      // PacketEvents encodes what the proxy writes: a release without 26.4 fails Apply Options
+      val packetEventsBlocker =
+        if (keyExchangeLookup is KeyExchangeLookup.Found) {
+          PacketEventsCompatibility.keyExchangeBlocker(proxyServer)
+        } else null
+      val keyExchange =
+        (keyExchangeLookup as? KeyExchangeLookup.Found)?.internals.takeIf {
+          packetEventsBlocker == null
+        }
       logger.info(
         "Offline encryption enabled: cracked players on Minecraft {} to {} get an encrypted connection",
         "1.20.5",
         if (keyExchange != null) "26.4" else "26.3",
       )
+      packetEventsBlocker?.let {
+        logger.info("Minecraft 26.4 players join without offline encryption: {}", it)
+      }
       (keyExchangeLookup as? KeyExchangeLookup.Missing)?.let {
         logger.info(
           "Minecraft 26.4 players join without offline encryption: this Velocity build does not " +

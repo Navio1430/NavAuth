@@ -158,7 +158,9 @@
   cracked player still logs in with a password and is never treated as premium
 + Minecraft 26.4 players get the new key exchange of 26.4. It needs a Velocity build with 26.4
   support (Velocity 4.3.2 build 59 or newer); on an older build only 26.4 players join unencrypted,
-  and the startup log says so once
+  and the startup log says so once. With PacketEvents installed it also needs PacketEvents 2.15.0
+  or newer: an older PacketEvents cannot pass on 26.4's packet that switches encryption on, so 26.4
+  players then join unencrypted and the startup log says why
 + Players whose game cannot do it (older than 1.20.5, a version translated by ViaVersion on the
   proxy, a version newer than NavAuth knows) join unencrypted as before. A Velocity build without
   what the feature needs logs a warning at startup and everyone joins unencrypted
