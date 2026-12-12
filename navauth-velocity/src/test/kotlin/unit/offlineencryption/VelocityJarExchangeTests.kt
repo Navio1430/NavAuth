@@ -33,7 +33,6 @@ import io.netty.channel.embedded.EmbeddedChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URLClassLoader
-import java.nio.file.Files
 import java.security.KeyPairGenerator
 import java.security.SecureRandom
 import pl.spcode.navauth.velocity.infra.offlineencryption.ExchangeResult
@@ -53,15 +52,9 @@ class VelocityJarExchangeTests :
   FunSpec({
     val jar = System.getProperty("navauth.velocityJar")?.let(::File)?.takeIf { it.isFile }
 
+    // the build puts the jar first on the class path, so its classes and the Velocity API come from
+    // the same build (log4j2-test.xml keeps Velocity's log4j on the console)
     val velocity: ClassLoader by lazy {
-      // Velocity's log4j logs errors to the console only, never into the working directory
-      val log4j = Files.createTempFile("navauth-log4j2", ".xml")
-      Files.writeString(
-        log4j,
-        "<Configuration><Appenders><Console name=\"console\"/></Appenders><Loggers>" +
-          "<Root level=\"error\"><AppenderRef ref=\"console\"/></Root></Loggers></Configuration>",
-      )
-      System.setProperty("log4j2.configurationFile", log4j.toUri().toString())
       URLClassLoader(arrayOf(jar!!.toURI().toURL()), javaClass.classLoader)
     }
 

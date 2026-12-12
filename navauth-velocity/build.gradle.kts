@@ -82,8 +82,13 @@ dependencies {
 
 tasks.test {
   // optional: a Velocity proxy jar (-PvelocityJar=<path>) for the tests that check offline
-  // encryption against Velocity's own classes; they are skipped without it
-  providers.gradleProperty("velocityJar").orNull?.let { systemProperty("navauth.velocityJar", it) }
+  // encryption against Velocity's own classes; they are skipped without it. The jar comes first
+  // on the classpath, so NavAuth runs on that build's API classes as on a real proxy (the
+  // velocity-api it compiles against may be older than the jar)
+  providers.gradleProperty("velocityJar").orNull?.let {
+    systemProperty("navauth.velocityJar", it)
+    classpath = files(it) + classpath
+  }
 }
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {

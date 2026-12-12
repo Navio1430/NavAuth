@@ -187,8 +187,12 @@ class ReflectiveVelocityLoginInternalsTests :
     test("the real Velocity class names are the defaults") {
       VelocityClassNames().encryptionRequest shouldBe
         "com.velocitypowered.proxy.protocol.packet.EncryptionRequestPacket"
-      // without Velocity on the class path: unavailable, no exception
-      ReflectiveVelocityLoginInternals.find(javaClass.classLoader)
+    }
+
+    test("without Velocity on the class path the internals are missing, no exception") {
+      // -PvelocityJar puts a proxy jar on the class path (VelocityJarExchangeTests)
+      val noProxyClasses = ClassLoader.getPlatformClassLoader()
+      ReflectiveVelocityLoginInternals.find(noProxyClasses)
         .shouldBeInstanceOf<VelocityInternalsLookup.Missing>()
         .member shouldBe "class com.velocitypowered.proxy.connection.client.ConnectedPlayer"
     }

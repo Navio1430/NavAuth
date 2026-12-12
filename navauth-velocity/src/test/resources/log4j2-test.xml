@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tests with -PvelocityJar have Velocity's log4j on the class path: it logs errors to the
+     console only, never into the working directory (this file wins over the jar's log4j2.xml) -->
+<Configuration>
+  <Appenders>
+    <Console name="console"/>
+  </Appenders>
+  <Loggers>
+    <Root level="error">
+      <AppenderRef ref="console"/>
+    </Root>
+  </Loggers>
+</Configuration>

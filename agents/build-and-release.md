@@ -81,7 +81,9 @@ bundled library that is not relocated can clash with another plugin's copy.
 - **After every Velocity update** run the offline encryption tests against the new proxy jar:
   `./gradlew :navauth-velocity:test --tests 'unit.offlineencryption.*' -PvelocityJar=<velocity.jar>`
   (the property is passed to the tests as `navauth.velocityJar`; without it `VelocityJarExchangeTests`
-  is skipped). It checks every Velocity internal NavAuth uses ([offline-encryption.md](offline-encryption.md)).
+  is skipped). The jar goes first on the test class path, so its API classes win over the older
+  `velocity-api` NavAuth compiles against, as on a real proxy; `log4j2-test.xml` keeps Velocity's
+  log4j on the console. It checks every Velocity internal NavAuth uses ([offline-encryption.md](offline-encryption.md)).
 - Unit tests run on unshaded classes. After any change to dependencies, shading or startup order,
   start the shaded jar on a real Velocity with every driver (fresh, shared schema, upgrade from the
   previous release), and the lite jar at least on H2 (first start with downloads, restart).
