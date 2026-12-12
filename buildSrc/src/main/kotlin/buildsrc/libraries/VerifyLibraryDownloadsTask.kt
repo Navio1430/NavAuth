@@ -36,8 +36,8 @@ import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 
 /**
- * Downloads every library of `libraries.json` from Maven Central, as the lite jar does by default,
- * and checks its size and SHA-256: a release whose lite jar could not start is caught before it
+ * Downloads every library of `libraries.json` from Maven Central, as the standard jar does by default,
+ * and checks its size and SHA-256: a release whose standard jar could not start is caught before it
  * ships. Needs the internet; the release workflow runs it.
  */
 @DisableCachingByDefault(because = "checks a remote repository")

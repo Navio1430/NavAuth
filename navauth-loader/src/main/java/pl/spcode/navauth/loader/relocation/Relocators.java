@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
 /**
  * The build's relocation rules in their order; the first rule that matches a name wins. Class
  * names, descriptors and string constants are mapped exactly as the build's shading maps them, so a
- * relocated library class has the same bytes as in the full jar.
+ * relocated library class has the same bytes as in the fat jar.
  */
 final class Relocators {
 

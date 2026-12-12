@@ -98,11 +98,8 @@ Thanks to people that kept **LibreLoginProd alive** until NavAuth release and ke
 Q: Why have I switched from maintaining LibreLoginProd?  
 A: Please check [offer page](https://navio1430.github.io/NavAuth/docs/offer.html) for more info.
 
-Q: Why is NavAuth almost 40MB in size?  
-A: We bundle all the dependencies into one file.
-> Downloading dependencies at runtime - where an application fetches required libraries upon startup or during execution rather than bundling them beforehand is generally considered bad practice in production environments due to reliability risks, performance overhead, and security concerns
-
-If size matters more to you (e.g. an upload limit), each release also has a ~2 MB lite jar. It downloads the libraries once and uses only files whose SHA-256 matches the one built into the jar: see [Full and lite jar](https://navio1430.github.io/NavAuth/docs/general/full-and-lite-jar.html).
+Q: Which jar should I download?  
+A: `navauth-velocity-X.Y.Z.jar` (~2 MB) downloads its libraries once from Maven Central and uses only files whose SHA-256 matches the one built into the jar. `navauth-velocity-X.Y.Z-fat.jar` (~50 MB) has every library inside, for proxies without internet access. See [Standard and fat jar](https://navio1430.github.io/NavAuth/docs/general/standard-and-fat-jar.html).
 
 ### 📜 License
 

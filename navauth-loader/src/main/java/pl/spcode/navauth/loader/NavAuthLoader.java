@@ -43,10 +43,10 @@ import pl.spcode.navauth.loader.library.LoaderLog;
 import pl.spcode.navauth.loader.library.LoaderSettings;
 
 /**
- * The main class of the lite jar ({@code velocity-plugin.json} of the lite jar names it; the full
- * jar starts NavAuth directly). Its constructor makes the libraries ready, adds them to NavAuth's
- * class loader and creates NavAuth's real plugin class through Velocity's injector; Velocity's
- * lifecycle events are forwarded to it.
+ * The main class of the standard jar ({@code velocity-plugin.json} of the standard jar names it;
+ * the fat jar starts NavAuth directly). Its constructor makes the libraries ready, adds them to
+ * NavAuth's class loader and creates NavAuth's real plugin class through Velocity's injector;
+ * Velocity's lifecycle events are forwarded to it.
  *
  * <p>When the libraries cannot be loaded, NavAuth stays disabled, the proxy keeps running and every
  * login is refused ({@link LoginRefusal}): a proxy without NavAuth's listeners would let everyone
@@ -118,7 +118,7 @@ public final class NavAuthLoader {
             + reason
             + "\nCheck the network and plugins/navauth/"
             + LoaderSettings.FILE_NAME
-            + ", then restart. The full NavAuth jar (without -lite) needs no downloads.";
+            + ", then restart. The fat NavAuth jar (navauth-velocity-<version>-fat.jar) needs no downloads.";
     if (unexpected == null) {
       logger.error(message);
     } else {

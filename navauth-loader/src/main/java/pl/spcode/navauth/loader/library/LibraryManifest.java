@@ -34,8 +34,8 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * {@code META-INF/navauth/libraries.json} of the lite jar, written by the build: the libraries with
- * their SHA-256, the relocation rules and the class NavAuth starts with.
+ * {@code META-INF/navauth/libraries.json} of the standard jar, written by the build: the libraries
+ * with their SHA-256, the relocation rules and the class NavAuth starts with.
  */
 public record LibraryManifest(
     String version,

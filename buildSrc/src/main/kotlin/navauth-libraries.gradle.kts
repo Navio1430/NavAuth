@@ -1,13 +1,13 @@
 package buildsrc
 
-import buildsrc.libraries.LiteJarTask
+import buildsrc.libraries.StandardJarTask
 import buildsrc.libraries.RelocateLibrariesTask
 import buildsrc.libraries.ResolvedLibrary
 import buildsrc.libraries.ShadingRules
 import buildsrc.libraries.VerifyLibraryDownloadsTask
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
-// The lite jar: the full shadowJar without the libraries that Maven Central serves; the lite jar
+// The standard jar: the fat shadowJar without the libraries that Maven Central serves; the standard jar
 // downloads, verifies and relocates them at runtime (navauth-loader). Everything here is derived
 // from shadowJar and the runtime class path: a new dependency needs no change here.
 
@@ -28,7 +28,7 @@ fun Configuration.javaRuntimeJars() {
   }
 }
 
-/** The loader's own jar (its classes go into the lite jar as they are). */
+/** The loader's own jar (its classes go into the standard jar as they are). */
 val libraryLoader =
   configurations.create("libraryLoader") {
     javaRuntimeJars()
@@ -49,8 +49,8 @@ val runtimeClasspath = configurations.named("runtimeClasspath")
 val relocateLibraries =
   tasks.register<RelocateLibrariesTask>("relocateLibraries") {
     group = "build"
-    description = "Relocates the full jar's libraries as the lite jar does and pins them."
-    fullJar.set(shadowJar.flatMap { it.archiveFile })
+    description = "Relocates the fat jar's libraries as the standard jar does and pins them."
+    fatJar.set(shadowJar.flatMap { it.archiveFile })
     libraries.set(
       provider {
         ResolvedLibrary.of(
@@ -68,28 +68,30 @@ val relocateLibraries =
     manifestFile.set(layout.buildDirectory.file("libraries/libraries.json"))
   }
 
-val liteJar =
-  tasks.register<LiteJarTask>("liteJar") {
+val standardJar =
+  tasks.register<StandardJarTask>("standardJar") {
     group = "build"
-    description = "Builds the lite jar next to the full jar."
-    fullJar.set(shadowJar.flatMap { it.archiveFile })
+    description = "Builds the standard jar next to the fat jar."
+    fatJar.set(shadowJar.flatMap { it.archiveFile })
     manifestFile.set(relocateLibraries.flatMap { it.manifestFile })
     relocatedDirectory.set(relocateLibraries.flatMap { it.outputDirectory })
     loaderJar.from(libraryLoader)
     loaderMainClass.set("pl.spcode.navauth.loader.NavAuthLoader")
-    liteJar.set(
-      shadowJar.flatMap { full ->
-        full.destinationDirectory.zip(full.archiveFileName) { directory, name ->
-          directory.file(name.removeSuffix(".jar") + "-lite.jar")
+    standardJar.set(
+      shadowJar.flatMap { fat ->
+        fat.destinationDirectory.zip(fat.archiveFileName) { directory, name ->
+          // navauth-velocity-<version>-fat.jar -> navauth-velocity-<version>.jar
+          check(name.endsWith("-fat.jar")) { "shadowJar must have the classifier fat: $name" }
+          directory.file(name.removeSuffix("-fat.jar") + ".jar")
         }
       }
     )
   }
 
-tasks.named("assemble") { dependsOn(liteJar) }
+tasks.named("assemble") { dependsOn(standardJar) }
 
 tasks.register<VerifyLibraryDownloadsTask>("verifyLibraryDownloads") {
   group = "verification"
-  description = "Downloads the lite jar's libraries from Maven Central and checks their SHA-256."
+  description = "Downloads the standard jar's libraries from Maven Central and checks their SHA-256."
   manifestFile.set(relocateLibraries.flatMap { it.manifestFile })
 }

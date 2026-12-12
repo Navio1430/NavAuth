@@ -27,7 +27,7 @@ import groovy.json.JsonOutput
 import org.gradle.api.GradleException
 
 /**
- * The full jar's shading rules, read from its `shadowJar` task, in the form the lite jar's
+ * The fat jar's shading rules, read from its `shadowJar` task, in the form the standard jar's
  * runtime relocator applies them. Anything the runtime relocator does not do the same way fails
  * the build here instead of making the two jars differ.
  */
@@ -63,18 +63,18 @@ object ShadingRules {
         }
         is KotlinModuleMetadataTransformer -> kotlinModules = true
         // H2's data.zip with relocated entries: the runtime relocation writes the zip as it is,
-        // so liteJar keeps the full jar's copy, which comes first on the class path
+        // so standardJar keeps the fat jar's copy, which comes first on the class path
         is RelocatedH2DataTransformer -> {}
         else -> unsupported("transformer ${transformer.javaClass.name}")
       }
     }
     if (!services) {
       throw GradleException(
-        "the lite jar's relocator merges service files like mergeServiceFiles(); keep it in shadowJar"
+        "the standard jar's relocator merges service files like mergeServiceFiles(); keep it in shadowJar"
       )
     }
 
-    // .kotlin_module files are rewritten by the build; the lite jar keeps the full jar's copies
+    // .kotlin_module files are rewritten by the build; the standard jar keeps the fat jar's copies
     val drop = task.excludes.toMutableList()
     if (kotlinModules) drop += "**/*.kotlin_module"
 
@@ -134,6 +134,6 @@ object ShadingRules {
 
   private fun unsupported(what: String): Nothing =
     throw GradleException(
-      "shadowJar uses $what, which the lite jar's runtime relocator does not do; the two jars would differ"
+      "shadowJar uses $what, which the standard jar's runtime relocator does not do; the two jars would differ"
     )
 }

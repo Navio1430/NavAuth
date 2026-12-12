@@ -41,7 +41,7 @@ import java.nio.file.Path
 import org.slf4j.Logger
 import pl.spcode.navauth.loader.library.LibraryLoadException
 
-/** The lite jar fails closed when its libraries cannot be loaded (TESTING.md section V). */
+/** The standard jar fails closed when its libraries cannot be loaded (TESTING.md section V). */
 class NavAuthLoaderTests :
   FunSpec({
     test("a failed start refuses every login and keeps the proxy running") {
@@ -103,11 +103,11 @@ class NavAuthLoaderTests :
       loader.added shouldBe jars
     }
 
-    test("a class loader without addPath fails with advice to use the full jar") {
+    test("a class loader without addPath fails with advice to use the fat jar") {
       shouldThrow<LibraryLoadException> {
           PluginClasspath.addAll(URLClassLoader(arrayOf<URL>()), listOf(Path.of("a.jar")))
         }
-        .message shouldContain "use the full NavAuth jar"
+        .message shouldContain "use the fat NavAuth jar"
     }
   })
 

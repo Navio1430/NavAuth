@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Makes the libraries of the lite jar ready in {@code plugins/navauth/libraries/}:
+ * Makes the libraries of the standard jar ready in {@code plugins/navauth/libraries/}:
  *
  * <ol>
  *   <li>every library file is checked against the SHA-256 and size pinned at build time, on every

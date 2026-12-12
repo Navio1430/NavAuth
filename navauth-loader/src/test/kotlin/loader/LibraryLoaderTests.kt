@@ -44,7 +44,7 @@ import pl.spcode.navauth.loader.library.LibraryManifest
 import pl.spcode.navauth.loader.library.LoaderSettings
 import pl.spcode.navauth.loader.library.Repository
 
-/** The lite jar's library loader (TESTING.md section V). */
+/** The standard jar's library loader (TESTING.md section V). */
 class LibraryLoaderTests :
   FunSpec({
     val first = "https://first.example/maven2/"

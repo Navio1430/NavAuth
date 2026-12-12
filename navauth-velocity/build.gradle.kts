@@ -1,7 +1,8 @@
 plugins {
   alias(libs.plugins.blossom)
   id("buildsrc.navauth-shadow")
-  // the lite jar (target/navauth-velocity-<version>-lite.jar) next to the full one
+  // the standard jar (target/navauth-velocity-<version>.jar, downloads its libraries) next to the
+  // fat one (target/navauth-velocity-<version>-fat.jar, libraries inside)
   id("buildsrc.navauth-libraries")
   kotlin("kapt")
 }
@@ -12,7 +13,8 @@ tasks.shadowJar {
   destinationDirectory.set(file("../target"))
 
   archiveBaseName.set("${projectName}-velocity")
-  archiveClassifier = null
+  // the jar with every library inside; the standard jar (standardJar) has no suffix
+  archiveClassifier = "fat"
 
   doLast {
     val pluginsDir = file("./run/velocity/plugins")

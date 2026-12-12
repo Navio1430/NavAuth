@@ -48,20 +48,20 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 
 /**
- * Relocates every library of the full jar with the runtime relocator of the lite jar (the
+ * Relocates every library of the fat jar with the runtime relocator of the standard jar (the
  * loader's own code and the pinned ASM) and writes `libraries.json`: each library's repository
  * path, size, SHA-256 and the digest of its relocated copy, the relocation rules and the class
  * NavAuth starts with. A library resolved from Maven Central is downloaded at runtime; any other
- * stays inside the lite jar.
+ * stays inside the standard jar.
  */
 @CacheableTask
 abstract class RelocateLibrariesTask : DefaultTask() {
 
   @get:InputFile
   @get:PathSensitive(PathSensitivity.NONE)
-  abstract val fullJar: RegularFileProperty
+  abstract val fatJar: RegularFileProperty
 
-  /** The full jar's libraries in its class path order. */
+  /** The fat jar's libraries in its class path order. */
   @get:Internal abstract val libraries: ListProperty<ResolvedLibrary>
 
   /** ASM, run by the relocator; downloaded at runtime only when something must be relocated. */
@@ -70,7 +70,7 @@ abstract class RelocateLibrariesTask : DefaultTask() {
   /** The loader's jar and the ASM jars. */
   @get:Classpath abstract val relocatorClasspath: ConfigurableFileCollection
 
-  /** [ShadingRules.toJson] of the full jar's task. */
+  /** [ShadingRules.toJson] of the fat jar's task. */
   @get:Input abstract val rulesJson: Property<String>
 
   @get:Input abstract val version: Property<String>
@@ -94,9 +94,9 @@ abstract class RelocateLibrariesTask : DefaultTask() {
     outputDir.deleteRecursively()
     outputDir.mkdirs()
 
-    val full = fullJar.get().asFile
+    val fat = fatJar.get().asFile
     val (mainClass, multiRelease) =
-      JarFile(full).use { jar ->
+      JarFile(fat).use { jar ->
         val plugin = jar.getInputStream(jar.getEntry("velocity-plugin.json")).use {
           @Suppress("UNCHECKED_CAST")
           JsonSlurper().parse(it) as Map<String, Any?>
@@ -176,15 +176,15 @@ abstract class RelocateLibrariesTask : DefaultTask() {
             )
           },
         "libraries" to downloaded,
-        // for people and the lite jar's checks; the loader ignores them
+        // for people and the standard jar's checks; the loader ignores them
         "bundled" to bundled,
         "withoutClasses" to withoutClasses,
       )
     manifestFile.get().asFile.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(manifest)) + "\n")
 
     logger.lifecycle(
-      "Lite jar libraries: ${downloaded.size} downloaded at runtime " +
-        "(%.1f MB), %d inside the lite jar %s, %d without classes %s"
+      "Standard jar libraries: ${downloaded.size} downloaded at runtime " +
+        "(%.1f MB), %d inside the standard jar %s, %d without classes %s"
           .format(downloadedSize / 1_000_000.0, bundled.size, bundled, withoutClasses.size, withoutClasses)
     )
   }

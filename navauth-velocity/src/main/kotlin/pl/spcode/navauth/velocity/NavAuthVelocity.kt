@@ -94,8 +94,9 @@ constructor(
   lateinit var liteCommands: LiteCommands<CommandSource>
 
   /**
-   * The object Velocity registered as NavAuth's plugin: this class in the full jar, the library
-   * loader that created this class in the lite jar. Known once Velocity has created the plugins.
+   * The object Velocity registered as NavAuth's plugin: this class in the fat jar, the library
+   * loader that created this class in the standard jar. Known once Velocity has created the
+   * plugins.
    */
   private val pluginInstance: Any by lazy {
     proxyServer.pluginManager.getPlugin(PLUGIN_ID).flatMap { it.instance }.orElse(this)

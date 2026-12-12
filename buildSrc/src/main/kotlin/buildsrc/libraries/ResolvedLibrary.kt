@@ -75,7 +75,7 @@ data class ResolvedLibrary(
               ?: if (component.id is ProjectComponentIdentifier) null
               else
                 throw GradleException(
-                  "Gradle did not say which repository ${component.id} came from; the lite jar " +
+                  "Gradle did not say which repository ${component.id} came from; the standard jar " +
                     "needs it to decide what is downloaded at runtime"
                 )
           component.id to name
@@ -92,7 +92,7 @@ data class ResolvedLibrary(
                 artifact.file,
                 repositoryOfComponent[id]?.let { repositoryUrls[it] },
               )
-            else -> throw GradleException("unsupported dependency of the full jar: $id")
+            else -> throw GradleException("unsupported dependency of the fat jar: $id")
           }
         }
       if (order == null) {

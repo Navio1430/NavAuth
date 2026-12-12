@@ -7,8 +7,8 @@ Before anything loads them, versioned config migrations bring older files to the
 once at startup by `YamlConfigModule` and bound in Guice as a single shared instance; each section
 of `config.yml` is a config class of its own, bound by its class too. Only `messages.yml` can be
 reloaded at runtime. Kick (disconnect) texts are `TextComponent` MiniMessage strings,
-chat/title/action bar/sound notices are multification `Notice`s. The lite jar also reads
-`libraries.properties`, a plain properties file outside this system ([lite-jar.md](lite-jar.md)).
+chat/title/action bar/sound notices are multification `Notice`s. The standard jar also reads
+`libraries.properties`, a plain properties file outside this system ([standard-and-fat-jar.md](standard-and-fat-jar.md)).
 
 Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/…`, `velocity/…` =
 `navauth-velocity/src/main/kotlin/pl/spcode/navauth/velocity/…`.
@@ -41,8 +41,8 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 
 ## How loading works
 
-`NavAuthVelocity.onProxyInitializeEvent` (in the lite jar forwarded by `NavAuthLoader` once the
-libraries are loaded, [lite-jar.md](lite-jar.md)) calls `ConfigModules.create(dataDirectory)`, which first
+`NavAuthVelocity.onProxyInitializeEvent` (in the standard jar forwarded by `NavAuthLoader` once the
+libraries are loaded, [standard-and-fat-jar.md](standard-and-fat-jar.md)) calls `ConfigModules.create(dataDirectory)`, which first
 runs the config migrations ([below](#config-versions-and-migrations)) and then returns one
 `YamlConfigModule` per file; they are installed right after `PluginDirectoryModule`, before every
 other module. The module does all the work in `configure()`:

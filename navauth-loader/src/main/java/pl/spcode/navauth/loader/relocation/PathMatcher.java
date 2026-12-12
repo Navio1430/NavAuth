@@ -25,7 +25,7 @@ import java.util.StringTokenizer;
 /**
  * The include and exclude matching of the build's relocation rules (Ant-style paths with {@code /},
  * case-sensitive, {@code %regex[...]} and {@code %ant[...]} prefixes), so a rule matches here
- * exactly the names it matched when the full jar was built.
+ * exactly the names it matched when the fat jar was built.
  */
 final class PathMatcher {
 

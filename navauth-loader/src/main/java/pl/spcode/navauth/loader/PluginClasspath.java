@@ -25,7 +25,7 @@ import pl.spcode.navauth.loader.library.LibraryLoadException;
 
 /**
  * Adds the relocated libraries to NavAuth's own plugin class loader, so NavAuth's classes and the
- * plugins that depend on NavAuth see them as in the full jar.
+ * plugins that depend on NavAuth see them as in the fat jar.
  *
  * <p>{@code PluginManager.addToClasspath} needs the plugin instance Velocity registers after the
  * constructor; the libraries must be there earlier (plugins that depend on NavAuth are created
@@ -45,7 +45,7 @@ final class PluginClasspath {
       throw new LibraryLoadException(
           "this Velocity version does not let NavAuth add its libraries ("
               + pluginClassLoader.getClass().getName()
-              + " has no addPath); use the full NavAuth jar",
+              + " has no addPath); use the fat NavAuth jar",
           e);
     }
     for (Path jar : jars) {

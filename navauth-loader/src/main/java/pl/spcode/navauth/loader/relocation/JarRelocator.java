@@ -48,7 +48,7 @@ import org.objectweb.asm.commons.ClassRemapper;
 
 /**
  * Writes a library jar with the build's relocation rules applied, as the build's shading does for
- * the full jar: classes remapped, resource paths relocated, service files renamed and rewritten,
+ * the fat jar: classes remapped, resource paths relocated, service files renamed and rewritten,
  * excluded entries dropped, a minimal manifest. The output is the same for the same input and
  * rules, so its digest can be pinned at build time.
  *
@@ -210,7 +210,7 @@ public final class JarRelocator {
       ZipOutputStream out, String name, byte[] bytes, Set<String> written, List<String> order)
       throws IOException {
     if (!written.add(name)) {
-      // the first entry of a name wins, as in the full jar
+      // the first entry of a name wins, as in the fat jar
       return;
     }
     order.add(name);

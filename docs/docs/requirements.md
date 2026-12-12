@@ -6,7 +6,7 @@
 - You can use [PicoLimbo velocity plugin](https://modrinth.com/plugin/picolimbo-java-wrapper) for simplicity.
 - Optional: [PacketEvents](https://modrinth.com/plugin/packetevents) on the proxy, for the
   [2FA setup](/general/2fa#enabling-2fa) (players scan a QR code on a map).
-- Only with the [lite jar](/general/full-and-lite-jar): HTTPS access to Maven Central (or a mirror)
+- Only with the [standard jar](/general/standard-and-fat-jar): HTTPS access to Maven Central (or a mirror)
   on the first start and after updates.
 
 ::: danger

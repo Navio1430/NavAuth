@@ -27,8 +27,8 @@ ajqueue-api = "2.9.1"
 netty = "4.2.17.Final"
 # optional plugin (QR code maps)
 packetevents = "2.14.0"
-# lite jar: relocates the downloaded libraries at runtime. Same ASM as Shadow's relocation (9.10.x),
-# so the runtime relocation reproduces the full jar's classes byte for byte; update with Shadow
+# standard jar: relocates the downloaded libraries at runtime. Same ASM as Shadow's relocation (9.10.x),
+# so the runtime relocation reproduces the fat jar's classes byte for byte; update with Shadow
 asm = "9.10.1"
 # plugins
 shadow = "9.6.1"

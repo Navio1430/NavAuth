@@ -43,8 +43,8 @@ public record LoaderSettings(List<Repository> repositories, boolean download) {
 
   static final String DEFAULT_FILE =
       """
-      # Library downloads of the lite NavAuth jar (navauth-velocity-<version>-lite.jar).
-      # The full jar needs no downloads and ignores this file.
+      # Library downloads of the standard NavAuth jar (navauth-velocity-<version>.jar).
+      # The fat jar needs no downloads and ignores this file.
       #
       # Every library is checked against a SHA-256 built into the NavAuth jar, wherever it comes
       # from: a file that does not match is never used. A system property overrides a value here,

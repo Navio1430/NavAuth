@@ -42,23 +42,23 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 
 /**
- * Builds the lite jar from the full jar: every entry of the full jar except those a downloaded
+ * Builds the standard jar from the fat jar: every entry of the fat jar except those a downloaded
  * library provides with the same bytes after relocation, plus the loader, its
  * `velocity-plugin.json` and `META-INF/navauth/libraries.json`.
  *
  * Fails when the two flavours would differ:
  * - a class of a downloaded library is not reproduced byte for byte by the runtime relocation;
- * - a downloaded library would add an entry (or a service provider) the full jar does not have.
+ * - a downloaded library would add an entry (or a service provider) the fat jar does not have.
  *
- * With the lite jar first on the class path and the libraries after it in the full jar's order,
- * every name NavAuth can load resolves to the same bytes as in the full jar.
+ * With the standard jar first on the class path and the libraries after it in the fat jar's order,
+ * every name NavAuth can load resolves to the same bytes as in the fat jar.
  */
 @CacheableTask
-abstract class LiteJarTask : DefaultTask() {
+abstract class StandardJarTask : DefaultTask() {
 
   @get:InputFile
   @get:PathSensitive(PathSensitivity.NONE)
-  abstract val fullJar: RegularFileProperty
+  abstract val fatJar: RegularFileProperty
 
   @get:InputFile
   @get:PathSensitive(PathSensitivity.NONE)
@@ -72,7 +72,7 @@ abstract class LiteJarTask : DefaultTask() {
 
   @get:Input abstract val loaderMainClass: Property<String>
 
-  @get:OutputFile abstract val liteJar: RegularFileProperty
+  @get:OutputFile abstract val standardJar: RegularFileProperty
 
   @TaskAction
   fun build() {
@@ -86,9 +86,9 @@ abstract class LiteJarTask : DefaultTask() {
       }
 
     val problems = mutableListOf<String>()
-    ZipFile(fullJar.get().asFile).use { full ->
-      val fullEntries =
-        full.entries().asSequence().filterNot { it.isDirectory }.associateBy { it.name }
+    ZipFile(fatJar.get().asFile).use { fat ->
+      val fatEntries =
+        fat.entries().asSequence().filterNot { it.isDirectory }.associateBy { it.name }
       val libraries = downloaded.map { ZipFile(it) }
       try {
         // first downloaded library that has a name, in class path order
@@ -99,33 +99,33 @@ abstract class LiteJarTask : DefaultTask() {
           }
         }
 
-        checkNoExtraEntries(full, fullEntries, libraries, downloaded, problems)
+        checkNoExtraEntries(fat, fatEntries, libraries, downloaded, problems)
 
         val kept = mutableListOf<ZipEntry>()
-        for (entry in fullEntries.values) {
+        for (entry in fatEntries.values) {
           val index = provider[entry.name]
           val providedSame =
             index != null &&
               entry.name != MANIFEST &&
-              sameBytes(full, entry, libraries[index], libraries[index].getEntry(entry.name))
+              sameBytes(fat, entry, libraries[index], libraries[index].getEntry(entry.name))
           if (providedSame) continue
           if (index != null && entry.name.endsWith(".class")) {
             problems +=
-              "${entry.name}: the runtime relocation of ${downloaded[index].name} differs from the full jar"
+              "${entry.name}: the runtime relocation of ${downloaded[index].name} differs from the fat jar"
           }
           kept += entry
         }
 
         if (problems.isNotEmpty()) {
           throw GradleException(
-            "The lite jar would not behave like the full jar:\n  " +
+            "The standard jar would not behave like the fat jar:\n  " +
               problems.take(50).joinToString("\n  ") +
               (if (problems.size > 50) "\n  ... ${problems.size - 50} more" else "")
           )
         }
-        writeLiteJar(full, kept, manifest)
+        writeStandardJar(fat, kept, manifest)
         logger.lifecycle(
-          "Lite jar: ${kept.size} of ${fullEntries.size} files of the full jar, " +
+          "Standard jar: ${kept.size} of ${fatEntries.size} files of the fat jar, " +
             "${libraries.size} libraries downloaded at runtime"
         )
       } finally {
@@ -134,10 +134,10 @@ abstract class LiteJarTask : DefaultTask() {
     }
   }
 
-  /** Nothing a downloaded library adds may be missing from the full jar. */
+  /** Nothing a downloaded library adds may be missing from the fat jar. */
   private fun checkNoExtraEntries(
-    full: ZipFile,
-    fullEntries: Map<String, ZipEntry>,
+    fat: ZipFile,
+    fatEntries: Map<String, ZipEntry>,
     libraries: List<ZipFile>,
     files: List<File>,
     problems: MutableList<String>,
@@ -145,12 +145,12 @@ abstract class LiteJarTask : DefaultTask() {
     libraries.forEachIndexed { index, zip ->
       for (entry in zip.entries().asSequence().filterNot { it.isDirectory }) {
         if (entry.name == MANIFEST) continue
-        val fullEntry = fullEntries[entry.name]
-        if (fullEntry == null) {
-          problems += "${files[index].name} adds ${entry.name}, which the full jar does not have"
+        val fatEntry = fatEntries[entry.name]
+        if (fatEntry == null) {
+          problems += "${files[index].name} adds ${entry.name}, which the fat jar does not have"
         } else if (entry.name.startsWith(SERVICES)) {
-          val fullProviders = providers(full, fullEntry)
-          val extra = providers(zip, entry) - fullProviders
+          val fatProviders = providers(fat, fatEntry)
+          val extra = providers(zip, entry) - fatProviders
           if (extra.isNotEmpty()) {
             problems += "${files[index].name} adds providers $extra to ${entry.name}"
           }
@@ -172,13 +172,13 @@ abstract class LiteJarTask : DefaultTask() {
     return bytesA.contentEquals(bytesB)
   }
 
-  private fun writeLiteJar(full: ZipFile, kept: List<ZipEntry>, manifest: Map<String, Any?>) {
-    val output = liteJar.get().asFile
+  private fun writeStandardJar(fat: ZipFile, kept: List<ZipEntry>, manifest: Map<String, Any?>) {
+    val output = standardJar.get().asFile
     output.parentFile.mkdirs()
     val written = linkedSetOf<String>()
     ZipOutputStream(output.outputStream().buffered()).use { out ->
       fun put(name: String, bytes: ByteArray) {
-        if (!written.add(name)) throw GradleException("the lite jar would have $name twice")
+        if (!written.add(name)) throw GradleException("the standard jar would have $name twice")
         val entry = ZipEntry(name)
         entry.timeLocal = ENTRY_TIME
         out.putNextEntry(entry)
@@ -188,12 +188,12 @@ abstract class LiteJarTask : DefaultTask() {
 
       for (entry in kept) {
         if (entry.name == PLUGIN_JSON) continue
-        put(entry.name, full.getInputStream(entry).use { it.readBytes() })
+        put(entry.name, fat.getInputStream(entry).use { it.readBytes() })
       }
 
       @Suppress("UNCHECKED_CAST")
       val plugin =
-        (JsonSlurper().parse(full.getInputStream(full.getEntry(PLUGIN_JSON))) as Map<String, Any?>)
+        (JsonSlurper().parse(fat.getInputStream(fat.getEntry(PLUGIN_JSON))) as Map<String, Any?>)
           .toMutableMap()
       plugin["main"] = loaderMainClass.get()
       put(PLUGIN_JSON, JsonOutput.toJson(plugin).toByteArray())

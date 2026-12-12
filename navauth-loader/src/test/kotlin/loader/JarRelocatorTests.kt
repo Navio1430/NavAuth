@@ -37,7 +37,7 @@ import pl.spcode.navauth.loader.relocation.JarRelocator
 
 /**
  * The runtime relocation follows the build's shading rules (TESTING.md section V); the build
- * compares every class of the real libraries with the full jar byte for byte.
+ * compares every class of the real libraries with the fat jar byte for byte.
  */
 class JarRelocatorTests :
   FunSpec({
