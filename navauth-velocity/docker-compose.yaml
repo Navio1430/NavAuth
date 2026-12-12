@@ -15,6 +15,10 @@ services:
       - "5005:5005"
     environment:
       - TYPE=VELOCITY
+      # 4.3.2 build 59 is the first Velocity build with Minecraft 26.4 (and its key exchange);
+      # "latest" picks the newest stable release, 4.3.1, which has neither
+      - VELOCITY_VERSION=4.3.2-SNAPSHOT
+      - VELOCITY_BUILD_ID=59
       - EULA=TRUE
       - JVM_OPTS=-Dlog4j.configurationFile=log4j2.xml
       - JVM_XX_OPTS=-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005
