@@ -29,14 +29,16 @@ game and the proxy agree on a secret key while he joins, and the café sees only
 
 ## Enabling it
 
-Offline encryption is off by default. Switch it on in `config.yml`:
+Offline encryption is on by default, also after an update from an older NavAuth. It is set in
+`config.yml`:
 
 ```yml
 offlineEncryptionConfig:
   enabled: true
 ```
 
-Then restart the proxy (`/navauth reload` does not apply it). The log shows:
+`enabled: false` switches it off. Restart the proxy to apply a change (`/navauth reload` does not
+apply it). With it on, the log shows:
 
 ```
 Offline encryption enabled: cracked players on Minecraft 1.20.5 to 26.4 get an encrypted connection

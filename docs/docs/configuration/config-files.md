@@ -36,7 +36,7 @@ prompts in `messages.yml` still say `/login` and `/register` until you change th
 | `mojangAPIConfig` | the profile APIs that tell whether a name is premium, and how long their answers are kept ([premium name lookups](/configuration/premium-name-lookups)) |
 | `redisConfig` | the optional Redis server shared by your proxies, off by default ([caching and Redis](/configuration/caching-and-redis)) |
 | `databaseCacheConfig` | the accounts cache ([caching and Redis](/configuration/caching-and-redis)) |
-| `offlineEncryptionConfig` | encrypted connections for cracked players, off by default ([offline encryption](/general/offline-encryption)) |
+| `offlineEncryptionConfig` | encrypted connections for cracked players, on by default ([offline encryption](/general/offline-encryption)) |
 
 ## configVersion
 
@@ -51,8 +51,7 @@ NavAuth renames it to `config.yml`. Nothing has to be done by hand:
 
 - `config.yml` gets every key and section of `general.yml` with your values exactly as you set
   them, also keys NavAuth does not know, plus `configVersion: 1` and the keys and sections added
-  since, with defaults that keep NavAuth working as before (Redis and offline encryption off, for
-  example).
+  since, with their defaults (Redis off, offline encryption on, for example).
 - The old `general.yml` is then renamed to `general.yml.bak-before-v1`, unchanged. The log says
   `Config migration 1 done` with the name of the backup. Nothing named `general.yml` is left, so
   you cannot edit the old file by mistake. Delete the backup once you no longer want to go back.

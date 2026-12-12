@@ -32,12 +32,6 @@ import pl.spcode.navauth.common.infra.database.DatabaseConfig
 open class GeneralConfig : OkaeriConfig() {
 
   @Comment(
-    "Layout version of this file. Do not change it: NavAuth updates older config files on start",
-    "(it moves or renames settings) and then sets it.",
-  )
-  var configVersion: Int = ConfigMigrations.LATEST_VERSION
-
-  @Comment(
     "Database connection config",
     "https://navio1430.github.io/NavAuth/docs/general/database.html",
   )
@@ -128,9 +122,10 @@ open class GeneralConfig : OkaeriConfig() {
   var mojangAPIConfig: MojangAPIConfig = MojangAPIConfig()
 
   @Comment(
-    "Redis config: optional, recommended for networks with several proxies. Every proxy then shares",
-    "the premium name answers, and an account change on one proxy reaches the caches of the others",
-    "at once. Account data and passwords never go to Redis. Changes need a restart.",
+    "Redis config: optional. The premium name answers are kept in Redis, so they survive a proxy",
+    "restart and fewer lookups are needed when a profile API is slow or down. With several proxies",
+    "every proxy shares them, and an account change on one proxy reaches the caches of the others at",
+    "once. Account data and passwords never go to Redis. Restart the proxy to apply a change.",
     "https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html",
   )
   var redisConfig: RedisConfig = RedisConfig()
@@ -138,7 +133,7 @@ open class GeneralConfig : OkaeriConfig() {
   @Comment(
     "Database read cache config: accounts read during joins and by /lookup are kept in the proxy's",
     "memory. Passwords, 2FA, premium switches, registrations and commands that change accounts",
-    "always read the database. Changes need a restart.",
+    "always read the database. Restart the proxy to apply a change.",
     "https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html",
   )
   var databaseCacheConfig: DatabaseCacheConfig = DatabaseCacheConfig()
@@ -148,4 +143,10 @@ open class GeneralConfig : OkaeriConfig() {
     "https://navio1430.github.io/NavAuth/docs/general/offline-encryption.html",
   )
   var offlineEncryptionConfig: OfflineEncryptionConfig = OfflineEncryptionConfig()
+
+  @Comment(
+    "Layout version of this file. Do not change it: NavAuth updates older config files on start",
+    "(it moves or renames settings) and then sets it.",
+  )
+  var configVersion: Int = ConfigMigrations.LATEST_VERSION
 }

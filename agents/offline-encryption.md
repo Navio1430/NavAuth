@@ -15,7 +15,7 @@ User docs: `docs/docs/general/offline-encryption.md`.
 
 | Path | What |
 | --- | --- |
-| `common/config/OfflineEncryptionConfig.kt` | section `offlineEncryptionConfig` of `config.yml`: `enabled` (default `false`, read at startup only) |
+| `common/config/OfflineEncryptionConfig.kt` | section `offlineEncryptionConfig` of `config.yml`: `enabled` (default `true`, also for installs updated from a release without it; read at startup only) |
 | `common/config/MessagesConfig.kt` | `offlineEncryptionFailedKickMessage`; `multification.connectionEncryptedInfo`, `connectionNotEncryptedInfo` |
 | `velocity/module/OfflineEncryptionModule.kt` | provides the `OfflineEncryptionRuntime` singleton (`DISABLED` when `enabled: false`) |
 | `velocity/infra/offlineencryption/OfflineEncryptionRuntime.kt` | startup: finds Velocity's internals, creates the first RSA key pair |

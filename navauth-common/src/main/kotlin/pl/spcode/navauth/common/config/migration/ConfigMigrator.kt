@@ -215,7 +215,8 @@ internal constructor(
     val tuples = document.value
     val index = tuples.indexOfFirst { ConfigYaml.keyOf(it) == VERSION_KEY }
     tuples.removeIf { ConfigYaml.keyOf(it) == VERSION_KEY }
-    tuples.add(if (index >= 0) index else 0, tuple)
+    // a missing configVersion goes last, where config.yml has it
+    tuples.add(if (index >= 0) index else tuples.size, tuple)
   }
 
   /**

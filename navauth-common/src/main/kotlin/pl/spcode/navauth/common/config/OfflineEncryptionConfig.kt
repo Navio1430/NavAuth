@@ -31,5 +31,5 @@ class OfflineEncryptionConfig : OkaeriConfig() {
     "players still log in with their password) and it does not stop someone who can change the",
     "traffic. Older games join unencrypted, as before. Restart the proxy to apply.",
   )
-  var enabled = false
+  var enabled = true
 }

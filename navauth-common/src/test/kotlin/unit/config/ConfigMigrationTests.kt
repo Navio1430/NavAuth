@@ -129,7 +129,7 @@ class ConfigMigrationTests :
       injector.getInstance(GeneralConfig::class.java).configVersion shouldBe
         ConfigMigrations.LATEST_VERSION
       data(folder, "config.yml")["configVersion"] shouldBe ConfigMigrations.LATEST_VERSION
-      Files.readAllLines(folder.resolve("config.yml")).first { !it.startsWith("#") } shouldBe
+      Files.readAllLines(folder.resolve("config.yml")).last { it.isNotBlank() } shouldBe
         "configVersion: 1"
       injector.getInstance(DatabaseConfig::class.java).driverType shouldBe
         DatabaseDriverType.H2_FILE

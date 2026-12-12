@@ -120,7 +120,7 @@ class default; not a whole number of 0 or more: `ConfigMigrationException`.
    shares or mounts `config.yml` instead; a `config.yml` is never refused (its steps write in
    place through links and mounts).
 5. Every step of `ConfigMigrations.ALL` above the version runs in order on the one in-memory tree.
-   After each step `config.yml` is written with `configVersion: N` (first key when it was missing).
+   After each step `config.yml` is written with `configVersion: N` (last key when it was missing, where `GeneralConfig` declares it).
    When the step read `general.yml`, that write comes first, with the permissions of `general.yml`,
    and `general.yml` is then moved to `general.yml.bak-before-v1` (last; a backup with the same
    bytes is reused and `general.yml` deleted; a different file of that name is never replaced:

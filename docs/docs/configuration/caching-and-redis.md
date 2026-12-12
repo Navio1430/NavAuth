@@ -6,9 +6,15 @@ NavAuth keeps two caches in the proxy's memory, so that joins need fewer request
   [profile APIs](/configuration/premium-name-lookups) said.
 - **Accounts:** accounts read from the database while players join, and by `/lookup`.
 
-Both work without anything else. **Redis is optional, and recommended**: with it, every proxy of
-your network shares the premium answers (also after a restart), and when an account changes on one
-proxy, every other proxy forgets its copy at once. **With several proxies, use Redis.**
+Both work without anything else. **Redis is optional.** With Redis the premium answers are kept
+outside the proxy:
+
+- **One proxy:** the answers survive a restart or a crash of the proxy, so after it the proxy does
+  not have to ask the profile APIs again for every player, and joins keep working with fewer
+  lookups when an API is slow, rate-limited or down.
+- **Several proxies:** every proxy of your network also shares the answers, and when an account
+  changes on one proxy, every other proxy forgets its copy at once. **With several proxies, use
+  Redis.**
 
 Example: Steve joins proxy A. A asks the profile APIs once and stores the answer in Redis. When
 Steve joins proxy B a minute later, B reads the answer from Redis instead of asking the APIs again.
@@ -104,7 +110,8 @@ redisConfig:
 | `connectTimeout` | `2s` | how long a connection attempt may take |
 | `commandTimeout` | `500ms` | how long NavAuth waits for one answer; a slower Redis is skipped |
 
-Changes to `redisConfig` and `databaseCacheConfig` need a restart.
+Restart the proxy to apply a change to `redisConfig` or `databaseCacheConfig` (`/navauth reload`
+does not apply it).
 
 ### Setting it up for several proxies
 

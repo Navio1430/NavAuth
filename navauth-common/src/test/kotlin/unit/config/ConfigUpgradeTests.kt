@@ -175,7 +175,7 @@ class ConfigUpgradeTests :
       }
       injector.getInstance(OfflineEncryptionConfig::class.java).apply {
         this shouldBe general.offlineEncryptionConfig
-        enabled shouldBe false
+        enabled shouldBe true
       }
     }
 
@@ -213,7 +213,9 @@ class ConfigUpgradeTests :
         val config = data(folder, "config.yml")
         assertKept(old.filterKeys { it != "configVersion" }, config)
         config["configVersion"] shouldBe 1
-        config.keys.first() shouldBe "configVersion"
+        // last of the keys NavAuth knows; keys it does not know (sessionsConfig of 0.3.0) follow
+        config.keys.toList().let { it[it.indexOf("offlineEncryptionConfig") + 1] } shouldBe
+          "configVersion"
         if ("sessionsConfig" in old) ("sessionsConfig" in config) shouldBe true
       }
 
@@ -249,7 +251,7 @@ class ConfigUpgradeTests :
         )
       config["redisConfig"].asMap()["enabled"] shouldBe false
       config["databaseCacheConfig"].asMap()["enabled"] shouldBe true
-      config["offlineEncryptionConfig"] shouldBe mapOf("enabled" to false)
+      config["offlineEncryptionConfig"] shouldBe mapOf("enabled" to true)
       // top-level as in 0.4.0, not inside passwordsConfig
       config["encryptionQueueConfig"].asMap()["encryptionQueueMaxThreads"] shouldBe 6
       ("encryptionQueueConfig" in config["passwordsConfig"].asMap()) shouldBe false
@@ -284,7 +286,7 @@ class ConfigUpgradeTests :
         .joinToString("\n")
     }
 
-    test("an install from before offline encryption gets it switched off; nothing else changes") {
+    test("an install from before offline encryption gets it switched on; nothing else changes") {
       val folder = pluginFolderWith("general-0.5.0-dev.yml")
       start(folder)
       // the files of the release before offline encryption
@@ -306,9 +308,9 @@ class ConfigUpgradeTests :
 
       val injector = start(folder)
 
-      injector.getInstance(OfflineEncryptionConfig::class.java).enabled shouldBe false
+      injector.getInstance(OfflineEncryptionConfig::class.java).enabled shouldBe true
       data(folder, "config.yml") shouldBe
-        configBefore + ("offlineEncryptionConfig" to mapOf("enabled" to false))
+        configBefore + ("offlineEncryptionConfig" to mapOf("enabled" to true))
       val after = snapshot(folder)
       after.keys shouldBe before.keys
       after.filterKeys { it != "messages.yml" && it != "config.yml" } shouldBe

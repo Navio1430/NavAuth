@@ -155,7 +155,7 @@
 ```diff
 + Cracked players on Minecraft 1.20.5 to 26.4 can get an encrypted connection without Mojang, like
   premium players: their passwords, 2FA codes and chat can no longer be read by people watching the
-  network. Off by default: enabled in offlineEncryptionConfig. It is not identity: an encrypted
+  network. On by default: offlineEncryptionConfig.enabled. It is not identity: an encrypted
   cracked player still logs in with a password and is never treated as premium
 + Minecraft 26.4 players get the new key exchange of 26.4. It needs a Velocity build with 26.4
   support (Velocity 4.3.2 build 59 or newer); on an older build only 26.4 players join unencrypted,
@@ -338,10 +338,11 @@
   needs nothing. Modrinth's main file, and so tools that update from Modrinth, now give the
   downloading jar. Plugins that use the NavAuth plugin instance instead of the API get the library
   loader with navauth-velocity-X.Y.Z.jar.
-- Offline encryption is off after the update. To encrypt cracked players on 1.20.5 and newer, set
-  `enabled: true` in `offlineEncryptionConfig` and restart. Read the
+- **Offline encryption is on after the update:** cracked players on 1.20.5 and newer get an
+  encrypted connection. Read the
   [offline encryption](https://navio1430.github.io/NavAuth/docs/general/offline-encryption.html)
-  page first (do not combine it with another plugin that encrypts offline players).
+  page: do not combine it with another plugin that encrypts offline players. To keep the old
+  behaviour, set `enabled: false` in `offlineEncryptionConfig` and restart.
 
 
 ## 0.4.0
