@@ -47,12 +47,23 @@ Offline encryption enabled: cracked players on Minecraft 1.20.5 to 26.3 get an e
 | --- | --- |
 | premium, any version | encrypted by the Mojang login, as always |
 | cracked, Minecraft 1.20.5 to 26.3 | encrypted by NavAuth |
-| cracked, older than 1.20.5 | not encrypted: these versions cannot do it. They join as before |
+| cracked, older than 1.20.5 | not encrypted: these versions cannot do it ([why](#why-only-1-20-5-and-newer)). They join as before |
 | cracked, a version newer than this NavAuth knows | not encrypted until a NavAuth update adds the version |
 | cracked, version translated by ViaVersion on the proxy | not encrypted ([ViaVersion](#viaversion)) |
 
 A player who is not encrypted joins exactly as without the feature. Nobody is locked out because
 the feature is on.
+
+### Why only 1.20.5 and newer
+
+Offline encryption works only for cracked players on Minecraft **1.20.5 or newer** (1.20.6 too,
+which speaks the same protocol). This is a limit of the game, not of NavAuth:
+
+- When a server asks a game older than 1.20.5 to encrypt the connection, the game always contacts
+  Mojang first to prove the account. A cracked account cannot pass that check, so the game would
+  refuse to join. NavAuth never asks these versions; they join unencrypted as before.
+- Since 1.20.5 the server's request can say "do not contact Mojang". The game then sets up the
+  secret key with the proxy alone, which is what NavAuth uses.
 
 On Minecraft 1.20.5 to 26.1 an encrypted cracked player also sees player heads in the tab list,
 because these versions show heads on encrypted connections. Newer versions do not.
