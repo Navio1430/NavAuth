@@ -39,7 +39,6 @@ class CacheInvalidationBusTest :
           Invalidation.Profiles(null),
           Invalidation.Users(uuid, listOf("name:steve", "mojang:$uuid")),
           Invalidation.Users(null),
-          Invalidation.UserName("steve"),
         )
         .forEach { proxyB.decode(proxyA.encode(it)) shouldBe it }
     }

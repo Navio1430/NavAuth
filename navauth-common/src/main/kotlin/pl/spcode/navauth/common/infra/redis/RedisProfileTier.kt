@@ -72,10 +72,6 @@ constructor(private val redis: SharedRedis, private val bus: CacheInvalidationBu
     redis.delete(KEY_PREFIX + key)
   }
 
-  override fun deleteAll(then: () -> Unit) {
-    redis.deleteByPrefix(KEY_PREFIX, then)
-  }
-
   override fun publishInvalidation(key: String?) {
     bus.publish(Invalidation.Profiles(key))
   }

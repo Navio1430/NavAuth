@@ -105,7 +105,6 @@ class DatabaseReadCache(
           val uuid = invalidation.uuid
           if (uuid == null) invalidateAll() else invalidateUser(UserUuid(uuid), invalidation.keys)
         }
-        is Invalidation.UserName -> invalidateName(invalidation.name)
         is Invalidation.Profiles -> {}
       }
     }
@@ -198,26 +197,6 @@ class DatabaseReadCache(
     }
   }
 
-  /**
-   * Drops the name [name] on this proxy, and the account it points to: for a name the database no
-   * longer has, whose account is unknown.
-   */
-  fun invalidateName(name: String) {
-    val key = nameKey(name)
-    synchronized(lock) {
-      generation++
-      val uuid = (entries.getIfPresent(key) as? Pointer)?.uuid
-      if (uuid != null) {
-        (entries.getIfPresent(uuidKey(uuid)) as? Row)?.user?.let {
-          entries.invalidateAll(keysOf(it))
-        }
-        entries.invalidate(uuidKey(uuid))
-        entries.invalidate(credentialsKey(uuid))
-      }
-      entries.invalidate(key)
-    }
-  }
-
   /** Drops everything on this proxy. */
   fun invalidateAll() {
     synchronized(lock) {
@@ -230,12 +209,6 @@ class DatabaseReadCache(
   fun changed(uuid: UserUuid, keys: Collection<String>) {
     invalidateUser(uuid, keys)
     bus.publish(Invalidation.Users(uuid.value, keys.toList()))
-  }
-
-  /** Drops [name] and the account it points to here and on every other proxy. */
-  fun changedName(name: String) {
-    invalidateName(name)
-    bus.publish(Invalidation.UserName(name.lowercase()))
   }
 
   /** After changes of many accounts (an import) or outside NavAuth: drops everything everywhere. */

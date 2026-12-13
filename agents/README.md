@@ -14,7 +14,7 @@ Paths are shortened: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/na
 | [architecture.md](architecture.md) | modules, layers, Guice modules, plugin startup and shutdown |
 | [login-flow.md](login-flow.md) | PreLogin → GameProfileRequest → LoginEvent → PostLogin, username resolution, handshake and auth sessions, limbo and initial server, chat and command blocking |
 | [accounts.md](accounts.md) | users, premium/cracked accounts, UUIDs, credentials, hashing, rehash on login, encryption queue, 2FA, account commands |
-| [persistence.md](persistence.md) | Exposed tables and repositories, transactions, `DatabaseManager`, Flyway migrations, schema constraints and the account cleanup (`/navauth db`), dialect traps, database rules |
+| [persistence.md](persistence.md) | Exposed tables and repositories, transactions, `DatabaseManager`, Flyway migrations, schema constraints and the account cleanup approved before version 4, dialect traps, database rules |
 | [configs-and-messages.md](configs-and-messages.md) | the config files (`config.yml` with its sections, `messages.yml`, `commands.yml`, `migration.yml`), config versions and migrations, messages and multification |
 | [commands-and-permissions.md](commands-and-permissions.md) | LiteCommands, every command and permission, commands allowed before login |
 | [offline-encryption.md](offline-encryption.md) | encrypting cracked players' connections without Mojang (`offlineEncryptionConfig` of `config.yml`), the Velocity internals it uses, the join notices |

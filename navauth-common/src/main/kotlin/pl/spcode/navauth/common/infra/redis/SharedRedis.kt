@@ -59,12 +59,6 @@ interface SharedRedis : AutoCloseable {
   fun delete(key: String)
 
   /**
-   * Deletes every key starting with [keyPrefix]; does not wait. [then] runs once the keys are
-   * deleted, or deleting them failed.
-   */
-  fun deleteByPrefix(keyPrefix: String, then: () -> Unit = {})
-
-  /**
    * Sends [message] to the invalidation channel of every proxy (this one included); does not wait.
    * A message Redis does not take is remembered as lost: [Listener.onPublishRecovered] runs once
    * Redis answers again.
@@ -126,10 +120,6 @@ object DisabledRedis : SharedRedis {
   override fun set(key: String, value: String, ttl: Duration) {}
 
   override fun delete(key: String) {}
-
-  override fun deleteByPrefix(keyPrefix: String, then: () -> Unit) {
-    then()
-  }
 
   override fun publish(message: String) {}
 

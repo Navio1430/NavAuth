@@ -115,10 +115,9 @@ closed and no message was lost.
 **Calls.** `get` sends `GET` and `PTTL` together and waits at most `commandTimeout`; it is skipped
 (a miss) inside an Exposed transaction, so no pool connection waits for Redis. `set` (`PX`),
 `delete` (`UNLINK`) and `publish` are sent without waiting, on one connection and so in order.
-`deleteByPrefix(prefix, then)` runs `SCAN MATCH <prefix>*` and `UNLINK` on the Redis thread, then
-`then` (also after a failure): `ProfileCache.invalidateAll` publishes `profiles` from there, so no
-proxy refills its memory from keys not deleted yet. Three failures in a row open the
-`CircuitBreaker`: no calls for 30 s (one warning), then one trial; a success closes it (one info).
+Nothing deletes keys in bulk: a profile answer leaves Redis when its TTL ends. Three failures in a
+row open the `CircuitBreaker`: no calls for 30 s (one warning), then one trial; a success closes it
+(one info).
 
 **Lost messages.** A `publish` dropped (not connected, circuit open) or failed sets `publishLost`:
 `publishing` turns false, so this proxy's own cache is not `coherent` either (one warning until a
@@ -132,15 +131,15 @@ fail too, the flag is set again and the next check retries.
 | What | Format |
 | --- | --- |
 | profile answer | key `<keyPrefix>profile:v1:<name.lowercase()>`, `PX` = the answer's TTL, value `{"s":"found","id":"<uuid>","name":"<Mojang spelling>","src":"PLAYERDB\|MINETOOLS\|MOJANG\|VERIFIED","at":<epoch ms>}` or `{"s":"not_found","at":…}` |
-| invalidation | channel `<keyPrefix>invalidate:v1`, `{"v":1,"proxy":"<id>","kind":"profile","name":…}`, `"kind":"profiles"`, `"kind":"user","uuid":…,"keys":[…]`, `"kind":"users"`, `"kind":"user_name","name":…` |
+| invalidation | channel `<keyPrefix>invalidate:v1`, `{"v":1,"proxy":"<id>","kind":"profile","name":…}`, `"kind":"profiles"`, `"kind":"user","uuid":…,"keys":[…]`, `"kind":"users"` |
 
 A profile value is used only when `s` is known, `src` is a `ProfileSource`, `id` a canonical UUID
 and `name` a Minecraft name equal to the key ignoring case; anything else is a miss (one debug
 line). A `user` message carries the uuid and the keys the account has now; the receiving proxy
-drops the keys of its own cached row too, which covers the old name. A `user_name` message
-(`DatabaseReadCache.changedName`, no caller in the plugin today) drops the name pointer and the
-row it points to, for a name the database no longer has. `proxy` is a random id per
-start: a proxy ignores its own messages, messages of another `v` and malformed ones (debug).
+drops the keys of its own cached row too, which covers the old name. `profiles` and `users`
+(drop everything) are sent after lost messages (above); `users` also after an import or a
+transaction that wrote many accounts. `proxy` is a random id per start: a proxy ignores its own
+messages, messages of another `v` and malformed ones (debug).
 
 ## Rules
 

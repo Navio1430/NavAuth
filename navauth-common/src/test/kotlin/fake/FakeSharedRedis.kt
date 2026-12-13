@@ -81,10 +81,6 @@ class FakeSharedRedis internal constructor(private val network: FakeRedisNetwork
 
   override fun delete(key: String) {}
 
-  override fun deleteByPrefix(keyPrefix: String, then: () -> Unit) {
-    then()
-  }
-
   override fun publish(message: String) {
     if (!reachable) {
       if (!lost) {

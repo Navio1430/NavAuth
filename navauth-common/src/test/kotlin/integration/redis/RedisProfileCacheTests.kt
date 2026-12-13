@@ -273,20 +273,6 @@ class RedisProfileCacheTests {
   }
 
   @Test
-  fun `clearing on one proxy clears Redis and the other proxy's memory`() {
-    val config = server.config()
-    val (a, b) = network(config)
-    every { a.mojang.fetchProfileInfo(any()) } answers { profile(firstArg<Any>().toString()) }
-    listOf("Alex", "Steve", "Notch").forEach { a.profiles.fetchProfileInfo(Username(it)) }
-    waitUntil { b.cache.get(Username("alex")) != null && b.cache.get(Username("notch")) != null }
-
-    a.cache.invalidateAll()
-
-    waitUntil { b.cache.get(Username("alex")) == null && b.cache.get(Username("notch")) == null }
-    waitUntil { server.cli("--scan", "--pattern", "${config.keyPrefix}*").isEmpty() }
-  }
-
-  @Test
   fun `forgetting one name drops it on every proxy, other names stay`() {
     val (a, b) = network()
     every { a.mojang.fetchProfileInfo(any()) } answers { profile(firstArg<Any>().toString()) }
@@ -360,7 +346,7 @@ class RedisProfileCacheTests {
 
     a.profiles.fetchProfileInfo(Username("Alex"))
     waitUntil { b.cache.get(Username("alex")) != null }
-    a.cache.invalidateAll()
+    a.cache.invalidate(Username("Alex"))
     waitUntil { b.cache.get(Username("alex")) == null }
     assertEquals(0, a.redis.stats().failures)
   }

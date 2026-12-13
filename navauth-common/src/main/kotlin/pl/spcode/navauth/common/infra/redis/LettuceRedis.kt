@@ -23,8 +23,6 @@ import io.lettuce.core.RedisChannelHandler
 import io.lettuce.core.RedisClient
 import io.lettuce.core.RedisConnectionStateListener
 import io.lettuce.core.RedisURI
-import io.lettuce.core.ScanArgs
-import io.lettuce.core.ScanCursor
 import io.lettuce.core.SetArgs
 import io.lettuce.core.SocketOptions
 import io.lettuce.core.TimeoutOptions
@@ -421,36 +419,6 @@ class LettuceRedis(
     }
   }
 
-  override fun deleteByPrefix(keyPrefix: String, then: () -> Unit) {
-    val commands = connection
-    if (commands == null) {
-      then()
-      return
-    }
-    try {
-      executor.execute {
-        try {
-          val sync = commands.sync()
-          val match = ScanArgs.Builder.matches(escapeGlob(prefix + keyPrefix) + "*").limit(500)
-          var cursor = sync.scan(ScanCursor.INITIAL, match)
-          while (true) {
-            if (cursor.keys.isNotEmpty()) sync.unlink(*cursor.keys.toTypedArray())
-            if (cursor.isFinished) break
-            cursor = sync.scan(cursor, match)
-          }
-          breaker.recordSuccess()
-        } catch (e: Exception) {
-          onFailure("delete", e)
-        } finally {
-          runCatching { then() }.onFailure { logger.warn("A Redis delete callback failed", it) }
-        }
-      }
-    } catch (e: Exception) {
-      // closed meanwhile
-      then()
-    }
-  }
-
   private fun <T> send(
     what: String,
     command: (RedisAsyncCommands<String, String>) -> CompletionStage<T>,
@@ -510,8 +478,5 @@ class LettuceRedis(
   companion object {
     const val DEFAULT_PREFIX = "navauth:"
     const val CHANNEL = "invalidate:v1"
-
-    /** [text] with the glob characters of Redis' MATCH escaped. */
-    fun escapeGlob(text: String): String = text.replace(Regex("([\\\\*?\\[\\]])"), "\\\\$1")
   }
 }

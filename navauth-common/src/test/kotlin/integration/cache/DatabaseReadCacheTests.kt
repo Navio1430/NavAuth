@@ -410,24 +410,6 @@ class DatabaseReadCacheTests {
   }
 
   @Test
-  fun `clearing a name drops whatever a proxy holds under it, also a name the database lost`() {
-    val network = FakeRedisNetwork()
-    val a = Stack(redis = network.proxy())
-    val b = Stack(redis = network.proxy())
-    val steve = cracked("Steve").also { a.users.insert(it) }
-    b.users.findByUsernameIgnoreCaseCached("steve")
-    b.users.findByUserUuidCached(steve.uuid)
-    // renamed by hand in the database: no proxy heard of it
-    behindTheCache.update(steve.withNewUsername(Username("Alex")))
-    assertEquals(steve, b.users.findByUsernameIgnoreCaseCached("steve").value)
-
-    a.cache.changedName("STEVE")
-
-    assertNull(b.users.findByUsernameIgnoreCaseCached("steve").value)
-    assertEquals("Alex", b.users.findByUserUuidCached(steve.uuid).value?.username?.value)
-  }
-
-  @Test
   fun `the cache size limit saturates instead of overflowing`() {
     val config = DatabaseCacheConfig().apply { maxSize = Long.MAX_VALUE / 2 }
     val proxy = Stack(config)

@@ -38,8 +38,6 @@ class FakeSharedProfileTier : SharedProfileTier {
   var failing = false
   /** Runs at the start of every read, as something landing while Redis answers. */
   var beforeGet: () -> Unit = {}
-  /** Runs at every published invalidation. */
-  var onPublish: () -> Unit = {}
   private val listeners = mutableListOf<(String?) -> Unit>()
 
   override fun get(key: String): SharedProfileEntry? {
@@ -59,13 +57,7 @@ class FakeSharedProfileTier : SharedProfileTier {
     entries.remove(key)
   }
 
-  override fun deleteAll(then: () -> Unit) {
-    entries.clear()
-    then()
-  }
-
   override fun publishInvalidation(key: String?) {
-    onPublish()
     published += key
   }
 

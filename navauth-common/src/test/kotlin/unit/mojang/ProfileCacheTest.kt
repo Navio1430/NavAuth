@@ -108,14 +108,6 @@ class ProfileCacheTest :
       cache.invalidate(Username("nonexistent"))
     }
 
-    test("invalidateAll removes every entry") {
-      cache.putFound(username, profile, ProfileSource.MOJANG)
-      cache.putNotFound(Username("other"))
-      cache.invalidateAll()
-      cache.get(username).shouldBeNull()
-      cache.get(Username("other")).shouldBeNull()
-    }
-
     test("found and not-found answers expire after their own TTL") {
       memoryOnly(config(found = Duration.ofMinutes(10), notFound = Duration.ofMinutes(1)))
       cache.putFound(username, profile, ProfileSource.MOJANG)
@@ -272,18 +264,6 @@ class ProfileCacheTest :
       cache.get(username).shouldBeNull()
     }
 
-    test("clearing everything tells the other proxies only after Redis holds no old answer") {
-      withShared()
-      shared.put("test", CachedProfile.Found(profile, ProfileSource.MOJANG), Duration.ofMinutes(5))
-      var entriesWhenPublished: Int? = null
-      shared.onPublish = { entriesWhenPublished = shared.entries.size }
-
-      cache.invalidateAll()
-
-      entriesWhenPublished shouldBe 0
-      shared.published shouldBe listOf(null)
-    }
-
     test("this proxy's own API answer stays trusted for renames") {
       withShared()
       cache.putFound(username, profile, ProfileSource.MINETOOLS)
@@ -291,7 +271,7 @@ class ProfileCacheTest :
         true
     }
 
-    test("invalidate and invalidateAll clear both tiers and tell the other proxies") {
+    test("invalidate clears both tiers and tells the other proxies") {
       withShared()
       cache.putFound(username, profile, ProfileSource.MOJANG)
       cache.putNotFound(Username("other"))
@@ -299,11 +279,7 @@ class ProfileCacheTest :
       cache.invalidate(username)
       shared.entries.keys shouldBe setOf("other")
       shared.published shouldBe listOf("test")
-
-      cache.invalidateAll()
-      shared.entries.keys shouldBe emptySet()
-      shared.published shouldBe listOf("test", null)
-      cache.get(Username("other")).shouldBeNull()
+      cache.get(username).shouldBeNull()
     }
 
     test("another proxy's invalidation drops the copy in memory") {

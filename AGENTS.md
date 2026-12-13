@@ -62,6 +62,21 @@ committed files.
   jar without suffix);
   `./gradlew :navauth-docs-gen:generate` after changing commands, events or migration origins.
 
+## Docs last, then a check
+
+Docs drift when they are written while the code still changes. Every task that changes code ends
+in this order:
+
+1. **Code and tests only** while building: no `docs/docs/`, `agents/`, `CHANGELOG.md` or
+   `TESTING.md` edits yet (a note of what they will need is fine).
+2. **Docs from the final diff:** once the code is done and the tests pass, read the whole
+   `git diff` (and the commits of the task) and only then update `docs/docs/`, `agents/`,
+   `CHANGELOG.md`, `TESTING.md` and generated docs. Search them for every removed or renamed
+   name (classes, functions, commands, permissions, config keys, messages).
+3. **Independent check before the commit:** a read-only agent that did not write the change gets
+   the diff and the changed doc pages, compares every claim with the code and lists mismatches
+   and stale references. Fix them, then commit. The task is not done before steps 2 and 3 ran.
+
 ## Git, versions, changelog
 
 - Each release is developed on a branch named after the version (`0.4.0`). Agents never commit to

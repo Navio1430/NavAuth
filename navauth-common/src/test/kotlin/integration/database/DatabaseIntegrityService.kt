@@ -29,8 +29,8 @@ import pl.spcode.navauth.common.infra.database.integrity.Jdbc
 import pl.spcode.navauth.common.infra.database.integrity.SqlFamily
 
 /**
- * Test helper: the account check ([AccountIntegrity]) on its own transaction, as version 4 runs it
- * inside the migration. Lets the tests count, plan and fix rows on any schema version.
+ * Test helper: the account cleanup ([AccountIntegrity]) on its own transaction, as version 4 runs
+ * it inside the migration. Lets the tests count, plan and fix rows on any schema version.
  */
 @Singleton
 class DatabaseIntegrityService

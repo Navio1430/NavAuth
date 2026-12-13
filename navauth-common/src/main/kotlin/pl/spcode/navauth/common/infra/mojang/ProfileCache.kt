@@ -116,7 +116,8 @@ class ProfileCache(
   @Volatile private var generation = 0L
 
   init {
-    // another proxy changed or cleared a shared entry: drop the copy in memory
+    // another proxy changed a shared entry, or every copy must go (lost messages): drop it in
+    // memory
     shared.onInvalidation { key -> dropFromMemory(key) }
   }
 
@@ -203,13 +204,6 @@ class ProfileCache(
     // sent in this order on one connection: the key is gone before the others hear of it
     shared.delete(key)
     shared.publishInvalidation(key)
-  }
-
-  /** Drops every answer in both tiers and on every proxy. */
-  fun invalidateAll() {
-    dropFromMemory(null)
-    // the others drop their memory copies only once Redis holds no old answer to refill them
-    shared.deleteAll { shared.publishInvalidation(null) }
   }
 
   fun stats(): ProfileCacheStats =

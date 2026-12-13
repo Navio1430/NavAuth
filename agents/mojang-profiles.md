@@ -107,10 +107,10 @@ of the network shares ([caching-and-redis.md](caching-and-redis.md#redis)). Entr
   a trusted answer: when the first pass would rename on an untrusted one, `UsernameResolutionService`
   asks again with `sharedAnswers = false` (memory answers of this proxy, then the APIs) and decides
   on that. `fetchProfileInfo` (commands) never returns an untrusted shared `Found`.
-- **Invalidation:** `invalidate(name)` and `invalidateAll()` drop both tiers on every proxy;
-  `invalidateAll` tells the other proxies once the Redis keys are deleted. Callers:
-  a PreLogin rename that moved an account off a name (`forget(oldName)`); `invalidateAll` has no
-  caller in the plugin today (a received Redis message still runs it).
+- **Invalidation:** `invalidate(name)` drops one name in both tiers and on every proxy; its
+  caller is a PreLogin rename that moved an account off a name (`forget(oldName)`). Nothing drops
+  every answer at once except a received `profiles` message, which clears this proxy's memory
+  only (sent after lost Redis messages, [caching-and-redis.md](caching-and-redis.md)).
 
 ## Where lookups happen
 

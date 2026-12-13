@@ -21,7 +21,6 @@ package unit.redis
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
-import pl.spcode.navauth.common.infra.redis.LettuceRedis
 import pl.spcode.navauth.common.infra.redis.RedisAddress
 
 class RedisAddressTest :
@@ -44,9 +43,5 @@ class RedisAddressTest :
       sanitized shouldNotContain "p%40ss"
       sanitized shouldNotContain "p@ss"
       RedisAddress.sanitize("see redis://x:y@host", emptyList()) shouldBe "see redis://***@host"
-    }
-
-    test("glob characters of the key prefix are escaped for SCAN") {
-      LettuceRedis.escapeGlob("nav*auth?[1]\\:") shouldBe "nav\\*auth\\?\\[1\\]\\\\:"
     }
   })

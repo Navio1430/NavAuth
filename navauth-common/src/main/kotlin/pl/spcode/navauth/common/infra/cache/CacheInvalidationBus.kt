@@ -39,12 +39,6 @@ sealed interface Invalidation {
    * account.
    */
   data class Users(val uuid: UUID?, val keys: List<String> = emptyList()) : Invalidation
-
-  /**
-   * The cached account found under [name] (`name.lowercase()`), whichever it is, and the name
-   * itself: for a name the database no longer has.
-   */
-  data class UserName(val name: String) : Invalidation
 }
 
 /**
@@ -133,10 +127,6 @@ class CacheInvalidationBus @Inject constructor(private val redis: SharedRedis) {
           json.addProperty("kind", "profile")
           json.addProperty("name", invalidation.name)
         }
-      is Invalidation.UserName -> {
-        json.addProperty("kind", "user_name")
-        json.addProperty("name", invalidation.name)
-      }
       is Invalidation.Users ->
         if (invalidation.uuid == null) {
           json.addProperty("kind", "users")
@@ -165,7 +155,6 @@ class CacheInvalidationBus @Inject constructor(private val redis: SharedRedis) {
               json.getAsJsonArray("keys")?.map { it.asString } ?: emptyList(),
             )
           "users" -> Invalidation.Users(null)
-          "user_name" -> Invalidation.UserName(json.get("name").asString.lowercase())
           else -> null
         }
       }
