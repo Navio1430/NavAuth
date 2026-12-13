@@ -58,10 +58,15 @@ object SchemaConstraints {
 
   private val logger: Logger = LoggerFactory.getLogger(SchemaConstraints::class.java)
 
-  /** Resolves the rows that break a constraint, then adds every missing constraint. */
-  fun apply(jdbc: Jdbc) {
+  /**
+   * Resolves the rows that break a constraint, then adds every missing constraint.
+   *
+   * @param verify sees the plan before any change; throws to stop
+   */
+  fun apply(jdbc: Jdbc, verify: (IntegrityPlan) -> Unit = {}) {
     checkPossible(jdbc)
     val plan = AccountIntegrity.plan(jdbc)
+    verify(plan)
     if (!plan.isEmpty) {
       logger.warn(
         "Before the database enforces one account per name and per Mojang UUID, NavAuth " +

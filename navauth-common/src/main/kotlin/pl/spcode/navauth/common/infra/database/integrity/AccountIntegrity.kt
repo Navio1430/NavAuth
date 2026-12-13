@@ -24,8 +24,9 @@ import org.slf4j.LoggerFactory
 /**
  * Finds and resolves account rows that break the rules the schema constraints enforce: one account
  * per name and per Mojang UUID, credentials that belong to an account, and credentials that hold a
- * verifiable password or a 2FA secret. Used by `/navauth db check|fix` and by the migration that
- * adds the constraints, so both resolve the same rows the same way.
+ * verifiable password or a 2FA secret. Used by the migration that adds the constraints (after the
+ * admin approved the plan, [PendingDatabaseChanges]) and by the NavAuth database copy, so both
+ * resolve the same rows the same way.
  *
  * Rules:
  * - Duplicates: the account with the lowest uuid keeps the name or Mojang UUID (the one the lookups

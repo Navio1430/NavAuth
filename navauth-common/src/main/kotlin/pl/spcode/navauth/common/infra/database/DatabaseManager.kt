@@ -28,6 +28,7 @@ import org.jetbrains.exposed.v1.core.SqlLogger
 import org.jetbrains.exposed.v1.core.Transaction
 import org.jetbrains.exposed.v1.core.statements.StatementContext
 import org.jetbrains.exposed.v1.jdbc.Database
+import pl.spcode.navauth.common.infra.database.integrity.PendingDatabaseChanges
 import pl.spcode.navauth.common.shared.PluginDirectory
 
 @Singleton
@@ -130,7 +131,7 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
    */
   fun migrate() {
     if (dataSource.maximumPoolSize >= MIGRATION_CONNECTIONS) {
-      SchemaMigrations.migrate(dataSource, config.driverType)
+      SchemaMigrations.migrate(dataSource, config.driverType, approval = approval())
       return
     }
     // start the plugin's pool first: its idle connection keeps an in-memory database alive after
@@ -140,8 +141,12 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
     dataSource.copyStateTo(migrationConfig)
     migrationConfig.poolName = "${dataSource.poolName}-migration"
     migrationConfig.maximumPoolSize = MIGRATION_CONNECTIONS
-    HikariDataSource(migrationConfig).use { SchemaMigrations.migrate(it, config.driverType) }
+    HikariDataSource(migrationConfig).use {
+      SchemaMigrations.migrate(it, config.driverType, approval = approval())
+    }
   }
+
+  private fun approval() = PendingDatabaseChanges(pluginDirectory.path)
 
   /** Configures the pool, runs the migrations and connects Exposed: the plugin's startup path. */
   fun connectAndInit(poolName: String = "NavAuth-pool") {

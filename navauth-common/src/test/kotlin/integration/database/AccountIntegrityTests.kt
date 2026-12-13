@@ -37,7 +37,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.testcontainers.junit.jupiter.Testcontainers
-import pl.spcode.navauth.common.application.database.DatabaseIntegrityService
 import pl.spcode.navauth.common.infra.cache.DatabaseReadCache
 import pl.spcode.navauth.common.infra.database.DatabaseDriverType
 import pl.spcode.navauth.common.infra.database.DatabaseManager
@@ -51,8 +50,8 @@ import pl.spcode.navauth.common.infra.database.integrity.SchemaConstraints
 import pl.spcode.navauth.common.shared.PluginDirectory
 
 /**
- * The account check and fix (`/navauth db check|fix`) on a schema without constraints (the schema
- * of the release that added the check), seeded with every kind of row the constraints refuse.
+ * The account cleanup (what version 4 runs) on a schema without constraints (the schema of the
+ * release that added the check), seeded with every kind of row the constraints refuse.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 abstract class AccountIntegrityTests {
@@ -366,7 +365,7 @@ abstract class AccountIntegrityTests {
   }
 
   private companion object {
-    /** The release that added the account check: no constraints yet. */
+    /** The release that added the backup table: no constraints yet. */
     const val SCHEMA_WITHOUT_CONSTRAINTS = "3"
   }
 }

@@ -70,35 +70,26 @@ handlers above.
 | `admin/MigrateUserDataAdminCommand` | `/migrateuser <username\|uuid> <newAccountUsername>` | class `navauth.admin.migrateuserdata` | player only |
 | `admin/PlayerLookupAdminCommand` | `/lookup profile <username\|uuid>` | class `navauth.admin.playerlookup` | player only |
 | `admin/ReloadConfigAdminCommand` | `/navauth reload` | method `navauth.admin.reload` | any |
-| `admin/CacheAdminCommand` | `/navauth cache clear [username]`, `/navauth cache stats` | method `navauth.admin.cache` (both) | any |
-| `admin/DatabaseAdminCommand` | `/navauth db check`, `/navauth db fix [--dry-run]` | method `navauth.admin.database` (both) | any |
+| `admin/CacheAdminCommand` | `/navauth cache stats` | method `navauth.admin.cache` | console or RCON only |
 | `root/MigrationRootCommand` | `/migration start` | class `navauth.root` (a literal, not in `Permissions.kt`) | console or RCON only |
 
 - Default `commands.yml` entries: `navauth` (alias `na`), `login` (alias `l`), `register` (alias
   `reg`). Any other code name can be added as a key.
 - `/forcecracked` without a password generates an 8-character one; the console gets it as plain
   text, a player gets `adminCopyPasswordText` (click to copy).
-- `/migration start` checks `CommandSourceUtils.isConsoleOrRcon` in the method and refuses players
-  even when they hold `navauth.root`.
+- `/migration start` and `/navauth cache stats` check `CommandSourceUtils.isConsoleOrRcon` in the
+  method and refuse players even when they hold the node.
 - `user/UnregisterCommand.kt` and `admin/ForceUnregisterAdminCommand.kt` are fully commented out
   and not registered; their nodes are commented out in `Permissions.kt`.
 - What each account command does to stored data: [accounts.md](accounts.md).
-- `/navauth cache clear` drops the cached premium answers and accounts on every proxy (with Redis);
-  with a name, its premium answer and the account that holds the name now in the database
-  ([caching-and-redis.md](caching-and-redis.md)). `/navauth cache stats` reads counters only.
-- `/navauth db check` lists what the account cleanup would change
-  ([persistence.md](persistence.md#account-cleanup-accountintegrity)) and changes nothing;
-  `/navauth db fix --dry-run` does the same and logs every planned change to the console;
-  `/navauth db fix` makes the changes in one transaction (`DatabaseIntegrityService.fix`,
-  synchronized), logs each one and drops every cached account on every proxy. The reports show the
-  counts, at most 10 change lines, the cracked accounts nobody can log in to and those a 2FA code
-  alone logs in to (2FA but no usable password; both fixed with `/forcesetpassword`); they are
-  fixed English MiniMessage text (like `/navauth cache stats`), not `messages.yml` entries. Both are
-  `@Async`.
-- `/navauth reload`, `/navauth cache …` and `/navauth db …` are separate classes with
+- `/navauth cache stats` reads counters only ([caching-and-redis.md](caching-and-redis.md)); its
+  output is fixed English MiniMessage text, not `messages.yml` entries. There is no command to
+  drop caches or to check or fix the database: the admin approves the one-time account cleanup
+  at startup ([persistence.md](persistence.md)).
+- `/navauth reload` and `/navauth cache stats` are separate classes with
   `@Command(name = "navauth")`; LiteCommands merges them under one root, and
-  `@Execute(name = "cache clear")` splits into subcommands. Renaming `navauth` in `commands.yml`
-  renames all of them. `--dry-run` is a LiteCommands `@Flag`.
+  `@Execute(name = "cache stats")` splits into subcommands. Renaming `navauth` in `commands.yml`
+  renames all of them.
 - `/lookup` reads the account and credentials through the read cache (up to `ttlWithoutRedis` old
   on several proxies without Redis); every command that changes an account reads the database.
 

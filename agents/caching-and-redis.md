@@ -26,7 +26,7 @@ Paths: `common/â€¦` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/â
 | `common/infra/redis/CircuitBreaker.kt`, `RedisAddress.kt` | failure circuit; masked address and sanitised error messages |
 | `common/config/RedisConfig.kt`, `DatabaseCacheConfig.kt` | sections `redisConfig`, `databaseCacheConfig` of `config.yml` |
 | `common/module/RedisModule.kt` | binds `SharedRedis`, `SharedProfileTier`, the bus (installed by `DataPersistenceModule`) |
-| `velocity/command/admin/CacheAdminCommand.kt` | `/navauth cache clear [name]`, `/navauth cache stats` |
+| `velocity/command/admin/CacheAdminCommand.kt` | `/navauth cache stats` (console only) |
 | `navauth-common/src/test/kotlin/integration/cache/`, `integration/redis/`, `unit/redis/`, `fake/FakeSharedRedis.kt` | tests; `integration/redis/*` start a Redis container |
 
 ## Database read cache
@@ -138,8 +138,8 @@ A profile value is used only when `s` is known, `src` is a `ProfileSource`, `id`
 and `name` a Minecraft name equal to the key ignoring case; anything else is a miss (one debug
 line). A `user` message carries the uuid and the keys the account has now; the receiving proxy
 drops the keys of its own cached row too, which covers the old name. A `user_name` message
-(`/navauth cache clear <name>`) drops the name pointer and the row it points to, for a name the
-database no longer has. `proxy` is a random id per
+(`DatabaseReadCache.changedName`, no caller in the plugin today) drops the name pointer and the
+row it points to, for a name the database no longer has. `proxy` is a random id per
 start: a proxy ignores its own messages, messages of another `v` and malformed ones (debug).
 
 ## Rules
@@ -148,7 +148,7 @@ start: a proxy ignores its own messages, messages of another `v` and malformed o
   review: it never decides a password, a 2FA code, a premium switch, a registration, a rename or
   an admin change. When unsure, read the database.
 - **Every write goes through the repository interface**, so `AfterCommit` sees it. A write that
-  bypasses it (a migrator, raw SQL, `/navauth db fix`) must end with
+  bypasses it (a migrator, raw SQL) must end with
   `DatabaseReadCache.changedAll()`. Flyway migrations run before the cache exists.
 - **Invalidate after commit, never before**; a rollback publishes nothing.
 - **Invalidate every key an account had and has.** A new cached key (another index) goes into

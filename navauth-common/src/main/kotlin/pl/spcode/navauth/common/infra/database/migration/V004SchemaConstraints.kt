@@ -21,7 +21,9 @@ package pl.spcode.navauth.common.infra.database.migration
 import org.flywaydb.core.api.MigrationVersion
 import org.flywaydb.core.api.migration.Context
 import org.flywaydb.core.api.migration.JavaMigration
+import pl.spcode.navauth.common.infra.database.integrity.DatabaseChangesNotApprovedException
 import pl.spcode.navauth.common.infra.database.integrity.Jdbc
+import pl.spcode.navauth.common.infra.database.integrity.PendingDatabaseChanges
 import pl.spcode.navauth.common.infra.database.integrity.SchemaConstraints
 
 /**
@@ -33,7 +35,13 @@ import pl.spcode.navauth.common.infra.database.integrity.SchemaConstraints
  * Released: never change what it does. Flyway compares [getChecksum] and [getDescription] with the
  * schema history and refuses to start when they differ.
  */
-class V004SchemaConstraints : JavaMigration {
+class V004SchemaConstraints(
+  /**
+   * The plan the admin approved ([PendingDatabaseChanges]); null applies any plan (tests, or a
+   * database built by them).
+   */
+  private val approvedPlan: String? = null
+) : JavaMigration {
 
   override fun getVersion(): MigrationVersion = VERSION
 
@@ -45,7 +53,15 @@ class V004SchemaConstraints : JavaMigration {
   override fun canExecuteInTransaction(): Boolean = true
 
   override fun migrate(context: Context) {
-    SchemaConstraints.apply(Jdbc(context.connection))
+    SchemaConstraints.apply(Jdbc(context.connection)) { plan ->
+      if (approvedPlan != null && PendingDatabaseChanges.planId(plan) != approvedPlan) {
+        // another proxy changed accounts between the approval check and this migration
+        throw DatabaseChangesNotApprovedException(
+          "The NavAuth database changed while its approved changes were being applied; nothing " +
+            "was changed. Start the proxy again to review the changes needed now."
+        )
+      }
+    }
   }
 
   companion object {

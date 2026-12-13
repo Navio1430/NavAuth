@@ -14,8 +14,7 @@ PostgreSQL. Servers upgrade with data in place, so every rule below protects exi
 | `common/infra/database/DatabaseConfig.kt` | section `databaseConfig` of `config.yml` (driver, pool, credentials, SSL) |
 | `navauth-common/src/main/resources/migration/<h2\|mysql\|mariadb\|postgresql\|sqlite>/` | Flyway scripts: `V001_initial.sql` (the statements 0.3.0/OrmLite ran, verbatim), `V003_credentials_orphans.sql` |
 | `common/infra/database/migration/V004SchemaConstraints.kt` | version 4, a Java migration for all five databases: account cleanup, then the constraints |
-| `common/infra/database/integrity/` | `AccountIntegrity` (finds and resolves rows the constraints refuse), `IntegrityModel.kt` (counts, plan), `SchemaConstraints` (adds the constraints, `missing`), `Jdbc` (plain JDBC with backticks, for migrations and the check) |
-| `common/application/database/DatabaseIntegrityService.kt` | the startup warning and `/navauth db check\|fix` ([commands-and-permissions.md](commands-and-permissions.md)) |
+| `common/infra/database/integrity/` | `AccountIntegrity` (finds and resolves rows the constraints refuse), `IntegrityModel.kt` (counts, plan), `SchemaConstraints` (adds the constraints, `missing`), `PendingDatabaseChanges` (the admin's approval of version 4's row changes), `Jdbc` (plain JDBC with backticks, for migrations and the cleanup) |
 | `common/infra/persistence/exposed/UsersTable.kt`, `CredentialsTable.kt`, `CredentialsBackupTable.kt` | table objects (`CredentialsBackupTable` = `navauth_credentials_orphans`, written only) |
 | `common/infra/persistence/exposed/UuidVarchar.kt` | UUIDs as `VARCHAR(48)` text |
 | `common/infra/persistence/impl/user/UserRepositoryImpl.kt`, `impl/credentials/UserCredentialsRepositoryImpl.kt` | repositories |
@@ -86,9 +85,9 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
 - **Java migrations:** version 4 is a Kotlin class registered with `javaMigrations(...)` (no
   classpath scanning, so the shaded jar needs nothing extra). Its history row stores the class
   name, and Flyway compares its description and checksum (a constant in the class) at every start:
-  never rename or move `V004SchemaConstraints` or change those values. It shares the cleanup with
-  `/navauth db fix`; a database that ran version 4 never runs it again, so a later change to the
-  cleanup reaches only databases that have not run it yet.
+  never rename or move `V004SchemaConstraints` or change those values (its constructor argument,
+  the approved plan id, is not part of either). A database that ran version 4 never runs it again,
+  so a later change to the cleanup reaches only databases that have not run it yet.
 - **A failed version 3 or 4 runs again:** MySQL, MariaDB and H2 commit each DDL statement, so a
   start that fails half way leaves part of the migration applied and Flyway records it as failed
   (it then refuses to start). `SchemaMigrations.resumeFailedMigrations` deletes the failed history
@@ -110,11 +109,27 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
   are not checked against the dropped one and find the new one by name). MySQL before 8.0.16 and
   MariaDB before 10.2.1 accept `CHECK` and ignore it: there only the foreign key is added, with a
   warning.
-- **Startup check:** after the migrations, `DatabaseIntegrityService.warnOnStartup` counts the four
-  problems of the account cleanup and logs one warning when any is non-zero (after version 4 only
-  rows written past the constraints: SQLite without `foreign_keys`, MySQL without `CHECK`), and one
-  when cracked accounts have no password NavAuth can verify (`crackedWithoutPassword`: a 2FA code
-  alone logs in, or nobody can). It never stops the startup.
+- **Approval before version 4 (`PendingDatabaseChanges`):** version 4 changes existing rows, so
+  the admin approves them first, once. `SchemaMigrations.migrate` with an `approval` (always from
+  `DatabaseManager.migrate`, the plugin's path; tests pass none and version 4 then applies any plan)
+  does, while version 4 is pending: migrate to target 3, run `AccountIntegrity.plan` in a rolled
+  back transaction, then `requireApproval(plan)`:
+  - empty plan: go on (a leftover file is deleted; accounts without a usable password are logged);
+  - otherwise the file `plugins/navauth/pending-database-changes.yml` must hold `approve: true` and
+    the `planId` of this plan (first 8 bytes of SHA-256 over `plan.changes()` and the
+    `withoutLogin`/`twoFactorOnly` lists), or it is (re)written with `approve: false` and
+    `DatabaseChangesNotApprovedException` stops the startup. Nothing has changed then: the schema
+    is at version 3 and Flyway recorded no failure.
+  - approved: the rest is migrated with `V004SchemaConstraints(approvedPlan)`, which plans again in
+    its own transaction and throws before any change when the id differs (another proxy wrote in
+    between); after it the file is renamed `database-changes-applied-<yyyyMMdd-HHmmss>.yml` (`-2`, `-3`… when that name exists); a failed write can leave a harmless `.tmp` file.
+  - version 4 already applied (by another proxy): a leftover file is deleted; no check runs.
+  The file is written to a temporary file and moved (owner-only permissions where POSIX), lists
+  are written as double-quoted lines (`quote`, JSON escapes: stored names may hold any character)
+  and read back with SnakeYAML's `SafeConstructor`; an unreadable file counts as not approved and is
+  written again. It names accounts by uuid and name only. `NavAuthVelocity` logs the exception's
+  message without a stack trace and shuts the proxy down. After version 4 nothing checks the rows
+  again on startup.
 - **Flyway class loader:** `Flyway.configure(SchemaMigrations::class.java.classLoader)`. Velocity's
   context class loader cannot see the plugin jar; with it Flyway finds no scripts.
 - **Transactions:** repositories open `transaction(database)` themselves; work spanning
@@ -162,8 +177,9 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
 
 ## Account cleanup (`AccountIntegrity`)
 
-One rule set, used by `/navauth db check|fix`, by version 4 before it adds the constraints, and by
-the `NAVAUTH` copy on the way ([migrators.md](migrators.md)). `plan` only reads; `apply` changes the
+One rule set, used by version 4 before it adds the constraints (after the admin's approval, see
+above) and by the `NAVAUTH` copy on the way ([migrators.md](migrators.md)); the tests reach it
+through `DatabaseIntegrityService` (test sources). `plan` only reads; `apply` changes the
 rows in the caller's transaction.
 
 - **Mojang UUID on several accounts** (resolved first): the lowest `uuid` keeps it; the others become
@@ -265,7 +281,8 @@ rows in the caller's transaction.
   `batchInsert` (plain `INSERT` batches) is not affected.
 - **SQLite foreign keys** are enforced only on connections with `foreign_keys` on. NavAuth's pool
   turns it on; another tool (an SQLite browser, a web panel) can still write credentials without an
-  account. The startup check and `/navauth db check` find them. `CHECK`s are always enforced.
+  account. Lookups tolerate such rows; nothing reports them after version 4. `CHECK`s are always
+  enforced.
 - **SQLite account rows with a NULL `uuid`** (possible: the text primary key is nullable): `uuid <>`
   comparisons are NULL for them, so the cleanup compares `rowid` on SQLite. The foreign key ignores
   NULL child keys and `navauth_credentials.uuid` is `NOT NULL` since version 4.

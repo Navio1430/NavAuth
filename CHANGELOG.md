@@ -107,28 +107,28 @@
 + "Not premium" answers can be kept for a time of their own (profileNotFoundCacheTTL), at most
   profileCacheMaxSize answers are kept in memory, and a premium login confirmed by Mojang updates
   the answer for its name
-+ /navauth cache clear [name] forgets cached answers and accounts (on every proxy with Redis), for
-  example after editing the database by hand; /navauth cache stats shows the caches and Redis
++ /navauth cache stats (console or RCON only) shows the caches and Redis
 + The Redis client (Lettuce) is bundled and relocated like every other library and uses the
   proxy's own Netty
 ```
 
-**Account check and database rules**
+**Database rules**
 ```diff
 + The database refuses a second account for a name (in any letter case) or for a Mojang UUID,
   credentials without an account, a password without its hashing algorithm and credentials with
   neither password nor 2FA. A bug or a race can no longer store such rows; two players
   registering the same name at the same moment get one account
-+ The upgrade resolves rows that break these rules first: the account with the lowest uuid keeps a
-  shared name or Mojang UUID, the others keep their data under a placeholder name (~ and the start
-  of their uuid; those that shared a Mojang UUID become cracked accounts), and broken credentials
-  rows are copied to the new navauth_credentials_orphans table before they are removed or
-  corrected. No account is deleted; every change is logged without password hashes or 2FA secrets
-+ On start NavAuth warns when the database has such rows (for example written by another tool);
-  /navauth db check lists them, /navauth db fix --dry-run lists every change, /navauth db fix makes
-  them. Both also list cracked accounts nobody can log in to (no usable password or 2FA) and
-  cracked accounts a 2FA code alone logs in to (2FA but no usable password); the start warns about
-  both
++ Rows that break these rules are changed first, and only after the admin approved them: the
+  first start of the new version writes every needed change to
+  plugins/navauth/pending-database-changes.yml and stops the proxy without changing anything;
+  once approve: true is set there, the next start makes exactly these changes (a database that
+  changed in between is listed again). The account with the lowest uuid keeps a shared name or
+  Mojang UUID, the others keep their data under a placeholder name (~ and the start of their uuid;
+  those that shared a Mojang UUID become cracked accounts), and broken credentials rows are copied
+  to the new navauth_credentials_orphans table before they are removed or corrected. No account is
+  deleted; the file and the log name accounts by uuid and name, never with password hashes or 2FA
+  secrets. The file also lists cracked accounts nobody can log in to (no usable password or 2FA)
+  and cracked accounts a 2FA code alone logs in to (2FA but no usable password)
 + /migration start with NAVAUTH copies only into an empty database (before: a second run copied the
   old accounts over the new ones), in one transaction (a failed copy leaves the new database
   empty), resolves such rows of the old database on the way and also copies the backup table
@@ -220,8 +220,6 @@
 + twoFactorSetupScanMap
 + twoFactorSetupUnavailable
 + twoFactorQrMapRemoved
-+ adminCmdCacheCleared
-+ adminCmdCacheClearedName
 + offlineEncryptionFailedKickMessage
 + connectionEncryptedInfo
 + connectionNotEncryptedInfo
@@ -231,8 +229,7 @@
 
 ### Permissions
 ```diff
-+ navauth.admin.cache (/navauth cache clear, /navauth cache stats)
-+ navauth.admin.database (/navauth db check, /navauth db fix)
++ navauth.admin.cache (/navauth cache stats, which also needs the console or RCON)
 ```
 
 ### API
@@ -265,12 +262,14 @@
   keep 0.4.0 running on an upgraded MySQL or MariaDB database longer than needed.
 
 ### Upgrade notes
-- **Back up the database before upgrading.** The upgrade may rename accounts and move credentials
-  rows (see *Database*); the log lists every change, `/navauth db check` shows the result.
-  Accounts on a placeholder name (`~...`) are listed there; rename cracked ones with `/migrateuser`
-  or set a password with `/forcesetpassword`, naming the account by its uuid (a placeholder is not
-  a valid player name). Cracked accounts listed without a password (also those with only 2FA, which
-  a code alone logs in to) need one from `/forcesetpassword`.
+- **Back up the database before upgrading.** If the database holds rows that break the new rules
+  (see *Database rules*), the first start stops the proxy and lists the changes
+  in `plugins/navauth/pending-database-changes.yml`; nothing is changed until you set
+  `approve: true` there and start again. With several proxies on one database, approve on one of
+  them first. Accounts that move to a placeholder name (`~...`) are listed there; rename cracked
+  ones with `/migrateuser` or set a password with `/forcesetpassword`, naming the account by its
+  uuid (a placeholder is not a valid player name). Accounts listed under `accountsToCheck` (no
+  password, or only 2FA, which a code alone logs in to) need one from `/forcesetpassword`.
 - MySQL and MariaDB copy `navauth_users` and `navauth_credentials` once while adding the rules,
   blocking writes to them meanwhile: a few seconds per hundred thousand accounts. Large networks
   should upgrade at a quiet time. The database user needs the `ALTER`, `CREATE`, `INSERT` and

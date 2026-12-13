@@ -60,7 +60,7 @@ import pl.spcode.navauth.common.infra.persistence.impl.user.UserRepositoryImpl
 /**
  * The schema constraints (version 4): what they refuse, and upgrades to them from every earlier
  * schema seeded with every kind of problem row: 0.3.0 (OrmLite, no Flyway), 0.4.0 (V001) and the
- * account check's release (V003). Also an older NavAuth on the upgraded database, and a start that
+ * backup table's release (V003). Also an older NavAuth on the upgraded database, and a start that
  * stopped half way through the migration.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -320,7 +320,7 @@ abstract class SchemaConstraintsTests {
   }
 
   @Test
-  fun `an upgrade from the account check's release (V003) resolves every problem row`() {
+  fun `an upgrade from the backup table's release (V003) resolves every problem row`() {
     upgradeWithProblemRows { migrate("3") }
   }
 

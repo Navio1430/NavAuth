@@ -16,12 +16,10 @@
  *
  */
 
-package pl.spcode.navauth.common.application.database
+package integration.database
 
 import com.google.inject.Inject
 import com.google.inject.Singleton
-import org.slf4j.Logger
-import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.infra.cache.DatabaseReadCache
 import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.infra.database.integrity.AccountIntegrity
@@ -31,8 +29,8 @@ import pl.spcode.navauth.common.infra.database.integrity.Jdbc
 import pl.spcode.navauth.common.infra.database.integrity.SqlFamily
 
 /**
- * The account check behind the startup warning and `/navauth db check|fix`. Blocking: call it off
- * Velocity's network threads.
+ * Test helper: the account check ([AccountIntegrity]) on its own transaction, as version 4 runs it
+ * inside the migration. Lets the tests count, plan and fix rows on any schema version.
  */
 @Singleton
 class DatabaseIntegrityService
@@ -41,8 +39,6 @@ constructor(
   private val databaseManager: DatabaseManager,
   private val readCache: DatabaseReadCache,
 ) {
-
-  private val logger: Logger = LoggerFactory.getLogger(DatabaseIntegrityService::class.java)
 
   fun counts(): IntegrityCounts = inTransaction(commit = false) { AccountIntegrity.counts(it) }
 
@@ -72,37 +68,6 @@ constructor(
       readCache.changedAll()
     }
     return plan
-  }
-
-  /**
-   * Logs a warning when the database holds rows the account check would fix, and one when cracked
-   * accounts have no password NavAuth can verify. Never throws.
-   */
-  fun warnOnStartup() {
-    try {
-      val counts = counts()
-      if (counts.crackedWithoutPassword > 0) {
-        logger.warn(
-          "The NavAuth database has {} cracked account(s) without a password NavAuth can verify: " +
-            "they log in with a 2FA code alone, or nobody can log in to them. Run /navauth db " +
-            "check to see them and set a password with /forcesetpassword.",
-          counts.crackedWithoutPassword,
-        )
-      }
-      if (counts.total == 0L) return
-      logger.warn(
-        "The NavAuth database has {} account(s) sharing a name with another account, {} sharing " +
-          "a Mojang UUID, {} credentials row(s) without an account and {} credentials row(s) " +
-          "with a broken password or without password and 2FA. Run /navauth db check to see " +
-          "them and /navauth db fix to resolve them.",
-        counts.duplicateNames,
-        counts.duplicateMojangUuids,
-        counts.orphanCredentials,
-        counts.invalidCredentials,
-      )
-    } catch (e: Exception) {
-      logger.warn("Could not check the NavAuth accounts in the database", e)
-    }
   }
 
   private fun <T> inTransaction(commit: Boolean, block: (Jdbc) -> T): T =

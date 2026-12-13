@@ -206,7 +206,8 @@ placeholders before MiniMessage parsing so the click tag works.
 ### Texts that are not configurable
 
 Hardcoded English: the `/lookup profile` output, `UserResolveExceptionHandler` errors, `/migration
-start` replies, the `/navauth cache stats` output, the `/navauth db check|fix` reports, and a few fail-closed kicks in `LoginListeners` and
+start` replies, the `/navauth cache stats` output, the startup texts and `pending-database-changes.yml` of the
+database approval, and a few fail-closed kicks in `LoginListeners` and
 `ConnectionListeners` (`NavAuth: internal error`, `NavAuth: initial limbo server not found.`,
 `NavAuth: Auth session expired…`). Moving one into `messages.yml` means a new key whose default is
 today's text.

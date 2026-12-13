@@ -327,14 +327,5 @@ open class MessagesConfig : OkaeriConfig() {
     var adminCmdConfigReloadSuccess: Notice = Notice.chat("<green>Config %NAME% has been reloaded.")
     var adminCmdConfigReloadError: Notice =
       Notice.chat("<red>Failed to reload %NAME% configuration! Error: %CAUSE%")
-
-    var adminCmdCacheCleared: Notice =
-      Notice.chat(
-        "<green>Cleared the cached premium answers and accounts (with Redis, on every proxy)."
-      )
-    var adminCmdCacheClearedName: Notice =
-      Notice.chat(
-        "<green>Cleared the cached premium answer and account of '%USERNAME%' (with Redis, on every proxy)."
-      )
   }
 }

@@ -19,7 +19,7 @@
 package pl.spcode.navauth.common.infra.database.integrity
 
 /**
- * Rows that break the rules the schema constraints enforce, counted cheaply (startup check).
+ * Rows that break the rules the schema constraints enforce, counted cheaply (the tests use it).
  *
  * @property duplicateNames accounts that share their name (any letter case) with another account
  * @property duplicateMojangUuids accounts that share their Mojang UUID with another account
@@ -115,8 +115,8 @@ data class PlannedCredentialsChange(
 }
 
 /**
- * What the account check found and what a fix changes, in the order it changes it. Never holds a
- * password hash or a 2FA secret.
+ * What the account cleanup found and what applying it changes, in the order it changes it. Never
+ * holds a password hash or a 2FA secret.
  *
  * @property autoLogin premium accounts whose credentials row goes: they stop asking for credentials
  *   and log in automatically again (Mojang verifies them)

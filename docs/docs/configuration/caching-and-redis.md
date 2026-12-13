@@ -60,8 +60,8 @@ databaseCacheConfig:
 | `maxSize` | `10000` | most accounts kept; the least recently used go first |
 
 With a **single proxy** and no Redis, you can set `ttlWithoutRedis` to the same value as `ttl`: no
-other proxy can change an account behind its back. If you edit the database by hand, run
-[`/navauth cache clear`](#commands) afterwards.
+other proxy can change an account behind its back. If you edit the database by hand anyway,
+restart every proxy that uses it afterwards: until then they may keep their old copy.
 
 ## Premium answers cache (`mojangAPIConfig`)
 
@@ -136,8 +136,7 @@ If a change made on this proxy could not be announced through Redis (Redis down,
 for a moment), the other proxies may keep their old copy of that account: for example, a player
 switched to cracked may still be asked for a Mojang login on another proxy. As soon as Redis takes
 messages again, this proxy tells every proxy to forget every cached account and premium answer.
-Until then it keeps accounts only for `ttlWithoutRedis` itself. Run `/navauth cache clear` if you
-cannot wait.
+Until then it keeps accounts only for `ttlWithoutRedis` itself.
 
 ### Securing Redis
 
@@ -170,11 +169,7 @@ NavAuth handles it as a name conflict).
 
 | Command | Permission | What it does |
 | --- | --- | --- |
-| `/navauth cache clear` | `navauth.admin.cache` | forgets every cached premium answer and account, on every proxy with Redis |
-| `/navauth cache clear <name>` | `navauth.admin.cache` | forgets the premium answer of one name, whatever account a proxy keeps under this name (also after renaming it in the database by hand), and the account that has this name now |
-| `/navauth cache stats` | `navauth.admin.cache` | entries, hits and misses of each cache, and the Redis state of this proxy |
-
-Without Redis, `clear` works on the proxy where you run it only.
+| `/navauth cache stats` | console or RCON only | entries, hits and misses of each cache, and the Redis state of this proxy |
 
 ## Upgrading
 

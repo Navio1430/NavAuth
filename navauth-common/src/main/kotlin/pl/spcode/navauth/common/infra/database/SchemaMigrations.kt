@@ -22,6 +22,9 @@ import javax.sql.DataSource
 import org.flywaydb.core.Flyway
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import pl.spcode.navauth.common.infra.database.integrity.AccountIntegrity
+import pl.spcode.navauth.common.infra.database.integrity.Jdbc
+import pl.spcode.navauth.common.infra.database.integrity.PendingDatabaseChanges
 import pl.spcode.navauth.common.infra.database.migration.V004SchemaConstraints
 
 /**
@@ -62,17 +65,42 @@ object SchemaMigrations {
   /**
    * @param target the version to stop at; null (the plugin) migrates to the newest. Tests use it to
    *   build the schema of an older release.
+   * @param approval the admin's approval of the rows version 4 changes; the plugin always passes
+   *   it. Null (tests): version 4 changes them without asking.
+   * @throws DatabaseChangesNotApprovedException when version 4 is pending and would change rows the
+   *   admin has not approved; the schema is then at version 3 at most and no row has changed
    */
-  fun migrate(dataSource: DataSource, driverType: DatabaseDriverType, target: String? = null) {
+  fun migrate(
+    dataSource: DataSource,
+    driverType: DatabaseDriverType,
+    target: String? = null,
+    approval: PendingDatabaseChanges? = null,
+  ) {
     val location = "classpath:migration/${driverType.migrationDir}"
     val legacyInstall = tableExists(dataSource, LEGACY_MARKER_TABLE)
+    val baseline = if (legacyInstall) "1" else "0"
     logger.info("Running database migrations from {}", location)
     // every NavAuth schema has both tables: with one of them, migrating the other one's data would
     // only stop half way
     if (legacyInstall) checkRequiredTables(dataSource)
     resumeFailedMigrations(dataSource)
 
-    val result = flyway(dataSource, driverType, if (legacyInstall) "1" else "0", target).migrate()
+    // version 4 changes existing rows: the admin approves them first, once, before it runs
+    var approvedPlan: String? = null
+    if (approval != null && target == null) {
+      val current = flyway(dataSource, driverType, baseline).info().current()?.version
+      if (current == null || current < V004SchemaConstraints.VERSION) {
+        flyway(dataSource, driverType, baseline, "3").migrate()
+        val plan = readOnly(dataSource) { AccountIntegrity.plan(it) }
+        approval.requireApproval(plan)
+        approvedPlan = PendingDatabaseChanges.planId(plan)
+      } else {
+        approval.discardStale()
+      }
+    }
+
+    val result = flyway(dataSource, driverType, baseline, target, approvedPlan).migrate()
+    if (approvedPlan != null) approval?.applied()
     logger.info(
       "Database schema is at version {} ({} migration(s) applied)",
       result.targetSchemaVersion ?: result.initialSchemaVersion,
@@ -126,11 +154,28 @@ object SchemaMigrations {
   fun schemaVersion(dataSource: DataSource, driverType: DatabaseDriverType): String? =
     flyway(dataSource, driverType, "0").info().current()?.version?.version
 
+  /** Runs [block] in a transaction that is rolled back: it reads only. */
+  private fun <T> readOnly(dataSource: DataSource, block: (Jdbc) -> T): T =
+    dataSource.connection.use { connection ->
+      connection.autoCommit = false
+      try {
+        block(Jdbc(connection))
+      } finally {
+        connection.rollback()
+        connection.autoCommit = true
+      }
+    }
+
+  /**
+   * @param approvedPlan the [PendingDatabaseChanges.planId] the admin approved: version 4 stops
+   *   when the rows it would change differ from it
+   */
   private fun flyway(
     dataSource: DataSource,
     driverType: DatabaseDriverType,
     baselineVersion: String,
     target: String? = null,
+    approvedPlan: String? = null,
   ) =
     // Flyway's default (context) class loader on Velocity misses its plugins and our scripts
     Flyway.configure(SchemaMigrations::class.java.classLoader)
@@ -140,7 +185,7 @@ object SchemaMigrations {
       .sqlMigrationSeparator("_")
       .baselineOnMigrate(true)
       .baselineVersion(baselineVersion)
-      .javaMigrations(V004SchemaConstraints())
+      .javaMigrations(V004SchemaConstraints(approvedPlan))
       .apply { if (target != null) target(target) }
       .load()
 

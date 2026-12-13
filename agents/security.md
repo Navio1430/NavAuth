@@ -32,7 +32,8 @@ security fixes are handled.
   keeps verifying; legacy hashers stay until the owner removes them. A cracked account with a 2FA
   secret but no usable password logs in with a code alone; NavAuth never creates one, but an older
   database or the account cleanup (a premium account with 2FA made cracked) can hold one: the
-  startup warning and `/navauth db check` list them for the admin.
+  one-time database approval lists them for the admin (`accountsToCheck`, or the log when no row
+  needs changing).
 - **Connection encryption is never identity:** offline encryption gives cracked connections the
   same cipher as premium ones, but they stay offline (`isOnlineMode` false). Nothing but offline
   encryption itself reads the cipher state ([offline-encryption.md](offline-encryption.md)).

@@ -39,7 +39,6 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.api.NavAuthAPI
 import pl.spcode.navauth.common.application.credentials.UserCredentialsService
-import pl.spcode.navauth.common.application.database.DatabaseIntegrityService
 import pl.spcode.navauth.common.command.exception.MissingPermissionException
 import pl.spcode.navauth.common.command.exception.UserResolveException
 import pl.spcode.navauth.common.command.handler.UserResolveExceptionHandler
@@ -47,6 +46,7 @@ import pl.spcode.navauth.common.command.user.UsernameOrUuidParser
 import pl.spcode.navauth.common.command.user.UsernameOrUuidRaw
 import pl.spcode.navauth.common.config.TwoFactorAuthConfig
 import pl.spcode.navauth.common.infra.database.DatabaseManager
+import pl.spcode.navauth.common.infra.database.integrity.DatabaseChangesNotApprovedException
 import pl.spcode.navauth.common.infra.redis.SharedRedis
 import pl.spcode.navauth.common.module.*
 import pl.spcode.navauth.common.shared.qr.QRCodeGenerator
@@ -154,6 +154,16 @@ constructor(
       // in the background: a large credentials table must not delay the startup
       injector.getInstance(UserCredentialsService::class.java).logPasswordAlgorithmCounts()
     } catch (ex: Throwable) {
+      val notApproved =
+        generateSequence(ex) { it.cause }
+          .filterIsInstance<DatabaseChangesNotApprovedException>()
+          .firstOrNull()
+      if (notApproved != null) {
+        // the admin has to approve database changes: their message says how, no stack trace
+        logger.error("{} Shutting down the server...", notApproved.message)
+        proxyServer.shutdown(Component.text("NavAuth: database changes wait for approval"))
+        return
+      }
       // a LinkageError (missing bundled class) must stop the proxy too, never leave it without auth
       logger.error("Could not initialize NavAuth plugin, shutting down the server...", ex)
       proxyServer.shutdown(Component.text("NavAuth initialization failure"))
@@ -162,8 +172,6 @@ constructor(
 
   fun connectAndInitDatabase() {
     injector.getInstance(DatabaseManager::class.java).connectAndInit()
-    // one warning when rows break the rules the account check enforces; never stops the startup
-    injector.getInstance(DatabaseIntegrityService::class.java).warnOnStartup()
   }
 
   fun registerCommands(injector: Injector) {

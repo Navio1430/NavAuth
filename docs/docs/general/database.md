@@ -29,7 +29,7 @@ The database itself refuses rows that would break logins:
 
 A script or panel that writes NavAuth's tables gets a database error for such a row instead of
 creating it. On SQLite the "existing account" rule applies only to connections that turn foreign
-keys on (NavAuth does); other tools may still write such rows, and NavAuth reports them.
+keys on (NavAuth does); other tools may still write such rows.
 
 ::: warning Never use REPLACE on NavAuth's tables
 `REPLACE INTO` (MySQL, MariaDB) and `INSERT OR REPLACE` (SQLite) first delete every row with the
@@ -39,18 +39,42 @@ credentials; one without credentials would be deleted. Change accounts with `UPD
 while you know what each column means.
 :::
 
-## Account check
+## Approving database changes
 
-On startup NavAuth counts the rows that break these rules and logs one warning when it finds any.
-Admins with `navauth.admin.database` can look at them and resolve them:
+NavAuth 0.5.0 makes the database enforce these rules (schema version 4, see
+[Schema migrations](#schema-migrations)). A database from an older release may hold rows that break
+them, and they have to be changed first. NavAuth never changes them without your approval. It
+checks once, on the first start of the new version:
 
-| Command | What it does |
-| --- | --- |
-| `/navauth db check` | lists what a fix would change; changes nothing |
-| `/navauth db fix --dry-run` | the same, and logs every planned change to the console |
-| `/navauth db fix` | makes the changes in one transaction and logs each one |
+1. **No such rows:** the upgrade runs, nothing to do.
+2. **Such rows:** NavAuth writes `plugins/navauth/pending-database-changes.yml` and stops the
+   proxy. Nothing in the database has changed yet. The file lists every change, one per line,
+   with the uuid and name of each account (never a password hash or a 2FA secret), and the
+   accounts you should check afterwards.
+3. Read the list, back up the database, set `approve: true` in the file and start the proxy.
+   NavAuth makes exactly the listed changes, logs each one, and renames the file to
+   `database-changes-applied-<date>.yml`, which you can keep as a record.
 
-What a fix does, and what the upgrade to these rules did automatically:
+```yaml
+planId: "98efcc5b033ca2a4"
+approve: false
+changes:
+- "account 10000000-0000-0000-0000-000000000002 'TWIN' -> '~100000000000000': account 10000000-0000-0000-0000-000000000001 keeps the name"
+- "credentials 40000000-0000-0000-0000-000000000001: no account has this uuid; row moved to navauth_credentials_orphans"
+accountsToCheck:
+- "account 60000000-0000-0000-0000-000000000004 'Locked': nobody can log in to it"
+```
+
+If the database changes between the two starts (a player registers, another proxy writes),
+NavAuth writes the file again with the changes needed now, sets `approve: false` again and stops:
+approve the new list. Leave `planId` as it is: a file with a missing or changed `planId`, or one
+that cannot be read, counts as not approved and is written again. `approve` must be the YAML value
+`true` (not `"true"`). Once the upgrade is done, later starts ask nothing.
+
+With several proxies on one database, start one of them first and approve there. The others stop
+too as long as the upgrade waits for approval, and start normally once it is done.
+
+What the changes do:
 
 - **A name or Mojang UUID held by several accounts:** the account with the lowest uuid keeps it.
   The others keep their uuid, password and 2FA but get a placeholder name: `~` followed by the
@@ -63,19 +87,18 @@ What a fix does, and what the upgrade to these rules did automatically:
   algorithm without a password, neither password nor 2FA): the row is copied to
   `navauth_credentials_orphans`, then removed or corrected (a 2FA secret is kept). A premium
   account left without credentials logs in automatically again.
-- **Accounts nobody can log in to** (cracked, no usable password or 2FA) are listed, not changed:
-  give them a password with [/forcesetpassword](/general/commands.html#forcesetpassword) (by uuid
-  for an account on a placeholder name).
-- **Cracked accounts with 2FA but no password** are listed too: a 2FA code alone logs in to them.
-  A fix can create one (a premium account with 2FA that shared a Mojang UUID, or 2FA next to a
-  password without its algorithm), and an older database can hold one. Give them a password with
-  `/forcesetpassword` as well.
-
-As long as any cracked account has no usable password, the startup log warns about it.
+- **Accounts nobody can log in to** (cracked, no usable password or 2FA) are listed under
+  `accountsToCheck`, not changed: give them a password with
+  [/forcesetpassword](/general/commands.html#forcesetpassword) (by uuid for an account on a
+  placeholder name).
+- **Cracked accounts with 2FA but no password** are listed there too: a 2FA code alone logs in to
+  them. The changes can create one (a premium account with 2FA that shared a Mojang UUID, or 2FA
+  next to a password without its algorithm), and an older database can hold one. Give them a
+  password with `/forcesetpassword` as well. When no change is needed but such accounts exist, the
+  first start of 0.5.0 lists them in the log instead.
 
 No account is deleted, and no credentials row is removed or changed without a copy in
-`navauth_credentials_orphans`. The log names every account by uuid and name; it never shows
-password hashes or 2FA secrets.
+`navauth_credentials_orphans`.
 
 ## Schema migrations
 
@@ -91,8 +114,8 @@ NavAuth creates and upgrades its tables itself on startup with
 - If a migration fails, NavAuth stops the proxy instead of running on a half-migrated schema. Fix
   the cause shown in the log (or restore your backup) and start again. The migration that adds the
   rules above (version 4) runs again by itself on the next start and finishes what is left.
-- Version 4 first resolves the rows that break the rules, exactly as `/navauth db fix` does (see
-  [Account check](#account-check)), and logs each change. On MySQL and MariaDB it rebuilds both
+- Version 4 first makes the changes you approved (see
+  [Approving database changes](#approving-database-changes)), and logs each one. On MySQL and MariaDB it rebuilds both
   tables, which blocks writes to them while it runs: on a big network (hundreds of thousands of
   accounts) start the upgrade at a quiet time and allow a few minutes. MySQL before 8.0.16 and
   MariaDB before 10.2.1 do not enforce the password rules; NavAuth then adds the other rules and

@@ -109,7 +109,8 @@ of the network shares ([caching-and-redis.md](caching-and-redis.md#redis)). Entr
   on that. `fetchProfileInfo` (commands) never returns an untrusted shared `Found`.
 - **Invalidation:** `invalidate(name)` and `invalidateAll()` drop both tiers on every proxy;
   `invalidateAll` tells the other proxies once the Redis keys are deleted. Callers:
-  `/navauth cache clear`, and a PreLogin rename that moved an account off a name (`forget(oldName)`).
+  a PreLogin rename that moved an account off a name (`forget(oldName)`); `invalidateAll` has no
+  caller in the plugin today (a received Redis message still runs it).
 
 ## Where lookups happen
 

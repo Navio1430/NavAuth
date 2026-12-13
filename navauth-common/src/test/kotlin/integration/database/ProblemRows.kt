@@ -29,8 +29,7 @@ import pl.spcode.navauth.common.infra.crypto.hasher.BCryptCredentialsHasher
 /**
  * One set of rows with every problem the schema constraints refuse (names and Mojang UUIDs held by
  * several accounts, orphan and broken credentials) next to valid accounts, and what NavAuth makes
- * of them: the account check's fix, the constraints migration and the NAVAUTH copy all end the
- * same.
+ * of them: the cleanup on its own, the constraints migration and the NAVAUTH copy all end the same.
  */
 object ProblemRows {
 

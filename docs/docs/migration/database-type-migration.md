@@ -27,7 +27,7 @@ log (`navauth_users_sessions`) is not copied. The old database is not changed: k
 The new database refuses two accounts with one name or one Mojang UUID, and broken credentials
 rows ([Rules the database enforces](/general/database#rules-the-database-enforces)). If the old
 database has such rows, the copy resolves them on the way exactly as the
-[account check](/general/database#account-check) does and logs each change; the old database keeps
+[database upgrade](/general/database#approving-database-changes) does and logs each change; the old database keeps
 them as they are.
 
 MySQL and MariaDB usually compare names without accents (`é` equals `e`). If your

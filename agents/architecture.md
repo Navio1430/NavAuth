@@ -55,8 +55,9 @@ Velocity for `provideInstance()`, not for `NavAuthVelocity` itself.
    here);
 2. `DatabaseManager.connectAndInit()`: Hikari pool, Flyway migrations, Exposed `Database`
    ([persistence.md](persistence.md)). **Nothing may resolve a repository before this**, because
-   repositories get the bound Exposed `Database`; `DatabaseIntegrityService.warnOnStartup()`
-   (the account check's startup warning); then `SharedRedis.start()`, which connects in the background and never blocks or fails the
+   repositories get the bound Exposed `Database`. While schema version 4 waits for the admin's
+   approval of its row changes, the migration throws `DatabaseChangesNotApprovedException` and the
+   proxy shuts down ([persistence.md](persistence.md)); then `SharedRedis.start()`, which connects in the background and never blocks or fails the
    startup ([caching-and-redis.md](caching-and-redis.md#redis));
 3. sets the `NavAuthAPI` instance, starts bStats, registers listeners
    (`VelocityListenersRegistry`), commands (`CommandsRegistry`, LiteCommands) and the 2FA QR map

@@ -20,23 +20,18 @@ package pl.spcode.navauth.velocity.command.admin
 
 import com.google.inject.Inject
 import com.velocitypowered.api.command.CommandSource
-import dev.rollczi.litecommands.annotations.argument.Arg
-import dev.rollczi.litecommands.annotations.async.Async
 import dev.rollczi.litecommands.annotations.command.Command
 import dev.rollczi.litecommands.annotations.context.Context
 import dev.rollczi.litecommands.annotations.execute.Execute
 import dev.rollczi.litecommands.annotations.permission.Permission
 import java.time.Duration
-import java.util.Optional
 import net.kyori.adventure.text.minimessage.MiniMessage
 import pl.spcode.navauth.common.annotation.Description
-import pl.spcode.navauth.common.application.user.UserService
-import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.common.infra.cache.DatabaseReadCache
 import pl.spcode.navauth.common.infra.mojang.ProfileCache
 import pl.spcode.navauth.common.infra.redis.SharedRedis
 import pl.spcode.navauth.velocity.command.Permissions
-import pl.spcode.navauth.velocity.multification.VelocityMultification
+import pl.spcode.navauth.velocity.util.CommandSourceUtils
 
 @Command(name = "navauth")
 class CacheAdminCommand
@@ -45,42 +40,18 @@ constructor(
   private val profileCache: ProfileCache,
   private val readCache: DatabaseReadCache,
   private val redis: SharedRedis,
-  private val userService: UserService,
-  private val multification: VelocityMultification,
 ) {
-
-  @Async
-  @Execute(name = "cache clear")
-  @Permission(Permissions.ADMIN_CACHE)
-  @Description(
-    "Clears the cached premium name answers and accounts, or only those of one name, on this proxy",
-    "and (with Redis) on every other one. Use it after editing the database by hand.",
-  )
-  fun clear(@Context sender: CommandSource, @Arg(value = "username") username: Optional<String>) {
-    if (username.isEmpty) {
-      profileCache.invalidateAll()
-      readCache.changedAll()
-      multification.send(sender) { it.multification.adminCmdCacheCleared }
-      return
-    }
-    val name = username.get()
-    profileCache.invalidate(Username(name))
-    // whatever account a proxy holds under the name, also one the database no longer has
-    readCache.changedName(name)
-    // and the account that has the name in the database now, also under its uuid
-    userService.findUserByUsernameIgnoreCase(name)?.let {
-      readCache.changed(it.uuid, DatabaseReadCache.keysOf(it))
-    }
-    multification
-      .create(sender) { it.multification.adminCmdCacheClearedName }
-      .placeholder("%USERNAME%", name)
-      .send()
-  }
 
   @Execute(name = "cache stats")
   @Permission(Permissions.ADMIN_CACHE)
-  @Description("Shows the caches of this proxy: entries, hits and misses, and the Redis state.")
+  @Description(
+    "Shows the caches of this proxy: entries, hits and misses, and the Redis state. Console or RCON only."
+  )
   fun stats(@Context sender: CommandSource) {
+    if (!CommandSourceUtils.isConsoleOrRcon(sender)) {
+      sender.sendPlainMessage("This command can only be executed from console.")
+      return
+    }
     val profiles = profileCache.stats()
     val accounts = readCache.stats()
     val redisStats = redis.stats()
