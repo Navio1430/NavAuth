@@ -22,6 +22,7 @@ import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
 import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 
+/** `passwordsConfig` of `config.yml`: rules for new passwords and hashing. */
 class PasswordsConfig : OkaeriConfig() {
 
   @Comment(
@@ -49,6 +50,16 @@ class PasswordsConfig : OkaeriConfig() {
 
     @Comment("Parallelism (threads)", "default: 4") var parallelism: Int = 4
   }
+
+  @Comment(
+    "Hash a player's password again with hashingAlgorithm and the current settings when they log in",
+    "with it and their stored hash uses another algorithm or weaker settings (e.g. BCRYPT hashes",
+    "after switching to ARGON2, or ARGON2 hashes made before memoryKb or iterations were raised).",
+    "Such a login costs about double the CPU of a normal one (the old hash is checked, then the new",
+    "one is made), so after changing the algorithm the first logins are heavier. Each player pays",
+    "it once. Rehashing waits behind every login and is skipped while the encryption queue is busy.",
+  )
+  var rehashOnLogin: Boolean = true
 
   @Comment("Minimum length") var minLength: Int = 5
 

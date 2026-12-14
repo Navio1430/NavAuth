@@ -28,6 +28,7 @@ import org.jetbrains.exposed.v1.core.SqlLogger
 import org.jetbrains.exposed.v1.core.Transaction
 import org.jetbrains.exposed.v1.core.statements.StatementContext
 import org.jetbrains.exposed.v1.jdbc.Database
+import pl.spcode.navauth.common.infra.database.integrity.PendingDatabaseChanges
 import pl.spcode.navauth.common.shared.PluginDirectory
 
 @Singleton
@@ -62,6 +63,9 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
       // the driver's default, set so it never reads SQL keywords from information_schema, whose
       // layout differs on MariaDB 11.4+
       dataSource.addDataSourceProperty("useInformationSchema", "false")
+    }
+    connectionProperties(config.driverType).forEach { (key, value) ->
+      dataSource.addDataSourceProperty(key, value)
     }
 
     dataSource.maximumPoolSize = config.poolSize
@@ -127,7 +131,7 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
    */
   fun migrate() {
     if (dataSource.maximumPoolSize >= MIGRATION_CONNECTIONS) {
-      SchemaMigrations.migrate(dataSource, config.driverType)
+      SchemaMigrations.migrate(dataSource, config.driverType, approval = approval())
       return
     }
     // start the plugin's pool first: its idle connection keeps an in-memory database alive after
@@ -137,8 +141,12 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
     dataSource.copyStateTo(migrationConfig)
     migrationConfig.poolName = "${dataSource.poolName}-migration"
     migrationConfig.maximumPoolSize = MIGRATION_CONNECTIONS
-    HikariDataSource(migrationConfig).use { SchemaMigrations.migrate(it, config.driverType) }
+    HikariDataSource(migrationConfig).use {
+      SchemaMigrations.migrate(it, config.driverType, approval = approval())
+    }
   }
+
+  private fun approval() = PendingDatabaseChanges(pluginDirectory.path)
 
   /** Configures the pool, runs the migrations and connects Exposed: the plugin's startup path. */
   fun connectAndInit(poolName: String = "NavAuth-pool") {
@@ -175,6 +183,25 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
     private object SilentSqlLogger : SqlLogger {
       override fun log(context: StatementContext, transaction: Transaction) = Unit
     }
+
+    /**
+     * Driver settings every NavAuth connection to [driverType] needs, the tests' included:
+     * - SQLite enforces foreign keys only on connections that turn them on (`PRAGMA foreign_keys`),
+     *   so every connection does.
+     * - SQLite transactions start with `BEGIN IMMEDIATE`: they take the write lock at once and wait
+     *   (busy timeout) while another connection holds it. A default transaction that read first
+     *   cannot wait for the lock and fails with `SQLITE_BUSY` (two writes to one account at once).
+     * - PostgreSQL's driver puts the server's error detail into exception messages; for a CHECK
+     *   violation that is the whole row, password hash and 2FA secret included. NavAuth leaves it
+     *   out, so no exception it logs can carry one.
+     */
+    fun connectionProperties(driverType: DatabaseDriverType): Map<String, String> =
+      when (driverType) {
+        DatabaseDriverType.SQLITE ->
+          mapOf("foreign_keys" to "true", "transaction_mode" to "IMMEDIATE")
+        DatabaseDriverType.POSTGRESQL -> mapOf("logServerErrorDetail" to "false")
+        else -> emptyMap()
+      }
 
     /** Connects Exposed to [dataSource] with [exposedDatabaseConfig]. */
     fun connectExposed(dataSource: DataSource): Database =

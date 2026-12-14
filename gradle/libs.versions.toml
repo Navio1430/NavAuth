@@ -5,29 +5,36 @@ bstats = "3.2.1"
 tribufu-rcon = "1.2.0"
 multification = "1.2.4"
 guice = "7.0.0"
-gson = "2.14.0"
+gson = "2.15.0"
 hikaricp = "7.1.0"
-exposed = "1.5.0"
-flyway = "13.6.0"
+exposed = "1.6.1"
+flyway = "13.14.0"
 testcontainers = "2.0.5"
 okaeri-configs = "6.1.0-beta.4"
 bcrypt = "0.10.2"
-bouncycastle = "1.85"
+bouncycastle = "1.87"
 adventure-minimessage = "5.2.0"
-h2 = "2.4.240"
-mysql = "26.7.0"
-postgresql = "42.7.13"
-sqlite = "3.53.4.0"
+h2 = "2.5.252"
+mysql = "26.10.0"
+postgresql = "42.7.15"
+sqlite = "3.55.0.0"
 zxing = "3.5.4"
-kotest = "6.2.4"
-mockk = "1.14.11"
+lettuce = "7.9.0.RELEASE"
+kotest = "6.2.7"
+mockk = "1.14.13"
 ajqueue-api = "2.9.1"
-# optional plugin (QR code maps)
+# Netty for offline encryption: Velocity provides its own 4.2 at runtime; compile and tests only, never bundled
+netty = "4.2.22.Final"
+# optional plugin (QR code maps); compile against the oldest supported release (2.14.0 does not know
+# 26.4, which PacketEventsCompatibilityTests relies on)
 packetevents = "2.14.0"
+# standard jar: relocates the downloaded libraries at runtime. Same ASM as Shadow's relocation (9.10.x),
+# so the runtime relocation reproduces the fat jar's classes byte for byte; update with Shadow
+asm = "9.10.1"
 # plugins
 shadow = "9.6.1"
 blossom = "2.2.0"
-spotless = "8.10.1"
+spotless = "8.12.0"
 litecommands = "3.11.0"
 
 [libraries]
@@ -62,11 +69,15 @@ mysql = { module = "com.mysql:mysql-connector-j", version.ref = "mysql" }
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+lettuce-core = { module = "io.lettuce:lettuce-core", version.ref = "lettuce" }
 kotest-runner-junit5 = { module = "io.kotest:kotest-runner-junit5", version.ref = "kotest" }
 kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version.ref = "kotest" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
+netty-transport = { module = "io.netty:netty-transport", version.ref = "netty" }
 packetevents-velocity = { module = "com.github.retrooper:packetevents-velocity", version.ref = "packetevents" }
 ajqueue-api = { module = "us.ajg0702.queue.api:api", version.ref = "ajqueue-api" }
+asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
+asm-commons = { module = "org.ow2.asm:asm-commons", version.ref = "asm" }
 # buildSrc applies Shadow as a library, so its version is the one of the shadow plugin
 shadow-gradle-plugin = { module = "com.gradleup.shadow:shadow-gradle-plugin", version.ref = "shadow" }
 

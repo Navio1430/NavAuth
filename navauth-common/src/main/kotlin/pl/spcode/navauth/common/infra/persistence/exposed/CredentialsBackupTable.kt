@@ -18,16 +18,22 @@
 
 package pl.spcode.navauth.common.infra.persistence.exposed
 
-import org.jetbrains.exposed.v1.core.vendors.MariaDBDialect
-import org.jetbrains.exposed.v1.core.vendors.MysqlDialect
-import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.core.Table
+import pl.spcode.navauth.common.infra.database.integrity.AccountIntegrity
 
 /**
- * MySQL/MariaDB do not support an explicit conflict target in `UPSERT`; Exposed maps them to `ON
- * DUPLICATE KEY UPDATE`, which requires the key columns to be omitted. Other dialects need the key
- * columns for the `ON CONFLICT (...)` clause.
+ * `navauth_credentials_orphans`: credentials rows taken out of `navauth_credentials`, copied as
+ * they were (any value, even one NavAuth cannot read), with the reason and the time. Only written.
  */
-fun Database.isMysqlFamily(): Boolean {
-  val current = dialect
-  return current is MysqlDialect || current is MariaDBDialect
+object CredentialsBackupTable : Table(AccountIntegrity.BACKUP_TABLE) {
+  val id = long("id").autoIncrement()
+  val uuid = varchar("uuid", 48).nullable()
+  val passwordHash = varchar("passwordHash", 255).nullable()
+  val algo = varchar("algo", 100).nullable()
+  val twoFactorSecret = varchar("twoFactorSecret", 255).nullable()
+  val reason = varchar("reason", 40)
+  /** Epoch milliseconds. */
+  val movedAt = long("moved_at")
+
+  override val primaryKey = PrimaryKey(id)
 }

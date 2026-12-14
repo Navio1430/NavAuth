@@ -23,6 +23,7 @@ import pl.spcode.navauth.velocity.listener.velocity.ChatListeners
 import pl.spcode.navauth.velocity.listener.velocity.CommandsListeners
 import pl.spcode.navauth.velocity.listener.velocity.ConnectionListeners
 import pl.spcode.navauth.velocity.listener.velocity.LoginListeners
+import pl.spcode.navauth.velocity.listener.velocity.OfflineEncryptionListeners
 
 class VelocityListenersRegistry {
 
@@ -33,6 +34,7 @@ class VelocityListenersRegistry {
         ChatListeners::class,
         ConnectionListeners::class,
         LoginListeners::class,
+        OfflineEncryptionListeners::class,
       )
 
     /** @return list of listeners from registry each instantiated with injection */

@@ -112,6 +112,10 @@ class VelocityLoginAuthSession(
     player.disconnectIfActive(messagesConfig.loginTooManyAttemptsError.toComponent())
   }
 
+  override fun onCredentialsChanged() {
+    player.disconnectIfActive(messagesConfig.loginCredentialsChangedError.toComponent())
+  }
+
   fun cancelTasks() {
     synchronized(tasksLock) {
       notifyMessageTask?.cancel()

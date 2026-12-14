@@ -33,11 +33,43 @@ import pl.spcode.navauth.common.domain.user.User
  *   during the handshake process.
  */
 class AuthHandshakeSession(
-  val existingUser: User?,
+  existingUser: User?,
   val connUsername: String,
   val requestedEncryptionType: EncryptionType,
   val postUsernameResolutionState: PostUsernameResolutionState,
+  existingUserFromCache: Boolean = false,
 ) {
+
+  var existingUser: User? = existingUser
+    private set
+
+  /**
+   * True while [existingUser] is a copy from the proxy's read cache: the login must read the
+   * account from the database ([confirmExistingUser]) before a decision rests on it.
+   */
+  var existingUserFromCache: Boolean = existingUserFromCache
+    private set
+
+  /**
+   * Replaces the cached [existingUser] with [current], read from the database, when the handshake
+   * decisions (online or offline mode, the account it belongs to) still hold for it.
+   *
+   * @return false when they do not: the session must not be used
+   */
+  fun confirmExistingUser(current: User?): Boolean {
+    val cached = existingUser
+    val same =
+      if (cached == null || current == null) cached == current
+      else
+        cached.uuid == current.uuid &&
+          cached.username == current.username &&
+          cached.mojangUuid == current.mojangUuid
+    if (same) {
+      existingUser = current
+      existingUserFromCache = false
+    }
+    return same
+  }
 
   /**
    * True once [verifyPremiumIdentity] refused the connection: it was not authenticated by Mojang,

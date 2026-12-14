@@ -1,7 +1,9 @@
-# Publishes the navauth-velocity jar of a GitHub release to Modrinth.
+# Publishes the navauth-velocity jars of a GitHub release to Modrinth: the standard jar
+# (navauth-velocity-X.Y.Z.jar, downloads its libraries) as the primary file, the fat jar
+# (navauth-velocity-X.Y.Z-fat.jar, libraries inside) as a second file.
 #
 # Flow: pushing a `v*` tag builds a draft release (release.yml); publishing that draft runs this
-# workflow, which uploads the exact jar attached to the release. Re-running it for a version that
+# workflow, which uploads the exact jars attached to the release. Re-running it for a version that
 # Modrinth already has does nothing.
 #
 # Setup (repository settings, once):
@@ -68,13 +70,20 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Download the release jar
+      - name: Download the release jars
         if: steps.existing.outputs.skip != 'true'
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'navauth-velocity-*.jar' --dir dist
-          jars=(dist/navauth-velocity-*.jar)
-          [ "${#jars[@]}" -eq 1 ] || { echo "::error::Expected one navauth-velocity jar, found: ${jars[*]}"; exit 1; }
+          shopt -s nullglob
+          fat=(dist/navauth-velocity-*-fat.jar)
+          jars=()
+          for jar in dist/navauth-velocity-*.jar; do
+            [[ "$jar" == *-fat.jar ]] || jars+=("$jar")
+          done
+          [ "${#jars[@]}" -eq 1 ] || { echo "::error::Expected one navauth-velocity standard jar, found: ${jars[*]}"; exit 1; }
+          [ "${#fat[@]}" -eq 1 ] || { echo "::error::Expected one navauth-velocity fat jar, found: ${fat[*]}"; exit 1; }
           echo "JAR=${jars[0]}" >> "$GITHUB_ENV"
+          echo "FAT_JAR=${fat[0]}" >> "$GITHUB_ENV"
 
       - name: Build the version metadata
         if: steps.existing.outputs.skip != 'true'
@@ -114,7 +123,7 @@ jobs:
               featured: false,
               status: "listed",
               project_id: $project_id,
-              file_parts: ["file"],
+              file_parts: ["file", "fat"],
               primary_file: "file"
             }' > version.json
           jq 'del(.changelog)' version.json
@@ -127,4 +136,5 @@ jobs:
             -H "User-Agent: $USER_AGENT" \
             -F "data=<version.json;type=application/json" \
             -F "file=@$JAR;type=application/java-archive" \
+            -F "fat=@$FAT_JAR;type=application/java-archive" \
             | jq '{id, name, version_number, version_type, files: [.files[].filename]}'

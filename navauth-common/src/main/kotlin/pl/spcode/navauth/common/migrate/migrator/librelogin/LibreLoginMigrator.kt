@@ -210,8 +210,10 @@ constructor(
       return false
     }
 
+    // the account first: credentials belong to an existing account. Credentials under its uuid
+    // without an account (an older database) are replaced, as a registration replaces them.
+    userRepository.insert(user)
     records.credentials?.let { userCredentialsRepository.save(it) }
-    userRepository.save(user)
     return true
   }
 

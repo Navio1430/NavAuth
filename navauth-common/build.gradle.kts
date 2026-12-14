@@ -35,12 +35,18 @@ dependencies {
   runtimeOnly(libs.mysql)
   runtimeOnly(libs.postgresql)
   runtimeOnly(libs.sqlite.jdbc)
+  // AccountKeyViolations reads its extended result code; the jar ships it (runtimeOnly above)
+  compileOnly(libs.sqlite.jdbc)
 
   // litecommands core (compileOnly because it is platform-dependent)
   compileOnly(libs.litecommands.core)
 
   // qr code generation
   api(libs.zxing.core)
+
+  // Redis (optional shared cache); Reactor is shaded and relocated, Netty is Velocity's (see
+  // navauth-shadow)
+  implementation(libs.lettuce.core)
 
   // tests
   testImplementation(libs.kotest.runner.junit5)
@@ -53,4 +59,14 @@ dependencies {
   testImplementation(libs.testcontainers.mysql)
   testImplementation(libs.testcontainers.mariadb)
   testImplementation(libs.testcontainers.postgresql)
+}
+// fills an empty test database with seeded accounts of an older release, for upgrade playtests:
+// ./gradlew :navauth-common:seedDatabase -PseedArgs="driver=MYSQL url=jdbc:... user=... ..."
+tasks.register<JavaExec>("seedDatabase") {
+  group = "verification"
+  description = "Seeds an empty test database with fake accounts (see seed/SeedDatabase.kt)."
+  classpath = sourceSets["test"].runtimeClasspath
+  mainClass.set("seed.SeedDatabaseKt")
+  args(providers.gradleProperty("seedArgs").getOrElse(""))
+  workingDir = rootProject.projectDir
 }

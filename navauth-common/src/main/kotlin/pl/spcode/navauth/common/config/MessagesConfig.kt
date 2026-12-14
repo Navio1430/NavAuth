@@ -113,6 +113,23 @@ open class MessagesConfig : OkaeriConfig() {
   var loginTooManyAttemptsError =
     TextComponent("<red>Too many login attempts. Please try again later.")
 
+  @Comment(
+    "Shown when the player's password or 2FA was changed (by an admin or on another proxy) while",
+    "they were logging in.",
+  )
+  var loginCredentialsChangedError =
+    TextComponent(
+      "<red>Your account was changed while you were logging in. Please join again.</red>"
+    )
+
+  @Comment(
+    "Offline encryption (offlineEncryptionConfig in config.yml): a cracked player's game did not set up the",
+    "encrypted connection. The game shows this text only if it has not switched to encryption",
+    "yet; otherwise it shows a connection error.",
+  )
+  var offlineEncryptionFailedKickMessage =
+    TextComponent("<red>Could not set up an encrypted connection. Please try again.</red>")
+
   var adminCopyPasswordText =
     "<aqua><bold><click:copy_to_clipboard:%PASSWORD%>CLICK HERE TO COPY</click>"
 
@@ -195,6 +212,19 @@ open class MessagesConfig : OkaeriConfig() {
       Notice.chat("<green>You have been authenticated successfully.</green>")
     var registerSuccess: Notice = Notice.chat("<green>Successfully registered</green>")
     var premiumAuthSuccess: Notice = Notice.chat("<green>Auto-logged in</green>")
+
+    @Comment(
+      "Sent once when a player joins, only while offline encryption (offlineEncryptionConfig in config.yml) is",
+      "enabled: to players whose connection is encrypted (every premium player, and cracked",
+      "players on Minecraft 1.20.5 or newer) and to the others. Empty ('') sends nothing.",
+    )
+    var connectionEncryptedInfo: Notice =
+      Notice.chat("<green>Your connection to this server is encrypted.</green>")
+    var connectionNotEncryptedInfo: Notice =
+      Notice.chat(
+        "<yellow>Your connection to this server is not encrypted. Use Minecraft 1.20.5 or " +
+          "newer to keep your password private.</yellow>"
+      )
 
     var accountMigrationSuccess: Notice = Notice.chat("<green>Account migrated successfully!")
     var newPasswordSetSuccess: Notice = Notice.chat("<green>Success! New password set.")

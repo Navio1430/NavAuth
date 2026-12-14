@@ -21,6 +21,7 @@ package pl.spcode.navauth.common.config
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
 
+/** `usernamesConfig` of `config.yml`. */
 class UsernamesConfig : OkaeriConfig() {
 
   @Comment(

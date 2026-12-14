@@ -25,14 +25,20 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestInstance
+import pl.spcode.navauth.common.config.DatabaseCacheConfig
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
 import pl.spcode.navauth.common.domain.user.UserRepository
+import pl.spcode.navauth.common.infra.cache.CacheInvalidationBus
+import pl.spcode.navauth.common.infra.cache.CachingUserCredentialsRepository
+import pl.spcode.navauth.common.infra.cache.CachingUserRepository
+import pl.spcode.navauth.common.infra.cache.DatabaseReadCache
 import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.infra.database.SchemaMigrations
 import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
 import pl.spcode.navauth.common.infra.persistence.exposed.UsersTable
 import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
 import pl.spcode.navauth.common.infra.persistence.impl.user.UserRepositoryImpl
+import pl.spcode.navauth.common.infra.redis.DisabledRedis
 
 /**
  * Shared harness for repository integration tests. It owns the backend container/DataSource, runs
@@ -47,19 +53,51 @@ abstract class AbstractRepositoryIntegrationTest {
   private lateinit var testDatabase: TestDatabase
   protected lateinit var database: Database
 
+  /** Writes past the repositories, on another connection of the pool (autocommit). */
+  protected val fixtures: SchemaFixtures
+    get() = SchemaFixtures(testDatabase.dataSource, backend.driverType)
+
   protected lateinit var users: UserRepository
   protected lateinit var credentials: UserCredentialsRepository
+
+  /**
+   * true: the repositories sit behind the database read cache and their finders answer from it
+   * wherever one may ([CachedReadUserRepository]); every test runs a second time that way.
+   */
+  protected open val cached: Boolean = false
+  private var readCache: DatabaseReadCache? = null
+
+  /**
+   * Runs before the migrations: an empty database by default. The `Upgraded…` classes build an
+   * older release's schema with problem rows here, so every test runs on an upgraded database.
+   */
+  protected open fun prepareSchema(fixtures: SchemaFixtures) = Unit
 
   @BeforeAll
   fun setUp() {
     testDatabase = TestDatabase(backend)
     val dataSource = testDatabase.dataSource
+    prepareSchema(SchemaFixtures(dataSource, backend.driverType))
     SchemaMigrations.migrate(dataSource, backend.driverType)
 
     database = DatabaseManager.connectExposed(dataSource)
 
     users = UserRepositoryImpl(database)
     credentials = UserCredentialsRepositoryImpl(database)
+    if (cached) {
+      // no Redis: entries live ttlWithoutRedis, long enough to outlive every test
+      val config = DatabaseCacheConfig().apply { ttlWithoutRedis = ttl }
+      val cache = DatabaseReadCache(config, CacheInvalidationBus(DisabledRedis))
+      readCache = cache
+      users =
+        CachedReadUserRepository(
+          CachingUserRepository(UserRepositoryImpl(database), database, cache)
+        )
+      credentials =
+        CachedReadUserCredentialsRepository(
+          CachingUserCredentialsRepository(UserCredentialsRepositoryImpl(database), database, cache)
+        )
+    }
   }
 
   @AfterAll
@@ -73,5 +111,7 @@ abstract class AbstractRepositoryIntegrationTest {
       CredentialsTable.deleteAll()
       UsersTable.deleteAll()
     }
+    // deleted past the cache
+    readCache?.invalidateAll()
   }
 }

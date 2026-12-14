@@ -24,8 +24,9 @@ import pl.spcode.navauth.common.domain.user.Username
 
 /**
  * The profile lookup of [username] could not be answered: no API found the profile, and at least
- * one failed without Mojang answering "not found". [outcome] says what each asked API answered,
- * e.g. `MINETOOLS: not found, MOJANG: failed`; [causes] are the failures.
+ * one failed or was skipped for a rate limit, without Mojang answering "not found". [outcome] says
+ * what each API answered, e.g. `MINETOOLS: not found, MOJANG: rate limited`; [causes] are the
+ * failures of the APIs that were asked.
  */
 class ProfileApiFetchException(
   username: Username,

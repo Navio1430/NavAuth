@@ -31,6 +31,8 @@ import pl.spcode.navauth.common.infra.crypto.queue.EncryptionQueueServiceImpl
 import pl.spcode.navauth.common.infra.mojang.CompositeProfileService
 import pl.spcode.navauth.common.infra.mojang.MineToolsProfileService
 import pl.spcode.navauth.common.infra.mojang.MojangProfileServiceImpl
+import pl.spcode.navauth.common.infra.mojang.PlayerDbProfileService
+import pl.spcode.navauth.common.infra.mojang.ProfileApiCooldowns
 import pl.spcode.navauth.common.infra.mojang.ProfileCache
 import pl.spcode.navauth.common.infra.persistence.impl.common.TransactionServiceImpl
 
@@ -46,6 +48,8 @@ class ServicesModule : AbstractModule() {
     bind(ProfileCache::class.java)
     bind(MojangProfileServiceImpl::class.java)
     bind(MineToolsProfileService::class.java)
+    bind(PlayerDbProfileService::class.java)
+    bind(ProfileApiCooldowns::class.java)
     bind(ProfileService::class.java).to(CompositeProfileService::class.java)
 
     bind(AuthHandshakeSessionService::class.java)

@@ -26,4 +26,14 @@ interface CredentialsHasher {
   fun hash(password: String): HashedPassword
 
   fun verify(password: String, passwordHash: PasswordHash): Boolean
+
+  /**
+   * Whether [passwordHash], a hash of this hasher's own algorithm, was made with weaker settings
+   * than [hash] uses now (a lower cost), so a login should hash the password again. A format whose
+   * hashes carry no settings, or a hash this hasher cannot read, answers false.
+   */
+  fun needsRehash(passwordHash: PasswordHash): Boolean = false
+
+  /** Whether [hash] accepts [password]; BCrypt refuses passwords over 72 bytes. */
+  fun canHash(password: String): Boolean = true
 }

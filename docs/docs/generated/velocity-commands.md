@@ -15,6 +15,7 @@
 | `/migrateuser`                | navauth.admin.migrateuserdata  | Migrates user data from an existing cracked account to a new username. The command validates usernames, checks for conflicts or premium accounts, and safely transfers all stored data to the specified new account. If you want to migrate premium user, then use /forcecracked command first. |
 | `/lookup profile`             | navauth.admin.playerlookup     | Displays information about specified user.                                                                                                                                                                                                                                                      |
 | `/navauth reload`             | navauth.admin.reload           | Reloads the messages config (`messages.yml`).                                                                                                                                                                                                                                                   |
+| `/navauth cache stats`        | navauth.admin.cache            | Shows the caches of this proxy: entries, hits and misses, and the Redis state. Console or RCON only.                                                                                                                                                                                            |
 | `/migration start`            | navauth.root                   | Starts the account data migration process based on provided migration config. Ensures only console or RCON can run it, prevents parallel executions, and reports whether the migration finished successfully or failed.                                                                         |
 ## /login
 
@@ -93,6 +94,11 @@ Displays information about specified user.
 Reloads the messages config (`messages.yml`).
 
 **PERM**: `navauth.admin.reload`
+## /navauth cache stats
+
+Shows the caches of this proxy: entries, hits and misses, and the Redis state. Console or RCON only.
+
+**PERM**: `navauth.admin.cache`
 ## /migration start
 
 Starts the account data migration process based on provided migration config. Ensures only console or RCON can run it, prevents parallel executions, and reports whether the migration finished successfully or failed.

@@ -22,10 +22,15 @@ import com.google.inject.Inject
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.config.MigrationConfig
+import pl.spcode.navauth.common.infra.cache.DatabaseReadCache
 
 class MigrationManager
 @Inject
-constructor(private val migrationConfig: MigrationConfig, val migratorFactory: MigratorFactory) {
+constructor(
+  private val migrationConfig: MigrationConfig,
+  val migratorFactory: MigratorFactory,
+  private val readCache: DatabaseReadCache? = null,
+) {
 
   @Volatile
   var isMigrating: Boolean = false
@@ -53,6 +58,9 @@ constructor(private val migrationConfig: MigrationConfig, val migratorFactory: M
       throw e
     } finally {
       isMigrating = false
+      // a migrator may write past the read cache: no proxy keeps a copy from before
+      runCatching { readCache?.changedAll() }
+        .onFailure { logger.warn("Could not clear the database cache after the migration", it) }
     }
   }
 

@@ -8,7 +8,6 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 
 | Where | Issue |
 | --- | --- |
-| `velocity/command/admin/ReloadConfigAdminCommand.kt` | a failed reload sends the error and then the success message (`catch` without `return`) |
 | `/verify2fa`, `/generate2faqr` | do not check the inverted `navauth.user.twofactorsetup` permission; only `/setup2fa` does |
 | `/lookup profile`, `/migrateuser` | take `@Context sender: Player`, so the console cannot run them |
 | `/migration start` (`MigrationRootCommand`) | not `@Async`: the whole migration blocks the console thread; its permission `navauth.root` is a literal, not in `Permissions.kt` |
@@ -33,8 +32,7 @@ When you fix one, delete its row in the same change (and add a `CHANGELOG.md` en
 | Where | Issue |
 | --- | --- |
 | LibreLogin | a database error on one row rolls back its whole chunk |
-| `NavAuthDatabaseMigrator` (`NAVAUTH`) | overwrites target rows with the same uuid; one damaged row (password without algorithm, 2FA secret under 16 characters) stops the run |
-| both migrators | never close their source connection pool |
+| `NavAuthDatabaseMigrator` (`NAVAUTH`) | a credentials row whose `algo` is not a `HashingAlgorithm` name stops the copy (the target stays empty) |
 
 ## Build and docs
 

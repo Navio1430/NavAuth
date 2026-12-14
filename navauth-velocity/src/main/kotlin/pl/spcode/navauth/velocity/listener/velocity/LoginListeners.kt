@@ -38,6 +38,8 @@ import pl.spcode.navauth.common.application.auth.username.PostUsernameResolution
 import pl.spcode.navauth.common.application.auth.username.UsernameResFailureReason
 import pl.spcode.navauth.common.application.auth.username.UsernameResResult
 import pl.spcode.navauth.common.application.auth.username.UsernameResolutionService
+import pl.spcode.navauth.common.application.mojang.ProfileService
+import pl.spcode.navauth.common.application.user.UserChangedException
 import pl.spcode.navauth.common.application.user.UserService
 import pl.spcode.navauth.common.application.validator.UsernameValidator
 import pl.spcode.navauth.common.component.TextColors
@@ -46,6 +48,8 @@ import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.domain.auth.handshake.AuthHandshakeSession
 import pl.spcode.navauth.common.domain.auth.handshake.EncryptionType
 import pl.spcode.navauth.common.domain.auth.session.AuthSessionState
+import pl.spcode.navauth.common.domain.common.CachedRead
+import pl.spcode.navauth.common.domain.mojang.MojangProfile
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserUuid
@@ -63,6 +67,7 @@ constructor(
   val usernameValidator: UsernameValidator,
   val authHandshakeSessionService: AuthHandshakeSessionService,
   val usernameResolutionService: UsernameResolutionService,
+  val profileService: ProfileService,
   val invalidSessionCacheService: InvalidSessionCacheService,
   val authSessionFactory: VelocityAuthSessionFactory,
   val preAuthHoldService: PreAuthHoldService,
@@ -100,10 +105,35 @@ constructor(
       return
     }
 
-    val existingUser = userService.findUserByUsernameIgnoreCase(connUsername)
-
-    val res =
-      usernameResolutionService.resolveUsernameConflicts(Username(connUsername), existingUser)
+    // may come from the read cache: only a "no change" success goes on with it, and
+    // GameProfileRequest reads it again before anything rests on it
+    var existingRead = userService.findUserByUsernameIgnoreCaseCached(connUsername)
+    var res: UsernameResResult
+    try {
+      res =
+        usernameResolutionService.resolveUsernameConflicts(
+          Username(connUsername),
+          existingRead.value,
+        )
+      if (existingRead.fromCache && decidedOnCopy(res)) {
+        // a refusal or a new state decided on a copy: decide again on the database
+        existingRead = CachedRead(userService.findUserByUsernameIgnoreCase(connUsername), false)
+        res =
+          usernameResolutionService.resolveUsernameConflicts(
+            Username(connUsername),
+            existingRead.value,
+          )
+      }
+    } catch (e: UserChangedException) {
+      // the account changed on another proxy since it was cached; nothing was written
+      logger.info(
+        "The account of {} changed meanwhile, asking the player to join again",
+        connUsername,
+      )
+      event.result = PreLoginEvent.PreLoginComponentResult.denied(authSessionExpiredComponent())
+      return
+    }
+    val existingUser = existingRead.value
     when (res) {
       is UsernameResResult.Success -> {
         when (res.requestedEncryption) {
@@ -159,18 +189,20 @@ constructor(
       return
     }
 
+    val changed =
+      res is UsernameResResult.Success &&
+        res.postResolutionState != PostUsernameResolutionState.NO_CHANGE
+    // re-fetch if any change occurred
     val sessionUser =
-      if (
-        res is UsernameResResult.Success &&
-          res.postResolutionState != PostUsernameResolutionState.NO_CHANGE
-      ) {
-        // re-fetch if any change occurred
-        userService.findUserByUsernameIgnoreCase(connUsername)
-      } else {
-        existingUser
-      }
+      if (changed) userService.findUserByUsernameIgnoreCase(connUsername) else existingUser
 
-    authHandshakeSessionService.createSession(sessionId, sessionUser, connUsername, res)
+    authHandshakeSessionService.createSession(
+      sessionId,
+      sessionUser,
+      connUsername,
+      res,
+      existingUserFromCache = !changed && existingRead.fromCache,
+    )
   }
 
   // event invoked after preLogin event for offline users and after preLogin + encryption protocol
@@ -256,9 +288,20 @@ constructor(
       return
     }
 
+    if (session.existingUserFromCache && !confirmCachedUser(session, sessionId, event.username)) {
+      return
+    }
+
     val profile: GameProfile
     val user = session.existingUser
-    if (!session.verifyPremiumIdentity(event.isOnlineMode, event.originalProfile.id)) {
+    val identityVerified =
+      session.verifyPremiumIdentity(event.isOnlineMode, event.originalProfile.id)
+    if (event.isOnlineMode && session.requestedEncryptionType == EncryptionType.ENFORCE_PREMIUM) {
+      // Mojang's session server just authenticated this name and UUID: fresher than any profile
+      // API, also when the login is refused below (the stored owner renamed)
+      rememberVerifiedProfile(event.originalProfile)
+    }
+    if (!identityVerified) {
       // A premium handshake reached here offline (not authenticated by Mojang), or Mojang
       // authenticated another account than the stored one (renamed owner, stale profile cache):
       // keep the player's own identity, LoginEvent denies the connection.
@@ -408,6 +451,49 @@ constructor(
       handshakeSession.toString(),
     )
     player.disconnectIfActive(Component.text("NavAuth: Bad auth state", TextColors.RED))
+  }
+
+  /**
+   * Whether [res] rests on the account copy alone: a refusal, or a new account or name state that
+   * wrote nothing. A rename checks the database itself ([UserChangedException]).
+   */
+  private fun decidedOnCopy(res: UsernameResResult): Boolean =
+    res is UsernameResResult.Failure ||
+      (res is UsernameResResult.Success &&
+        res.postResolutionState != PostUsernameResolutionState.NO_CHANGE &&
+        res.postResolutionState != PostUsernameResolutionState.PREMIUM_USERNAME_MIGRATED)
+
+  /**
+   * PreLogin decided on a cached copy of the account: reads it from the database, so that the
+   * premium check, the identity and the login session rest on the current row. When the decisions
+   * of PreLogin no longer hold for it, the copy is dropped and the connection is refused (no
+   * handshake session: LoginEvent asks the player to join again).
+   */
+  private fun confirmCachedUser(
+    session: AuthHandshakeSession,
+    sessionId: VelocityUniqueSessionId,
+    username: String,
+  ): Boolean {
+    val cached = session.existingUser
+    val current =
+      if (cached != null) userService.findUserByUuid(cached.uuid)
+      else userService.findUserByUsernameIgnoreCase(session.connUsername)
+    if (session.confirmExistingUser(current)) return true
+    cached?.let { userService.forgetCachedCopy(it) }
+    authHandshakeSessionService.closeSession(sessionId)
+    logger.info("The cached account of {} was outdated, asking the player to join again", username)
+    return false
+  }
+
+  /** Never fails the login: the profile cache is only a hint. */
+  private fun rememberVerifiedProfile(authenticated: GameProfile) {
+    try {
+      profileService.rememberVerified(
+        MojangProfile(MojangId(authenticated.id), Username(authenticated.name))
+      )
+    } catch (e: Exception) {
+      logger.warn("Could not cache the verified profile of {}", authenticated.name, e)
+    }
   }
 
   /**

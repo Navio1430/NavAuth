@@ -18,8 +18,6 @@
 
 package integration.database
 
-import java.sql.Connection
-import java.sql.Types
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -52,12 +50,14 @@ abstract class SchemaMigrationTests {
   protected abstract val backend: TestBackend
 
   private lateinit var testDatabase: TestDatabase
+  private lateinit var fixtures: SchemaFixtures
   private val dataSource
     get() = testDatabase.dataSource
 
   @BeforeAll
   fun start() {
     testDatabase = TestDatabase(backend)
+    fixtures = SchemaFixtures(testDatabase.dataSource, backend.driverType)
   }
 
   @AfterAll
@@ -67,17 +67,7 @@ abstract class SchemaMigrationTests {
 
   @BeforeEach
   fun emptySchema() {
-    connection { conn ->
-      val q = conn.metaData.identifierQuoteString.trim()
-      val schema = runCatching { conn.schema }.getOrNull()
-      val tables =
-        conn.metaData.getTables(conn.catalog, schema, "%", arrayOf("TABLE")).use { rs ->
-          buildList { while (rs.next()) add(rs.getString("TABLE_NAME")) }
-        }
-      tables
-        .filterNot { it.startsWith("sqlite_") }
-        .forEach { table -> conn.createStatement().use { it.execute("DROP TABLE $q$table$q") } }
-    }
+    fixtures.emptySchema()
   }
 
   private fun migrate() = SchemaMigrations.migrate(dataSource, backend.driverType)
@@ -88,118 +78,22 @@ abstract class SchemaMigrationTests {
 
   private fun tableExists(table: String) = SchemaMigrations.tableExists(dataSource, table)
 
-  private fun <T> connection(block: (Connection) -> T): T = dataSource.connection.use(block)
+  private fun execute(sql: String, vararg params: Any?) = fixtures.execute(sql, *params)
 
-  /** Runs [sql] with every `"` replaced by the database's identifier quote. */
-  private fun execute(sql: String, vararg params: Any?) = connection { conn ->
-    val q = conn.metaData.identifierQuoteString.trim()
-    conn.prepareStatement(sql.replace("\"", q)).use { stmt ->
-      params.forEachIndexed { i, param ->
-        when (param) {
-          null -> stmt.setNull(i + 1, Types.VARCHAR)
-          is Boolean -> stmt.setBoolean(i + 1, param)
-          is Long -> stmt.setLong(i + 1, param)
-          else -> stmt.setString(i + 1, param.toString())
-        }
-      }
-      stmt.execute()
-    }
-  }
+  private fun countRows(table: String): Long = fixtures.countRows(table)
 
-  private fun countRows(table: String): Long = connection { conn ->
-    val q = conn.metaData.identifierQuoteString.trim()
-    conn.createStatement().use { stmt ->
-      stmt.executeQuery("SELECT COUNT(*) FROM $q$table$q").use { rs ->
-        rs.next()
-        rs.getLong(1)
-      }
-    }
-  }
+  private fun ormLiteSessionLogStatements(): List<String> = fixtures.ormLiteSessionLogStatements()
 
-  /**
-   * The statements 0.3.0 (OrmLite) ran for its player session log; V001 leaves this table out.
-   * After a rollback, 0.3.0 runs them on a database that 0.4.0 created.
-   */
-  private fun ormLiteSessionLogStatements(): List<String> =
-    when (backend.driverType.migrationDir) {
-      "postgresql" ->
-        listOf(
-          "CREATE TABLE IF NOT EXISTS \"navauth_users_sessions\" (\"uuid\" VARCHAR(48) NOT NULL , " +
-            "\"joined_at\" BIGINT NOT NULL , \"left_at\" BIGINT NOT NULL , \"ip\" BIGINT )",
-          "CREATE INDEX IF NOT EXISTS \"navauth_users_sessions_left_at_idx\" ON " +
-            "\"navauth_users_sessions\" ( \"left_at\" )",
-          "CREATE INDEX IF NOT EXISTS \"navauth_users_sessions_uuid_idx\" ON " +
-            "\"navauth_users_sessions\" ( \"uuid\" )",
-        )
-      "mysql",
-      "mariadb" ->
-        listOf(
-          "CREATE TABLE IF NOT EXISTS `navauth_users_sessions` (`uuid` VARCHAR(48) NOT NULL , " +
-            "`joined_at` BIGINT NOT NULL , `left_at` BIGINT NOT NULL , `ip` BIGINT ) ENGINE=InnoDB",
-          "CREATE INDEX `navauth_users_sessions_left_at_idx` ON `navauth_users_sessions` ( `left_at` )",
-          "CREATE INDEX `navauth_users_sessions_uuid_idx` ON `navauth_users_sessions` ( `uuid` )",
-        )
-      "sqlite" ->
-        listOf(
-          "CREATE TABLE IF NOT EXISTS `navauth_users_sessions` (`uuid` VARCHAR NOT NULL , " +
-            "`joined_at` BIGINT NOT NULL , `left_at` BIGINT NOT NULL , `ip` BIGINT )",
-          "CREATE INDEX IF NOT EXISTS `navauth_users_sessions_left_at_idx` ON " +
-            "`navauth_users_sessions` ( `left_at` )",
-          "CREATE INDEX IF NOT EXISTS `navauth_users_sessions_uuid_idx` ON " +
-            "`navauth_users_sessions` ( `uuid` )",
-        )
-      else ->
-        listOf(
-          "CREATE TABLE IF NOT EXISTS `navauth_users_sessions` (`uuid` VARCHAR(48) NOT NULL , " +
-            "`joined_at` BIGINT NOT NULL , `left_at` BIGINT NOT NULL , `ip` BIGINT )",
-          "CREATE INDEX IF NOT EXISTS `navauth_users_sessions_left_at_idx` ON " +
-            "`navauth_users_sessions` ( `left_at` )",
-          "CREATE INDEX IF NOT EXISTS `navauth_users_sessions_uuid_idx` ON " +
-            "`navauth_users_sessions` ( `uuid` )",
-        )
-    }
+  private fun executeAll(statements: List<String>) = fixtures.executeAll(statements)
 
-  private fun executeAll(statements: List<String>) = statements.forEach { statement ->
-    connection { conn -> conn.createStatement().use { it.execute(statement) } }
-  }
-
-  /**
-   * The schema NavAuth 0.3.0 (OrmLite) created: V001 holds exactly its statements for the account
-   * tables, and the session log is added with 0.3.0's own statements.
-   */
-  private fun createOrmLiteSchema() {
-    val ddl =
-      requireNotNull(
-          javaClass.classLoader.getResource(
-            "migration/${backend.driverType.migrationDir}/V001_initial.sql"
-          )
-        )
-        .readText()
-    ddl
-      .lines()
-      .filterNot { it.trimStart().startsWith("--") }
-      .joinToString("\n")
-      .split(";")
-      .map { it.trim() }
-      .filter { it.isNotEmpty() }
-      .let { executeAll(it + ormLiteSessionLogStatements()) }
-  }
+  private fun createOrmLiteSchema() = fixtures.createOrmLiteSchema()
 
   private fun insertLegacyUser(
     uuid: UUID,
     mojangUuid: UUID?,
     username: String,
     credentialsRequired: Boolean,
-  ) =
-    execute(
-      "INSERT INTO \"navauth_users\" (\"uuid\", \"mojang_uuid\", \"username\", " +
-        "\"username_lowercase\", \"credentials_required\") VALUES (?, ?, ?, ?, ?)",
-      uuid,
-      mojangUuid,
-      username,
-      username.lowercase(),
-      credentialsRequired,
-    )
+  ) = fixtures.insertUser(uuid, mojangUuid, username, credentialsRequired)
 
   @Test
   fun `fresh install creates the NavAuth tables`() {
@@ -209,7 +103,7 @@ abstract class SchemaMigrationTests {
     assertTrue(tableExists("navauth_credentials"))
     // 0.3.0's player session log is not created any more
     assertFalse(tableExists("navauth_users_sessions"))
-    assertEquals(1, schemaVersion())
+    assertEquals(SchemaFixtures.LATEST_VERSION, schemaVersion())
   }
 
   @Test
@@ -221,7 +115,7 @@ abstract class SchemaMigrationTests {
     migrate()
 
     assertTrue(tableExists("navauth_users_sessions"))
-    assertEquals(1, schemaVersion())
+    assertEquals(SchemaFixtures.LATEST_VERSION, schemaVersion())
   }
 
   @Test
@@ -238,7 +132,7 @@ abstract class SchemaMigrationTests {
 
     assertTrue(tableExists("navauth_users"))
     assertTrue(tableExists("navauth_credentials"))
-    assertEquals(1, schemaVersion())
+    assertEquals(SchemaFixtures.LATEST_VERSION, schemaVersion())
   }
 
   @Test
@@ -250,7 +144,7 @@ abstract class SchemaMigrationTests {
     assertTrue(tableExists("navauth_users"))
     assertTrue(tableExists("navauth_credentials"))
     assertTrue(tableExists("luckperms_players"))
-    assertEquals(1, schemaVersion())
+    assertEquals(SchemaFixtures.LATEST_VERSION, schemaVersion())
   }
 
   @Test
@@ -280,7 +174,7 @@ abstract class SchemaMigrationTests {
 
     migrate()
 
-    assertEquals(1, schemaVersion())
+    assertEquals(SchemaFixtures.LATEST_VERSION, schemaVersion())
     val database = DatabaseManager.connectExposed(dataSource)
     val users = UserRepositoryImpl(database)
     val cracked = assertNotNull(users.findByUsernameIgnoreCase("cracked"))
@@ -303,7 +197,7 @@ abstract class SchemaMigrationTests {
     migrate()
     migrate()
 
-    assertEquals(1, schemaVersion())
+    assertEquals(SchemaFixtures.LATEST_VERSION, schemaVersion())
   }
 
   @Test
@@ -317,7 +211,7 @@ abstract class SchemaMigrationTests {
       .forEach { other -> SchemaMigrations.migrate(dataSource, other) }
     migrate()
 
-    assertEquals(1, schemaVersion())
+    assertEquals(SchemaFixtures.LATEST_VERSION, schemaVersion())
   }
 
   @Test

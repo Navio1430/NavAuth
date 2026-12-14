@@ -57,7 +57,7 @@ The QR map needs the [PacketEvents](https://modrinth.com/plugin/packetevents) pl
 warning, and `/setup2fa` tells players that the 2FA setup is not available yet. Players who
 already have 2FA keep logging in with their codes either way.
 
-What the authenticator app shows comes from `general.yml`:
+What the authenticator app shows comes from the `twoFactorAuthConfig` section of `config.yml`:
 
 ```yaml
 twoFactorAuthConfig:

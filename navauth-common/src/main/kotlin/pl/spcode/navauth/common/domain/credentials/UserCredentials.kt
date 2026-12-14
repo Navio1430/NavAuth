@@ -27,6 +27,9 @@ value class TOTPSecret(val value: String) {
   init {
     require(value.length >= 16) { "Secret must be at least 16 characters long" }
   }
+
+  /** Never the secret: a log line or exception message that shows the object must not leak it. */
+  override fun toString(): String = "TOTPSecret(***)"
 }
 
 @ConsistentCopyVisibility

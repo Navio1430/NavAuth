@@ -21,6 +21,28 @@
 + Every GitHub release has SHA256SUMS.txt to check the downloaded jars
 ```
 
+**Standard jar**
+```diff
++ navauth-velocity-X.Y.Z.jar (GitHub, and Modrinth's main file) is now about 2 MB instead of about
+  50 MB. It downloads its libraries once from Maven Central (or the mirrors in the new
+  plugins/navauth/libraries.properties) into plugins/navauth/libraries/ and uses only files whose
+  SHA-256 matches the one built into the jar, checked on every start; a restart downloads nothing
++ The jar with every library inside, as before, is now navauth-velocity-X.Y.Z-fat.jar: take it
+  when the proxy has no internet access
++ When the standard jar cannot load its libraries, NavAuth stays off, the proxy keeps running and
+  every login is refused with a message pointing to the proxy log
++ Files of older versions in plugins/navauth/libraries/ are kept and their size is logged
++ Both jars contain the same NavAuth; switching between them keeps every account and setting
+```
+
+**Libraries**
+```diff
++ Updated libraries, among them H2 2.5.252, Exposed 1.6.1, Flyway 13.14.0, MySQL Connector/J
+  26.10.0, PostgreSQL JDBC 42.7.15, SQLite JDBC 3.55.0.0, Bouncy Castle 1.87 and the Kotlin 2.5.0
+  runtime. H2 database files of earlier releases open unchanged, and stay readable by them after a
+  rollback
+```
+
 **API docs**
 ```diff
 + The dependency examples show the current NavAuth version instead of an old one
@@ -56,11 +78,149 @@
 + A player disconnected during login no longer causes warnings about choosing or connecting to a server
 ```
 
-### Config
-**General** config:
+**Config files**
 ```diff
-+ twoFactorAuthConfig.accountName
++ general.yml is renamed to config.yml, with every key and value as it was, and gets configVersion.
+  On start NavAuth updates older config files to the current layout by itself, keeps the old
+  general.yml as a backup and finishes the update after a crash
++ A section left empty in a config file gets its default values written in
++ Config files are no longer left open after loading or /navauth reload (on Windows they could
+  not be replaced while the proxy ran)
+```
+
+**Premium name lookups**
+```diff
++ PlayerDB (playerdb.co) as a new profile API; new installs ask it first (PLAYERDB, MINETOOLS, MOJANG)
++ A profile API that answers "too many requests" is not asked again until the time it gives has
+  passed; Mojang, which gives none, waits rateLimitCooldown, doubled while it keeps refusing
++ A profile API that failed is asked after the others for failureCooldown, so one slow API does not
+  slow down every join
++ Profile API requests identify NavAuth in their User-Agent header
+```
+
+**Caching and Redis**
+```diff
++ Optional Redis (redisConfig, off by default, recommended for networks with several proxies): every
+  proxy shares the premium name answers, also across restarts, and an account change on one proxy
+  makes the other proxies forget their copy at once. Account data, passwords and 2FA secrets never
+  go to Redis, and shared answers only speed up joins: renames and linking commands use only
+  answers a proxy got itself. NavAuth starts and keeps working while Redis is down; changes it
+  could not announce meanwhile make every proxy forget its caches once Redis answers again. Protect
+  Redis like the database
++ Accounts read while players join and by /lookup are kept in the proxy's memory
+  (databaseCacheConfig): 10 minutes with Redis, 5 seconds without. Passwords, 2FA, premium
+  switches, registrations and commands that change accounts always read the database
++ A player whose account changed on another proxy while they were joining is asked to join again
+  instead of joining with the old state
++ "Not premium" answers can be kept for a time of their own (profileNotFoundCacheTTL), at most
+  profileCacheMaxSize answers are kept in memory, and a premium login confirmed by Mojang updates
+  the answer for its name
++ /navauth cache stats (console or RCON only) shows the caches and Redis
++ The Redis client (Lettuce) is bundled and relocated like every other library and uses the
+  proxy's own Netty
+```
+
+**Database rules**
+```diff
++ The database refuses a second account for a name (in any letter case) or for a Mojang UUID,
+  credentials without an account, a password without its hashing algorithm and credentials with
+  neither password nor 2FA. A bug or a race can no longer store such rows; two players
+  registering the same name at the same moment get one account
++ Rows that break these rules are changed first, and only after the admin approved them: the
+  first start of the new version writes every needed change to
+  plugins/navauth/pending-database-changes.yml and stops the proxy without changing anything;
+  once approve: true is set there, the next start makes exactly these changes (a database that
+  changed in between is listed again). The account with the lowest uuid keeps a shared name or
+  Mojang UUID, the others keep their data under a placeholder name (~ and the start of their uuid;
+  those that shared a Mojang UUID become cracked accounts), and broken credentials rows are copied
+  to the new navauth_credentials_orphans table before they are removed or corrected. No account is
+  deleted; the file and the log name accounts by uuid and name, never with password hashes or 2FA
+  secrets. The file also lists cracked accounts nobody can log in to (no usable password or 2FA)
+  and cracked accounts a 2FA code alone logs in to (2FA but no usable password)
++ /migration start with NAVAUTH copies only into an empty database (before: a second run copied the
+  old accounts over the new ones), in one transaction (a failed copy leaves the new database
+  empty), resolves such rows of the old database on the way and also copies the backup table
+  navauth_credentials_orphans
++ /premium and /forcepremium answer mojangAccountAlreadyLinkedError also when another account took
+  the Mojang account at the same moment
++ PostgreSQL errors in the log no longer include the values of the refused row
++ H2 errors in the log show their message (before: only "Message ... not found" and the code)
+```
+
+**Password rehash**
+```diff
++ A player who logs in with their password and whose stored hash uses another algorithm than
+  hashingAlgorithm, or weaker settings (lower Argon2 memory, iterations or parallelism, a lower
+  BCrypt cost), gets the password hashed again with the configured algorithm and settings. Players
+  notice nothing: the login does not wait for it, and the password keeps working
++ The rehash waits behind every login in the encryption queue and is skipped while the queue is
+  busy (the next login does it). A password changed at the same moment is kept
++ A password longer than 72 bytes keeps its hash when BCRYPT is configured, as BCrypt cannot hash it
++ The console shows on startup how many stored passwords use each hashing algorithm
+```
+
+**Offline encryption**
+```diff
++ Cracked players on Minecraft 1.20.5 to 26.4 can get an encrypted connection without Mojang, like
+  premium players: their passwords, 2FA codes and chat can no longer be read by people watching the
+  network. On by default: offlineEncryptionConfig.enabled. It is not identity: an encrypted
+  cracked player still logs in with a password and is never treated as premium
++ Minecraft 26.4 players get the new key exchange of 26.4. It needs a Velocity build with 26.4
+  support (Velocity 4.4.0 or newer, or a 4.3.2 snapshot from build 59); on an older build only
+  26.4 players join unencrypted, and the startup log says so once. With PacketEvents installed it
+  also needs PacketEvents 2.15.0 or newer: an older PacketEvents cannot pass on 26.4's packet that
+  switches encryption on, so 26.4 players then join unencrypted and the startup log says why
++ Players whose game cannot do it (older than 1.20.5, a version translated by ViaVersion on the
+  proxy, a version newer than NavAuth knows) join unencrypted as before. A Velocity build without
+  what the feature needs logs a warning at startup and everyone joins unencrypted
++ A cracked player whose game fails the encryption is disconnected with
+  offlineEncryptionFailedKickMessage, never let in unencrypted
++ While it is enabled, every player gets connectionEncryptedInfo or connectionNotEncryptedInfo when
+  joining (premium players the first). An empty notice is not sent
+```
+
+### Fixes
+- **Security:** fixed an issue in the login flow. Every server should update.
+- `/navauth reload` reported success after it failed to read `messages.yml`, and its error only said
+  "failed #load". It now names the cause (for example the line of a YAML error) and logs it; the old
+  messages stay in use
+- After a wrong 2FA code, "Logging in, please wait..." came after the error message
+- On SQLite, two changes to one account at the same moment (for example a password change while a
+  login updates the password's hash) could fail with "database is locked"; they now wait for each
+  other
+- **Security:** hardened the handling of sensitive values
+
+### Config
+**General** config (`config.yml`, renamed from `general.yml`):
+```diff
++ configVersion
 + maxPreAuthHold
++ passwordsConfig.rehashOnLogin
++ twoFactorAuthConfig.accountName
++ mojangAPIConfig.rateLimitCooldown
++ mojangAPIConfig.failureCooldown
++ mojangAPIConfig.profileNotFoundCacheTTL
++ mojangAPIConfig.profileCacheMaxSize
++ redisConfig.enabled
++ redisConfig.uri
++ redisConfig.username
++ redisConfig.password
++ redisConfig.database
++ redisConfig.keyPrefix
++ redisConfig.connectTimeout
++ redisConfig.commandTimeout
++ databaseCacheConfig.enabled
++ databaseCacheConfig.ttl
++ databaseCacheConfig.ttlWithoutRedis
++ databaseCacheConfig.negativeTtl
++ databaseCacheConfig.maxSize
++ offlineEncryptionConfig.enabled
+```
+
+**Libraries** config (`libraries.properties`, new file, standard jar only):
+```diff
++ repositories
++ download
 ```
 
 **Messages** config:
@@ -71,7 +231,16 @@
 + twoFactorSetupScanMap
 + twoFactorSetupUnavailable
 + twoFactorQrMapRemoved
++ offlineEncryptionFailedKickMessage
++ connectionEncryptedInfo
++ connectionNotEncryptedInfo
++ loginCredentialsChangedError
 - twoFactorSetupInstruction
+```
+
+### Permissions
+```diff
++ navauth.admin.cache (/navauth cache stats, which also needs the console or RCON)
 ```
 
 ### API
@@ -81,11 +250,110 @@
   completes, also when the check fails
 ```
 
+### Database
+- New table `navauth_credentials_orphans` (version 3): copies of credentials rows NavAuth removed
+  or corrected, with the reason and the time. It holds password hashes and 2FA secrets: protect it
+  like `navauth_credentials`.
+- Version 4 (all five databases): first resolves the rows that break the new rules (see *Changes*),
+  then adds `UNIQUE` on `navauth_users.username_lowercase` and `navauth_users.mojang_uuid`
+  (replacing their plain indexes), a foreign key from `navauth_credentials.uuid` to
+  `navauth_users.uuid` (`ON DELETE NO ACTION`: an account with credentials cannot be deleted) and
+  two `CHECK` constraints on `navauth_credentials`. SQLite rebuilds `navauth_credentials` (its
+  indexes, triggers and the views that read it are kept) and turns foreign keys on for NavAuth's
+  connections. MySQL before 8.0.16 and MariaDB before 10.2.1 ignore `CHECK`: there only the other
+  rules are added, with a warning. If a start stops in the middle of version 3 or 4, the next start
+  runs it again.
+- Rollback: possible. 0.4.0 and 0.3.0 start on the upgraded database (0.4.0 logs that the schema is
+  newer than it knows) and use it as before, but the database now refuses what they would write
+  wrong: an older NavAuth that tries to store a second account for a name or a Mojang UUID gets a
+  database error instead of a duplicate. Placeholder names, the backup table and the constraints
+  stay; upgrading again changes nothing more. On MySQL and MariaDB, 0.4.0 writes account changes
+  as an upsert, which these databases apply to the row that already holds the name or Mojang UUID:
+  in the rare race that 0.4.0's own checks cannot see, it could change the other account. Do not
+  keep 0.4.0 running on an upgraded MySQL or MariaDB database longer than needed.
+
 ### Upgrade notes
+- **Back up the database before upgrading.** If the database holds rows that break the new rules
+  (see *Database rules*), the first start stops the proxy and lists the changes
+  in `plugins/navauth/pending-database-changes.yml`; nothing is changed until you set
+  `approve: true` there and start again. With several proxies on one database, approve on one of
+  them first. Accounts that move to a placeholder name (`~...`) are listed there; rename cracked
+  ones with `/migrateuser` or set a password with `/forcesetpassword`, naming the account by its
+  uuid (a placeholder is not a valid player name). Accounts listed under `accountsToCheck` (no
+  password, or only 2FA, which a code alone logs in to) need one from `/forcesetpassword`.
+- MySQL and MariaDB copy `navauth_users` and `navauth_credentials` once while adding the rules,
+  blocking writes to them meanwhile: a few seconds per hundred thousand accounts. Large networks
+  should upgrade at a quiet time. The database user needs the `ALTER`, `CREATE`, `INSERT` and
+  `REFERENCES` privileges on NavAuth's tables (a user with all privileges on the database has
+  them). On PostgreSQL the database user must own NavAuth's tables (the user that created them
+  does); otherwise the upgrade fails, is rolled back and the proxy stops.
+- MySQL 5.6, MariaDB 10.1 and older, or a `navauth_users` table converted to the `COMPACT` or
+  `REDUNDANT` row format, cannot index a whole name: the upgrade stops before changing anything and
+  the log says how to convert the table (`ROW_FORMAT=DYNAMIC`). On SQLite it stops the same way when
+  another table has a foreign key to `navauth_credentials`.
+- Several proxies on one database: update all of them together. A proxy still on 0.4.0 keeps
+  working, but its writes that break the rules now fail.
+- `/migration start` with `NAVAUTH` stops with an error when `databaseConfig` points at a database
+  that already has NavAuth accounts; empty `navauth_users` and `navauth_credentials` there or use a
+  new database.
+- Scripts and web panels that write `navauth_users` or `navauth_credentials` must respect the new
+  rules (create the account before its credentials, no second account for a name or Mojang UUID).
+  Never use `REPLACE INTO` (MySQL, MariaDB) or `INSERT OR REPLACE` (SQLite) on `navauth_users`:
+  they delete every row with the same uuid, name or Mojang UUID first, which may be another
+  account. It fails while that account has credentials; use `UPDATE`.
+- On SQLite, tools other than NavAuth do not check the account rule of `navauth_credentials` unless
+  they turn foreign keys on; NavAuth warns about such rows on its next start.
+- `general.yml` is renamed to `config.yml` on the first start. Every key, section and value stays
+  as you set it, nothing has to be done; the keys and sections added in 0.5.0 get defaults that
+  keep NavAuth working as before. `config.yml` is written completely first, then the old file is
+  renamed to `general.yml.bak-before-v1` (or `-2`, … if that name is taken), so nothing named
+  `general.yml` is left to edit by mistake; a start after a crash finishes the update. NavAuth
+  stops the proxy without changing anything, and the log says what to do, when `config.yml` and
+  `general.yml` both exist with different settings, when `general.yml` is a symbolic or hard link
+  or mounted on its own (a single-file Docker volume: mount `config.yml` instead), or when a file
+  is not valid YAML. See the
+  [config files](https://navio1430.github.io/NavAuth/docs/configuration/config-files.html) page.
+- **Downgrading** to 0.4.0 or older: stop the proxy, rename `general.yml.bak-before-v1` back to
+  `general.yml`, then start the older jar. It ignores `config.yml`, and an older NavAuth ignores
+  keys it does not know (Redis, the accounts cache, offline encryption, the new lookup keys).
+  Settings changed after the upgrade must be set in `general.yml` again. When you update again,
+  NavAuth renames `general.yml` aside again if `config.yml` holds the same settings, and otherwise
+  stops and asks you to keep one of the two files.
 - Install [PacketEvents](https://modrinth.com/plugin/packetevents) on the proxy to keep `/setup2fa`
   working. Without it nothing else changes: players who have 2FA still log in with their codes.
 - A changed `twoFactorSetupInstruction` text is not carried over: the new `twoFactorSetupScanMap`
   starts with its default text.
+- `apiOrder` (`mojangAPIConfig`) of an existing install stays as it is. Add `- PLAYERDB`
+  to the list (first, to ask it first) to use PlayerDB.
+- Redis is off and nothing has to be done. Networks with several proxies should connect one
+  ([caching and Redis](https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html));
+  update NavAuth on every proxy before enabling it, and secure Redis as the page says.
+- The accounts cache is on. A single proxy sees no difference. Several proxies without Redis:
+  `/lookup` and the start of a join can see an account change made on another proxy up to 5 s
+  (`ttlWithoutRedis`) late; passwords, 2FA and every other decision read the database. Set
+  `enabled: false` in `databaseCacheConfig` to turn it off.
+- At most 100 000 premium answers are kept in memory (`profileCacheMaxSize`; before: no limit).
+- `rehashOnLogin` (new in `passwordsConfig`) is on after the update: players whose stored hash uses
+  another algorithm than `hashingAlgorithm` or weaker settings (for example passwords imported from
+  another plugin) are rehashed at their next login. Such a login costs about double the CPU of a
+  normal login (the old hash is checked, then the new one is made), once per player. Switching
+  `hashingAlgorithm` or raising the Argon2 settings later starts such a wave again: expect more CPU
+  usage while most players log in for the first time. The startup line in the console shows how
+  many passwords use each algorithm. Set `rehashOnLogin: false` to keep every hash as it is.
+- Rehashed passwords are BCrypt or Argon2 hashes, which every earlier NavAuth release checks: a
+  rollback keeps them working.
+- **navauth-velocity-X.Y.Z.jar now downloads its libraries** on its first start: the proxy needs
+  HTTPS access to Maven Central (or a mirror set in plugins/navauth/libraries.properties). Without
+  it NavAuth stays off and every login is refused. A proxy without internet access takes
+  navauth-velocity-X.Y.Z-fat.jar, which is the jar of earlier releases (every library inside) and
+  needs nothing. Modrinth's main file, and so tools that update from Modrinth, now give the
+  downloading jar. Plugins that use the NavAuth plugin instance instead of the API get the library
+  loader with navauth-velocity-X.Y.Z.jar.
+- **Offline encryption is on after the update:** cracked players on 1.20.5 and newer get an
+  encrypted connection. Read the
+  [offline encryption](https://navio1430.github.io/NavAuth/docs/general/offline-encryption.html)
+  page: do not combine it with another plugin that encrypts offline players. To keep the old
+  behaviour, set `enabled: false` in `offlineEncryptionConfig` and restart.
 
 
 ## 0.4.0

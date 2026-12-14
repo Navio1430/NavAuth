@@ -1,6 +1,6 @@
 /*
  * NavAuth
- * Copyright © 2025 Oliwier Fijas (Navio1430)
+ * Copyright © 2026 Oliwier Fijas (Navio1430)
  *
  * NavAuth is free software; You can redistribute it and/or modify it under the terms of:
  * the GNU Affero General Public License version 3 as published by the Free Software Foundation.
@@ -16,23 +16,18 @@
  *
  */
 
-package config
+package pl.spcode.navauth.loader.library;
 
-import pl.spcode.navauth.common.config.GeneralConfig
-import pl.spcode.navauth.common.infra.database.DatabaseConfig
-import pl.spcode.navauth.common.infra.database.DatabaseDriverType
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
 
-class TestConfig : GeneralConfig() {
+/** Opens a file in a repository. The caller checks everything it reads. */
+public interface Transport {
 
-  private class TestDatabaseConfig : DatabaseConfig() {
-    init {
-      this.driverType = DatabaseDriverType.H2_MEM
-      this.database = "testdb"
-      this.username = "test"
-    }
-  }
-
-  init {
-    this.databaseConfig = TestDatabaseConfig()
-  }
+  /**
+   * @return the body of a successful answer
+   * @throws IOException for any other answer, a timeout or a network error; the message says which
+   */
+  InputStream open(URI uri) throws IOException;
 }

@@ -29,14 +29,42 @@ security fixes are handled.
   already see the input of a player who is not logged in as denied
   ([login-flow.md](login-flow.md#chat-and-commands-before-login)).
 - **Passwords:** a premium account never keeps a password (only a 2FA secret). Every stored hash
-  keeps verifying; legacy hashers stay until the owner removes them.
+  keeps verifying; legacy hashers stay until the owner removes them. A cracked account with a 2FA
+  secret but no usable password logs in with a code alone; NavAuth never creates one, but an older
+  database or the account cleanup (a premium account with 2FA made cracked) can hold one: the
+  one-time database approval lists them for the admin (`accountsToCheck`, or the log when no row
+  needs changing).
+- **Connection encryption is never identity:** offline encryption gives cracked connections the
+  same cipher as premium ones, but they stay offline (`isOnlineMode` false). Nothing but offline
+  encryption itself reads the cipher state ([offline-encryption.md](offline-encryption.md)).
 - **Secrets:** compare secrets in constant time; use `SecureRandom` for anything secret.
+- **Caches are hints:** a password, 2FA code, premium switch, registration, rename or admin change
+  is decided on the database row, never on a cached copy; a join that PreLogin decided on a cached
+  copy is confirmed against the database at GameProfileRequest. A profile answer read from Redis
+  never renames an account and never reaches a command, whatever source it claims; only this
+  proxy's own answers do. Redis must be as protected as the database: forged answers can still
+  force online mode for a name or let an unregistered premium name be registered as cracked
+  ([caching-and-redis.md](caching-and-redis.md)). The read cache keeps only whether an account has
+  a password and 2FA, never the hash or the 2FA secret.
 
 Details of each: [login-flow.md](login-flow.md), [accounts.md](accounts.md).
 
 ## Privacy
 
 - Never log passwords, hashes, TOTP secrets or session tokens; log IP addresses only at debug level.
+- Database errors are logged: they must not carry row values. PostgreSQL's driver adds the
+  refused row to its message unless `logServerErrorDetail=false` (`DatabaseManager.connectionProperties`);
+  Exposed's error text holds the statement with `?`, never the bound values. Code that reads
+  credentials for a report or a log (the account cleanup) selects only `IS NULL` flags.
+- `navauth_credentials_orphans` keeps hashes and 2FA secrets of removed credentials rows, as
+  sensitive as `navauth_credentials`; NavAuth reads it only to copy it in the `NAVAUTH` migration.
+- A hash or a 2FA secret never shows in a `toString`: `PasswordHash` and `TOTPSecret` print `***`,
+  so the data classes holding them (`HashedPassword`, `UserCredentials`, …) are safe. A new class
+  that holds one as a plain `String` is not a Kotlin `data class`, or overrides `toString`
+  (`RawCredentials`): the generated `toString` would print it into any log line or exception
+  message that shows the object.
+- Nothing about accounts goes to Redis but uuids and names: no rows, hashes, secrets or IP
+  addresses. The Redis password and URI user info are never logged.
 - Store no personal data without a clear purpose, a config switch and a docs note for privacy
   policies. NavAuth stores no IP addresses.
 

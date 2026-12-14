@@ -295,4 +295,104 @@ class EncryptionQueueServiceTests :
       allDone.await(5, TimeUnit.SECONDS) shouldBe true
       mostAtOnce.get() shouldBe 3
     }
+
+    fun singleThreadService() =
+      EncryptionQueueServiceImpl(
+        EncryptionQueueConfig().apply {
+          encryptionQueueMinThreads = 1
+          encryptionQueueMaxThreads = 1
+        }
+      )
+
+    /** Occupies the only thread of [service] until the returned latch is counted down. */
+    fun occupyThread(service: EncryptionQueueServiceImpl): CountDownLatch {
+      val started = CountDownLatch(1)
+      val release = CountDownLatch(1)
+      service.submitTask(
+        playerId = UUID.randomUUID(),
+        operation = {
+          started.countDown()
+          release.await(10, TimeUnit.SECONDS)
+        },
+        onCancelled = {},
+      )
+      started.await(5, TimeUnit.SECONDS) shouldBe true
+      return release
+    }
+
+    test("a low-priority task runs after every task that waits, also those queued after it") {
+      val service = singleThreadService()
+      val release = occupyThread(service)
+      val order = java.util.Collections.synchronizedList(mutableListOf<String>())
+      val allDone = CountDownLatch(3)
+
+      service.submitLowPriorityTask {
+        order.add("rehash")
+        allDone.countDown()
+      } shouldBe true
+      repeat(2) { i ->
+        service.submitTask(
+          playerId = UUID.randomUUID(),
+          operation = {
+            order.add("login$i")
+            allDone.countDown()
+          },
+          onCancelled = {},
+        )
+      }
+      release.countDown()
+
+      allDone.await(5, TimeUnit.SECONDS) shouldBe true
+      order shouldBe listOf("login0", "login1", "rehash")
+    }
+
+    test("a low-priority task is dropped while encryptionQueueMaxThreads tasks wait") {
+      val service = singleThreadService()
+      val release = occupyThread(service)
+      val loginDone = CountDownLatch(1)
+      val rehashRan = AtomicInteger()
+      service.submitTask(
+        playerId = UUID.randomUUID(),
+        operation = { loginDone.countDown() },
+        onCancelled = {},
+      )
+
+      service.submitLowPriorityTask { rehashRan.incrementAndGet() } shouldBe false
+
+      release.countDown()
+      loginDone.await(5, TimeUnit.SECONDS) shouldBe true
+      Thread.sleep(200)
+      rehashRan.get() shouldBe 0
+
+      // with nothing waiting it is queued again
+      val ran = CountDownLatch(1)
+      service.submitLowPriorityTask { ran.countDown() } shouldBe true
+      ran.await(5, TimeUnit.SECONDS) shouldBe true
+    }
+
+    test("a low-priority task holds no player's slot and stays queued when a player leaves") {
+      val service = singleThreadService()
+      val release = occupyThread(service)
+      val playerId = UUID.randomUUID()
+      val ran = CountDownLatch(1)
+
+      service.submitLowPriorityTask { ran.countDown() } shouldBe true
+      service.isTaskQueued(playerId) shouldBe false
+      service.dequeueTask(playerId) shouldBe false
+
+      release.countDown()
+      ran.await(5, TimeUnit.SECONDS) shouldBe true
+    }
+
+    test("a failing low-priority task leaves the queue working") {
+      val service = singleThreadService()
+      service.submitLowPriorityTask { throw IllegalStateException("boom") } shouldBe true
+      val done = CountDownLatch(1)
+      service.submitTask(
+        playerId = UUID.randomUUID(),
+        operation = { done.countDown() },
+        onCancelled = {},
+      )
+      done.await(5, TimeUnit.SECONDS) shouldBe true
+    }
   })

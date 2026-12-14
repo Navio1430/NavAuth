@@ -13,3 +13,5 @@
 | LoginEvent                     | LAST (priority -32768) |
 | PostLoginEvent                 | FIRST                  |
 | PreLoginEvent                  | LAST                   |
+| PermissionsSetupEvent          | FIRST                  |
+| ServerPostConnectEvent         | NORMAL                 |

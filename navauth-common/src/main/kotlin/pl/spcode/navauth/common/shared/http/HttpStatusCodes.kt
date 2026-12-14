@@ -30,6 +30,7 @@ object HttpStatusCodes {
   const val FORBIDDEN = 403
   const val NOT_FOUND = 404
   const val METHOD_NOT_ALLOWED = 405
+  const val TOO_MANY_REQUESTS = 429
   const val INTERNAL_SERVER_ERROR = 500
   const val NOT_IMPLEMENTED = 501
   const val BAD_GATEWAY = 502

@@ -44,7 +44,7 @@ class UserPersistenceTests {
     val name = generateRandomString(10)
     val username = Username(name)
     val userToPersist = User.nonPremium(id, username)
-    userRepo.save(userToPersist)
+    userRepo.insert(userToPersist)
 
     val user = userRepo.findByExactUsername(name)
 
@@ -67,7 +67,7 @@ class UserPersistenceTests {
     val name = generateRandomString(10)
     val username = Username(name)
     val userToPersist = User.premium(id, username, mojangId)
-    userRepo.save(userToPersist)
+    userRepo.insert(userToPersist)
 
     val user = userRepo.findByExactUsername(name)
 
@@ -84,7 +84,7 @@ class UserPersistenceTests {
     val name = generateRandomString(10)
     val username = Username(name)
     val userToPersist = User.premium(id, username, mojangId)
-    userRepo.save(userToPersist)
+    userRepo.insert(userToPersist)
 
     val userLower = userRepo.findByUsernameIgnoreCase(name.lowercase())
 
@@ -107,7 +107,7 @@ class UserPersistenceTests {
     val name = generateRandomString(10)
     val username = Username(name)
     val userToPersist = User.premium(id, username, mojangId)
-    userRepo.save(userToPersist)
+    userRepo.insert(userToPersist)
 
     val userLower = userRepo.findByMojangUuid(mojangId)
 
@@ -130,7 +130,7 @@ class UserPersistenceTests {
     val name = generateRandomString(10)
     val username = Username(name)
     val userToPersist = User.premium(id, username, mojangId)
-    userRepo.save(userToPersist)
+    userRepo.insert(userToPersist)
 
     val foundUser = userRepo.findByUserUuid(id)
 

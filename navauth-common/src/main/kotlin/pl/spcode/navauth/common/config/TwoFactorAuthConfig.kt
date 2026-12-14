@@ -21,6 +21,7 @@ package pl.spcode.navauth.common.config
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
 
+/** `twoFactorAuthConfig` of `config.yml`: what authenticator apps show. */
 class TwoFactorAuthConfig : OkaeriConfig() {
 
   @Comment(

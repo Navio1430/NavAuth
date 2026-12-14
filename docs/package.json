@@ -14,9 +14,9 @@
   "license": "ISC",
   "packageManager": "pnpm@10.11.0",
   "devDependencies": {
-    "mermaid": "^11.4.1",
-    "vitepress": "2.0.0-alpha.15",
+    "mermaid": "^11.17.2",
+    "vitepress": "2.0.0-alpha.21",
     "vitepress-plugin-mermaid": "^2.0.17",
-    "vitepress-sidebar": "^1.33.1"
+    "vitepress-sidebar": "^1.41.0"
   }
 }

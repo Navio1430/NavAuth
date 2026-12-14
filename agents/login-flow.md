@@ -21,6 +21,7 @@ before changing it.
 | `velocity/application/auth/InvalidSessionCacheService.kt` | descriptive "invalid session" message for a failed premium handshake |
 | `velocity/application/server/*` | limbo / initial server selection and sending players on |
 | `common/domain/auth/session/PreAuthHolds.kt`, `velocity/application/auth/session/PreAuthHoldService.kt` | pre-auth holds of other plugins: post the event, start or hold the session |
+| `velocity/listener/velocity/OfflineEncryptionListeners.kt` | offline encryption at PermissionsSetup, the join notice ([offline-encryption.md](offline-encryption.md)) |
 
 ## Steps
 
@@ -29,9 +30,18 @@ before changing it.
    - name must match `usernamePattern`, else `invalidUsernameError`;
    - `UsernameResolutionService.resolveUsernameConflicts(name, accountByNameIgnoreCase)` returns
      `ENFORCE_PREMIUM` (Velocity forces online mode: Mojang encryption + session server) or `NONE`
-     (offline), or a failure reason that becomes a kick message;
-   - stores an `AuthHandshakeSession(existingUser, connUsername, encryption, state)`.
-2. **GameProfileRequest** (after Mojang authentication for online connections):
+     (offline), or a failure reason that becomes a kick message. The account may be a copy from the
+     read cache: only a `NO_CHANGE` success goes on with it, anything else is decided again on the
+     database, and a rename on an outdated copy is denied with the hardcoded `NavAuth: Auth session expired, please
+     try again` (`LoginListeners.authSessionExpiredComponent`)
+     ([caching-and-redis.md](caching-and-redis.md#database-read-cache));
+   - stores an `AuthHandshakeSession(existingUser, connUsername, encryption, state,
+     existingUserFromCache)`.
+2. **GameProfileRequest** (after Mojang authentication for online connections): a session built
+   on a cached copy first reads the account from the database (`confirmExistingUser`); when uuid,
+   name or Mojang UUID changed, the copy is dropped and the session closed (LoginEvent denies, the
+   player joins again). An online `ENFORCE_PREMIUM` connection's Mojang-verified name and UUID go to
+   the profile cache (`rememberVerified`), also when the login is then refused. Then
    `session.verifyPremiumIdentity(event.isOnlineMode, originalProfile.id)`. If it holds and an
    account exists, the profile gets the stored UUID and name (backends see the account's UUID).
    If not, the player keeps their own profile and the session is flagged. When it holds and no
@@ -43,6 +53,13 @@ before changing it.
      and goes on as a new player. `/register` stores this UUID;
    - premium connection: the session is flagged `uuidInUseByAnotherAccount` and the connection
      gets a throwaway random-UUID profile (name and properties kept) until LoginEvent denies it.
+
+   Then **PermissionsSetupEvent** (`PostOrder.FIRST`, only with `offlineEncryptionConfig`
+   `enabled: true`): a cracked connection of a client that can do it is encrypted without Mojang
+   before Velocity writes Set Compression; the login waits for it. A failure after the request
+   disconnects the player; anything before it leaves the connection unencrypted
+   ([offline-encryption.md](offline-encryption.md)). It changes nothing about identity: the
+   connection stays offline.
 3. **LoginEvent** (`priority = Short.MIN_VALUE`, runs last, only ever denies): denies a missing
    session ("Auth session expired"), a premium identity mismatch
    (`premiumUsernameOwnedByAnotherAccountError` or `unexpectedLoginErrorKickMessage`) and a premium
@@ -71,9 +88,15 @@ before changing it.
 6. **Login / register / 2FA** run on the limbo through commands (`/login`, `/register`, `/2fa`).
    The time limit (`maxLoginDuration`) and the repeating prompts start when the session starts:
    in PostLogin, not when the limbo is reached, unless the session was held. `maxLoginAttempts` wrong passwords kick; a login
-   session verifies one attempt at a time ([accounts.md](accounts.md#encryption-queue)). On success
+   session verifies one attempt at a time ([accounts.md](accounts.md#encryption-queue)). The session
+   checks the copy of the credentials read in PostLogin; every attempt ends only after
+   `UserCredentialsService.isStillStored` (one read on the `db` executor) finds that copy still
+   stored. Otherwise (changed by an admin command or another proxy meanwhile) the attempt ends
+   `CredentialsChanged`, whatever was typed and without using an attempt, and the player is kicked
+   with `loginCredentialsChangedError`. On success
    the session is authenticated (`UserAuthenticatedEvent`) and the player is sent to the initial
-   server (`VelocityServerConnectService`).
+   server (`VelocityServerConnectService`); after a password login the stored hash may then be
+   rehashed in the background ([accounts.md](accounts.md#rehash-on-login)).
 7. **Disconnect** closes the auth session and removes the player's hashing task from the queue.
 
 ## Pre-auth hold
@@ -139,8 +162,11 @@ other plugin.
 
 ## Username resolution
 
-Decided in this order (`existing` = account found by name in any letter case, `profile` = profile
-API answer for the name, may come from the not-found cache):
+Decided in this order (`existing` = account found by name in any letter case, maybe a cached copy;
+`profile` = profile API answer for the name, may come from the not-found cache or, with Redis,
+from another proxy). A rename needs a trusted answer (this proxy's own API answer or a login
+Mojang verified on this proxy): on any answer read from Redis, whatever source it claims, the name
+is looked up again without shared answers and decided on that ([mojang-profiles.md](mojang-profiles.md#profile-cache)).
 
 | Situation | Result |
 | --- | --- |
@@ -160,6 +186,10 @@ API answer for the name, may come from the not-found cache):
   an offline connection never gets a premium identity or creates a premium account.
 - Only the Mojang-verified UUID proves who is connecting; profile API answers are cached and can be
   stale. A stored identity is handed out only when it equals the stored `mojang_uuid`.
+- Nothing after PreLogin rests on a cached account copy: GameProfileRequest confirms it against
+  the database first. A new listener step that reads an account reads the database.
+- A login completes only with the credentials stored at that moment, never with the session's
+  older copy alone (`LoginAuthSession.completeAttempt`).
 - Every listener fails closed: an exception or a missing session denies or disconnects. An allowed
   result lets the connection continue without NavAuth's checks.
 - Session keys include the IP; never key a session by name or port alone.
@@ -193,8 +223,11 @@ API answer for the name, may come from the not-found cache):
 - Holds of a listener that throws are denied only because `MethodInvocation.invoke` throws on what
   the listener threw and `post` reports it to the `ListenerScopedEvent`. An invocation that
   swallowed exceptions again would leave such a player waiting until `maxPreAuthHold`.
-- `LoginScenarioTests.join` mirrors these listeners step by step for end-to-end tests; keep it in
-  step when the listeners change.
+- `LoginScenarioTests.join` mirrors these listeners step by step for end-to-end tests, the cached
+  PreLogin read and its confirmation included (`Outcome.JoinAgain`); keep it in step when the
+  listeners change.
+- A copy outdated by a change on another proxy costs the player one "join again" kick; that is
+  the price of never deciding on it.
 
 ## Related
 

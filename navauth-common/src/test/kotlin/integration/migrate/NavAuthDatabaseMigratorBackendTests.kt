@@ -18,17 +18,24 @@
 
 package integration.migrate
 
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import integration.database.ProblemRows
+import integration.database.SchemaFixtures
 import integration.database.TestBackend
 import integration.database.TestDatabase
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.jdbc.deleteAll
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -43,11 +50,15 @@ import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.crypto.PasswordHash
 import pl.spcode.navauth.common.infra.database.DatabaseConfig
+import pl.spcode.navauth.common.infra.database.DatabaseDriverType
 import pl.spcode.navauth.common.infra.database.DatabaseManager
+import pl.spcode.navauth.common.infra.database.SchemaMigrations
+import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsBackupTable
 import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
 import pl.spcode.navauth.common.infra.persistence.exposed.UsersTable
 import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
 import pl.spcode.navauth.common.infra.persistence.impl.user.UserRepositoryImpl
+import pl.spcode.navauth.common.migrate.error.MigrationException
 import pl.spcode.navauth.common.migrate.migrator.navauth.NavAuthDatabaseMigrator
 import pl.spcode.navauth.common.shared.PluginDirectory
 import utils.generateRandomString
@@ -82,6 +93,16 @@ abstract class NavAuthDatabaseMigratorBackendTests {
   fun stop() {
     backendManager.closeConnections()
     testDatabase.close()
+  }
+
+  /** The copy only goes into an empty database. */
+  @BeforeEach
+  fun emptyBackend() {
+    transaction(backendManager.database) {
+      CredentialsTable.deleteAll()
+      UsersTable.deleteAll()
+      CredentialsBackupTable.deleteAll()
+    }
   }
 
   private fun newSqliteDatabase(): Pair<DatabaseConfig, DatabaseManager> {
@@ -162,7 +183,7 @@ abstract class NavAuthDatabaseMigratorBackendTests {
   }
 
   @Test
-  fun `copies every account from SQLite into this database, and a second run changes nothing`() {
+  fun `copies every account from SQLite into this database, and refuses a second run`() {
     val accounts = accounts()
     val (sqliteConfig, sqlite) = newSqliteDatabase()
     try {
@@ -172,9 +193,76 @@ abstract class NavAuthDatabaseMigratorBackendTests {
     }
 
     migrate(sqliteConfig, backendManager)
-    migrate(sqliteConfig, backendManager)
+    assertFailsWith<MigrationException> { migrate(sqliteConfig, backendManager) }
 
     assertCopied(accounts, backendManager)
+  }
+
+  /** Runs [block] on a SQLite file outside NavAuth: no migration, rows written as they are. */
+  private fun <T> rawSqlite(file: Path, block: (SchemaFixtures) -> T): T =
+    HikariDataSource(
+        HikariConfig().apply {
+          jdbcUrl = "jdbc:sqlite:$file"
+          driverClassName = DatabaseDriverType.SQLITE.driverClassName
+          maximumPoolSize = 1
+        }
+      )
+      .use { block(SchemaFixtures(it, DatabaseDriverType.SQLITE)) }
+
+  @Test
+  fun `copies a 0_3_0 database with problem rows, resolved as the upgrade resolves them`() {
+    val file = directory.resolve("sqlite-${UUID.randomUUID()}.db")
+    val (usersBefore, credentialsBefore) =
+      rawSqlite(file) { source ->
+        source.createOrmLiteSchema()
+        ProblemRows.seed(source)
+        source.users() to source.credentials()
+      }
+
+    migrate(SqliteSourceConfig(file), backendManager)
+
+    ProblemRows.assertResolved(
+      SchemaFixtures(backendManager.dataSource, backend.driverType),
+      usersBefore,
+      credentialsBefore,
+    )
+    // the source is only read
+    rawSqlite(file) { source ->
+      assertEquals(usersBefore, source.users())
+      assertEquals(credentialsBefore, source.credentials())
+    }
+  }
+
+  @Test
+  fun `copies the backup table of an upgraded source, oldest rows first`() {
+    val file = directory.resolve("sqlite-${UUID.randomUUID()}.db")
+    val (backupsBefore, orphan) =
+      HikariDataSource(
+          HikariConfig().apply {
+            jdbcUrl = "jdbc:sqlite:$file"
+            driverClassName = DatabaseDriverType.SQLITE.driverClassName
+            maximumPoolSize = 2
+          }
+        )
+        .use { dataSource ->
+          val source = SchemaFixtures(dataSource, DatabaseDriverType.SQLITE)
+          source.createOrmLiteSchema()
+          ProblemRows.seed(source)
+          // the upgrade resolves the problem rows and keeps 6 credentials rows in the backup table
+          SchemaMigrations.migrate(dataSource, DatabaseDriverType.SQLITE)
+          // an orphan written by hand afterwards (this connection does not enforce foreign keys):
+          // the copy moves it to the backup table after the source's rows
+          source.insertCredentials(ProblemRows.uuid(9, 9), ProblemRows.hash(99), "BCRYPT", null)
+          source.backupRows() to source.credentials().getValue(ProblemRows.uuid(9, 9))
+        }
+    assertEquals(ProblemRows.BACKUP_ROWS, backupsBefore.size.toLong())
+
+    migrate(SqliteSourceConfig(file), backendManager)
+
+    assertEquals(
+      backupsBefore + SchemaFixtures.BackupRow(orphan, "orphan"),
+      SchemaFixtures(backendManager.dataSource, backend.driverType).backupRows(),
+    )
   }
 
   @Test

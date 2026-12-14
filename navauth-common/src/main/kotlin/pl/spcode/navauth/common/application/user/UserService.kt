@@ -28,6 +28,7 @@ import pl.spcode.navauth.api.event.user.UserPremiumMigrationEvent
 import pl.spcode.navauth.api.event.user.UserUsernameMigrationEvent
 import pl.spcode.navauth.common.application.credentials.UserCredentialsService
 import pl.spcode.navauth.common.application.mojang.ProfileService
+import pl.spcode.navauth.common.domain.common.CachedRead
 import pl.spcode.navauth.common.domain.common.TransactionService
 import pl.spcode.navauth.common.domain.credentials.TOTPSecret
 import pl.spcode.navauth.common.domain.credentials.UserCredentials
@@ -69,6 +70,25 @@ constructor(
   }
 
   /**
+   * Like [findUserByUsernameIgnoreCase], but may answer from the proxy's read cache: for reads no
+   * security decision rests on, or whose decision is checked against the database later
+   * ([CachedRead.fromCache]).
+   */
+  fun findUserByUsernameIgnoreCaseCached(username: String): CachedRead<User?> {
+    return userRepository.findByUsernameIgnoreCaseCached(username)
+  }
+
+  /** Like [findUserByUuid], but may answer from the proxy's read cache (see above). */
+  fun findUserByUuidCached(uuid: UserUuid): CachedRead<User?> {
+    return userRepository.findByUserUuidCached(uuid)
+  }
+
+  /** Drops this proxy's cached copy of [user], which turned out to be outdated. */
+  fun forgetCachedCopy(user: User) {
+    userRepository.forgetCached(user)
+  }
+
+  /**
    * Stores a new non-premium user with its first credentials. Never changes an existing account.
    *
    * @throws UsernameAlreadyTakenException if an account already has the user's uuid or its username
@@ -103,7 +123,7 @@ constructor(
 
   private fun deleteUserCredentialsUpdateUserNoTx(user: User): User {
     val user = user.withCredentialsRequired(false)
-    userRepository.save(user)
+    userRepository.update(user)
     userCredentialsService.deleteUserCredentials(user)
     return user
   }
@@ -123,7 +143,7 @@ constructor(
       val requireCredentials = credentials.isTwoFactorEnabled
       val premiumUser = User.premium(user.uuid, user.username, mojangId, requireCredentials)
 
-      userRepository.save(premiumUser)
+      userRepository.update(premiumUser)
       if (requireCredentials) {
         val newCredentials = credentials.withoutPassword()
         userCredentialsService.storeUserCredentials(premiumUser, newCredentials)
@@ -156,7 +176,7 @@ constructor(
     val user = txService.inTransaction {
       // make sure the user has credentials required
       val nonPremiumUser = user.toNonPremium()
-      userRepository.save(nonPremiumUser)
+      userRepository.update(nonPremiumUser)
 
       val newCredentials =
         userCredentialsService.findCredentials(nonPremiumUser)?.withNewPassword(newPassword)
@@ -228,16 +248,25 @@ constructor(
    * @return The updated user with the new username.
    * @throws UsernameAlreadyTakenException if another user already takes the new username.
    * @throws IllegalArgumentException if the new username is the same as the existing username.
+   * @throws UserChangedException if the account in the database is no longer [user] (an outdated
+   *   copy); nothing is written
    */
   private fun migrateUsernameNoTx(user: User, newUsername: Username): User {
     if (user.username == newUsername) throw IllegalArgumentException("username cannot be the same")
+
+    // [user] may be a cached copy: the rename was decided on its name and premium state
+    val current = userRepository.findByUserUuid(user.uuid)
+    if (current != user) {
+      userRepository.forgetCached(user)
+      throw UserChangedException("user ${user.uuid} changed since it was read")
+    }
 
     val conflictingUser = userRepository.findByUsernameIgnoreCase(newUsername.value)
     if (conflictingUser != null && conflictingUser.uuid != user.uuid)
       throw UsernameAlreadyTakenException("username already taken")
 
     val newUser = user.withNewUsername(newUsername)
-    userRepository.save(newUser)
+    userRepository.update(newUser)
     return newUser
   }
 
@@ -250,7 +279,7 @@ constructor(
       val userWithCredentials =
         if (!user.credentialsRequired) {
           val user = user.withCredentialsRequired()
-          userRepository.save(user)
+          userRepository.update(user)
           user
         } else {
           user
@@ -275,7 +304,7 @@ constructor(
       when {
         credentials == null -> {
           val repaired = user.withCredentialsRequired(false)
-          userRepository.save(repaired)
+          userRepository.update(repaired)
           repaired
         }
         !credentials.isPasswordRequired -> user
