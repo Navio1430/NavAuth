@@ -60,3 +60,13 @@ dependencies {
   testImplementation(libs.testcontainers.mariadb)
   testImplementation(libs.testcontainers.postgresql)
 }
+// fills an empty test database with seeded accounts of an older release, for upgrade playtests:
+// ./gradlew :navauth-common:seedDatabase -PseedArgs="driver=MYSQL url=jdbc:... user=... ..."
+tasks.register<JavaExec>("seedDatabase") {
+  group = "verification"
+  description = "Seeds an empty test database with fake accounts (see seed/SeedDatabase.kt)."
+  classpath = sourceSets["test"].runtimeClasspath
+  mainClass.set("seed.SeedDatabaseKt")
+  args(providers.gradleProperty("seedArgs").getOrElse(""))
+  workingDir = rootProject.projectDir
+}

@@ -132,8 +132,9 @@ by name; `VelocityClassNames` holds the class names (tests point them at fakes):
 | `proxy.protocol.packet.EncryptionResponsePacket#getSharedSecret()`, `getVerifyToken()` (`byte[]`) | the answer |
 | `ProtocolUtils$Direction.CLIENTBOUND`, `EncryptionRequestPacket#encode(ByteBuf, Direction, ProtocolVersion)` | self-check only |
 
-**26.4 members** (optional, `ReflectiveVelocityKeyExchangeInternals`, present in Velocity 4.3.2
-build 59; NavAuth compiles against `velocity-api` 4.1.2 and never names `MINECRAFT_26_4`):
+**26.4 members** (optional, `ReflectiveVelocityKeyExchangeInternals`, present in Velocity 4.4.0
+and in 4.3.2 snapshots from build 59; NavAuth compiles against `velocity-api` 4.1.2 and never
+names `MINECRAFT_26_4`):
 
 | Member | Used for |
 | --- | --- |
@@ -233,7 +234,8 @@ members are cached per handler class (`ClassValue`).
   a player kept on the limbo and moved later gets no second notice.
 - Another plugin that encrypts offline connections, or that decides "premium" by "encrypted", is
   incompatible (user docs say so).
-- 26.4 (protocol 778) needs a Velocity build with 26.4 support (4.3.2 build 59 was checked).
+- 26.4 (protocol 778) needs a Velocity build with 26.4 support (4.4.0 and 4.3.2 build 59 were
+  checked).
   Velocity 4.1.2 has none: the 26.4 lookup is `Missing` at its first step, 26.4 clients (which
   cannot connect to it anyway) are never asked, and RSA works unchanged. Run the real-jar test with
   both a 26.4 build and 4.1.2 after a change here.

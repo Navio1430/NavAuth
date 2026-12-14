@@ -1,7 +1,7 @@
 
 plugins {
   id("java")
-  kotlin("jvm") version "2.4.10"
+  kotlin("jvm") version "2.5.0"
   alias(libs.plugins.spotless)
 }
 
@@ -70,10 +70,11 @@ subprojects {
 
   spotless {
     java {
-      googleJavaFormat().reorderImports(false)
+      // formatter versions are pinned: a Spotless update must not restyle the code base
+      googleJavaFormat("1.30.0").reorderImports(false)
     }
     kotlin {
-      ktfmt().googleStyle()
+      ktfmt("0.63").googleStyle()
     }
   }
 

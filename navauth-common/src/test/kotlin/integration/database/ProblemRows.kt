@@ -98,15 +98,16 @@ object ProblemRows {
   /**
    * The rows in [after] are [usersBefore] and [credentialsBefore] resolved: placeholders, cracked
    * accounts, removed and cleared credentials, and a byte-identical copy of every credentials row
-   * that was touched.
+   * that was touched. Accounts whose uuid is in [other] (seeded next to them) are left out.
    */
   fun assertResolved(
     after: SchemaFixtures,
     usersBefore: Map<String, UserRow>,
     credentialsBefore: Map<String?, CredentialsRow>,
+    other: Set<String> = emptySet(),
   ) {
     val fixtures = after
-    val users = fixtures.users()
+    val users = fixtures.users() - other
     assertEquals(usersBefore.keys, users.keys)
     // the lowest uuid keeps the name, the others hold placeholders and keep their Mojang UUID
     assertEquals("Twin", users.getValue(uuid(1, 1)).username)
@@ -132,7 +133,7 @@ object ProblemRows {
       .filterKeys { it !in changedUsers }
       .forEach { (uuid, row) -> assertEquals(row, users[uuid]) }
 
-    val credentials = fixtures.credentials()
+    val credentials = fixtures.credentials() - other
     assertEquals(
       setOf(
         uuid(1, 1),

@@ -26,6 +26,7 @@ Modrinth.
 | --- | --- |
 | `./gradlew build` | compile and test everything |
 | `./gradlew formatAll` | spotless: ktfmt (Google style) and google-java-format; run before every commit |
+| `./gradlew :navauth-common:seedDatabase -PseedArgs="…"` | fills an empty test database with seeded accounts of 0.3.0 or 0.4.0 for a playtest ([persistence.md](persistence.md#testing)) |
 | `./gradlew :navauth-common:test`, `:navauth-velocity:test` | tests (see [../TESTING.md](../TESTING.md)) |
 | `./gradlew :navauth-velocity:shadowJar` | the fat plugin jar (`-fat.jar`, libraries inside) in `target/` |
 | `./gradlew :navauth-velocity:standardJar` | also the standard jar in `target/` (part of `assemble` and `build`); fails when the two flavours would differ |
@@ -94,10 +95,16 @@ bundled library that is not relocated can clash with another plugin's copy.
 - Versions are pinned exactly in `gradle/libs.versions.toml`; take the newest stable release that is
   at least two weeks old. An older one kept for a reason has the reason in a comment.
 - A new dependency is the owner's decision.
+- **Formatter versions are pinned** in the root `build.gradle.kts` (`ktfmt("…")`,
+  `googleJavaFormat("…")`): a Spotless update alone must not restyle the code base. After a
+  Spotless update `./gradlew formatAll` changes no file; a formatter update is a change of its own
+  that reformats everything in one commit.
+- **PacketEvents stays at its oldest supported release** (2.14.0) in the catalog: NavAuth compiles
+  against it, and `PacketEventsCompatibilityTests` needs a release that does not know 26.4.
 - **Netty** (`netty-transport`) is `compileOnly` and `testImplementation` in `navauth-velocity`:
   offline encryption works on the connection's pipeline. The catalog pins a 4.2 release
-  (4.2.17.Final) while Velocity 4.1.2 bundles 4.2.18: NavAuth uses only long-stable Netty API, so
-  a patch release apart does not matter. Velocity provides it at runtime; never bundle or relocate
+  (4.2.22.Final); each Velocity bundles its own 4.2 release: NavAuth uses only long-stable Netty
+  API, so a release apart does not matter. Velocity provides it at runtime; never bundle or relocate
   it (NavAuth's handler must be Velocity's Netty classes). Lettuce pulls Netty in at runtime too;
   only its DNS resolver ships ([shading](#shading)).
 - `buildSrc` reads the root version catalog (`buildSrc/settings.gradle.kts`) and applies Shadow

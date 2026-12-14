@@ -159,7 +159,12 @@ NavAuth handles it as a name conflict).
 - **Never expose Redis to the internet.** Bind it to a private address (`bind` in `redis.conf`)
   and allow only your proxies in the firewall.
 - **Use TLS (`rediss://`) when Redis runs on another machine** than the proxies, unless the
-  connection runs over a private network you trust.
+  connection runs over a private network you trust. The certificate must be valid for the host in
+  `uri` and signed by a CA that the proxy's Java trusts. For a certificate from your own CA, add that
+  CA to a copy of Java's `cacerts` file and start Velocity with
+  `-Djavax.net.ssl.trustStore=<file> -Djavax.net.ssl.trustStorePassword=<password>`. Do not use a
+  trust store that holds only your CA: Java then trusts no public site, and the standard jar can no
+  longer download its libraries.
 - Use a `keyPrefix` (or a `database`) of its own for each network that shares one Redis.
 - Point `databaseConfig` at the primary database server, not at a read replica: a replica that lags
   behind can hand a proxy an account from before a change it was just told about, and that copy is

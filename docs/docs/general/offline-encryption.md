@@ -82,8 +82,9 @@ replaces the old one. The request can still say "do not contact Mojang", so NavA
 players too, with the new exchange. What it protects, and what not, stays the same.
 
 It uses the new exchange of Velocity itself, so it needs a Velocity build that supports Minecraft
-26.4 (Velocity 4.3.2 build 59 or newer). On an older Velocity build, 26.4 players join unencrypted
-and the startup log says so once; players on 1.20.5 to 26.3 are encrypted as before.
+26.4: Velocity 4.4.0 or newer (4.3.2 snapshot builds from build 59 work too). On an older Velocity
+build, 26.4 players join unencrypted and the startup log says so once; players on 1.20.5 to 26.3
+are encrypted as before.
 
 With [PacketEvents](https://modrinth.com/plugin/packetevents) installed (NavAuth uses it for the 2FA
 QR map), PacketEvents must support Minecraft 26.4 too: version 2.15.0 or newer. An older

@@ -347,6 +347,17 @@ them (`AccountIntegrityTests`, `SchemaConstraintsTests`, the `NAVAUTH` copy test
 `SchemaMigrations.migrate(..., target = "3")` builds an older release's schema. See
 [../TESTING.md](../TESTING.md) section D.
 
+**Seeded accounts** (`navauth-common/src/test/kotlin/seed/`): `SeedData.generate(count, seed)`
+makes a deterministic mix of fake accounts (premium with and without a password, cracked with
+BCRYPT, ARGON2, SHA512 and LibreLogin SHA512 hashes, 2FA), with names unique ignoring case;
+premium accounts get a random Mojang UUID as their uuid, cracked ones their offline UUID. The
+names and UUIDs are made up: tests answer premium lookups with `FakeProfileService` and never ask
+Mojang. `DatabaseSeeder` writes them with plain JDBC into a 0.3.0 or 0.4.0 schema and
+`assertIntact` checks every row and password afterwards; `SeededUpgradeTests` upgrades seeded
+databases on all five backends, with and without `ProblemRows` next to them. The `seedDatabase`
+task fills an empty database the same way for a playtest and writes a TSV of names, passwords,
+Mojang UUIDs and 2FA secrets (test data only; keep the file out of the repository).
+
 ## Related
 
 [accounts.md](accounts.md) · [migrators.md](migrators.md) · [build-and-release.md](build-and-release.md) ·
