@@ -19,7 +19,8 @@
 package pl.spcode.navauth.common.infra;
 
 public interface Invocation {
-  void invoke(Object event);
+  /** Calls the listener; what the listener throws is thrown on. */
+  void invoke(Object event) throws Throwable;
 
   Object getTarget();
 

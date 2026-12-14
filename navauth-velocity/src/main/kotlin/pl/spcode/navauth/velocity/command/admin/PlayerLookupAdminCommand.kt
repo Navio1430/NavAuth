@@ -51,10 +51,11 @@ constructor(
     @Context sender: Player,
     @Arg(value = "username|uuid") usernameOrUuidRaw: UsernameOrUuidRaw,
   ) {
-    val user = userArgumentResolver.resolve(usernameOrUuidRaw)
+    // only shown: the read cache may answer
+    val user = userArgumentResolver.resolve(usernameOrUuidRaw, cached = true)
 
     val isPremium = user.isPremium
-    val credentials = credentialsService.findCredentials(user)
+    val credentials = credentialsService.findCredentialsSummaryCached(user)
     val isTwoFactorEnabled = credentials?.isTwoFactorEnabled ?: false
     val isPasswordEnabled = credentials?.isPasswordRequired ?: false
     val username = user.username

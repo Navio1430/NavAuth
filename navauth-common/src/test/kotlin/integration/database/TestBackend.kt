@@ -29,6 +29,7 @@ import org.testcontainers.mysql.MySQLContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
 import pl.spcode.navauth.common.infra.database.DatabaseConfig
 import pl.spcode.navauth.common.infra.database.DatabaseDriverType
+import pl.spcode.navauth.common.infra.database.DatabaseManager
 
 enum class TestBackend(
   val driverType: DatabaseDriverType,
@@ -114,6 +115,9 @@ class TestDatabase(val backend: TestBackend) : AutoCloseable {
         maximumPoolSize = 4
         driverClassName = backend.driverType.driverClassName
         addDataSourceProperty("useInformationSchema", "false")
+        DatabaseManager.connectionProperties(backend.driverType).forEach { (key, value) ->
+          addDataSourceProperty(key, value)
+        }
       }
     )
 

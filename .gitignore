@@ -59,3 +59,7 @@ roadmap/
 
 ### Personal agent notes (per developer), never committed ###
 AGENTS.local.md
+
+### Local agent tool configs ###
+.claude/launch.json
+.claude/settings.local.json

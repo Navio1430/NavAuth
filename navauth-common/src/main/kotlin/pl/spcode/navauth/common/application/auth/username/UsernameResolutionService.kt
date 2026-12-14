@@ -24,6 +24,7 @@ import pl.spcode.navauth.common.application.mojang.ProfileService
 import pl.spcode.navauth.common.application.user.UserService
 import pl.spcode.navauth.common.application.user.UsernameAlreadyTakenException
 import pl.spcode.navauth.common.domain.auth.handshake.EncryptionType
+import pl.spcode.navauth.common.domain.mojang.MojangProfile
 import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.Username
 
@@ -35,12 +36,34 @@ constructor(private val userService: UserService, private val profileService: Pr
     connUsername: Username,
     existingUserIgnoreCase: User?,
   ): UsernameResResult {
-    val correspondingPremiumProfile =
+    val lookup =
       try {
-        profileService.fetchProfileInfo(connUsername, useNotFoundCache = true)
+        profileService.lookupProfile(connUsername, useNotFoundCache = true)
       } catch (e: ProfileApiFetchException) {
         return failure(UsernameResFailureReason.ProfileAPIFailure)
       }
+    resolve(connUsername, existingUserIgnoreCase, lookup.profile, lookup.trustedForRename)?.let {
+      return it
+    }
+
+    // The answer would rename an account, but it was read from Redis: renames need an answer this
+    // proxy got itself (from a profile API, or from a login Mojang verified here).
+    val trusted =
+      try {
+        profileService.lookupProfile(connUsername, useNotFoundCache = false, sharedAnswers = false)
+      } catch (e: ProfileApiFetchException) {
+        return failure(UsernameResFailureReason.ProfileAPIFailure)
+      }
+    return checkNotNull(resolve(connUsername, existingUserIgnoreCase, trusted.profile, true))
+  }
+
+  /** @return null when the answer would rename an account but [renameAllowed] is false */
+  private fun resolve(
+    connUsername: Username,
+    existingUserIgnoreCase: User?,
+    correspondingPremiumProfile: MojangProfile?,
+    renameAllowed: Boolean,
+  ): UsernameResResult? {
     val isPremiumNickname = correspondingPremiumProfile != null
 
     // A premium account belongs to its Mojang UUID, not to its name. When Mojang reports this name
@@ -65,9 +88,17 @@ constructor(private val userService: UserService, private val profileService: Pr
     if (existingUserIgnoreCase == null && isPremiumNickname) {
       val userByMojangUuid = userService.findUserByMojangUuid(correspondingPremiumProfile.uuid)
       if (userByMojangUuid != null) {
+        if (!renameAllowed) return null
         // user with the same mojang uuid exists, but with different nickname
         try {
           userService.migrateUsername(userByMojangUuid, correspondingPremiumProfile.name)
+          // The account's old name now belongs to someone else on Mojang, or to nobody: a cached
+          // answer naming this account under it would rename the account back.
+          if (
+            !userByMojangUuid.username.value.equals(correspondingPremiumProfile.name.value, true)
+          ) {
+            profileService.forget(userByMojangUuid.username)
+          }
         } catch (e: UsernameAlreadyTakenException) {
           return failure(
             UsernameResFailureReason.UsernameMigrationFailedUsernameAlreadyTaken(
@@ -95,6 +126,7 @@ constructor(private val userService: UserService, private val profileService: Pr
         correspondingPremiumProfile.name != existingUserIgnoreCase.username &&
           correspondingPremiumProfile.name.value.equals(existingUserIgnoreCase.username.value, true)
       ) {
+        if (!renameAllowed) return null
         userService.migrateUsername(existingUserIgnoreCase, correspondingPremiumProfile.name)
         return success(
           EncryptionType.ENFORCE_PREMIUM,

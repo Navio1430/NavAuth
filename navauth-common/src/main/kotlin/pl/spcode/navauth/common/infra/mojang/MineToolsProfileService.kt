@@ -24,11 +24,11 @@ import com.google.inject.Inject
 import com.google.inject.Singleton
 import java.net.URI
 import java.net.http.HttpClient
-import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import pl.spcode.navauth.common.application.mojang.ProfileService
 import pl.spcode.navauth.common.config.MojangAPIConfig
 import pl.spcode.navauth.common.domain.mojang.MojangProfile
+import pl.spcode.navauth.common.domain.mojang.MojangProfileApi
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.common.shared.utils.UuidUtils
@@ -46,8 +46,9 @@ constructor(val httpClient: HttpClient, val gson: Gson, val config: MojangAPICon
     useNotFoundCache: Boolean,
   ): MojangProfile? {
     val requestUri = URI.create("https://api.minetools.eu/uuid/${usernameCaseIgnored.value}")
-    val request = HttpRequest.newBuilder(requestUri).timeout(config.apiTimeout).GET().build()
+    val request = ProfileApiHttp.get(requestUri, config.apiTimeout)
     val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+    ProfileApiHttp.throwIfRateLimited(MojangProfileApi.MINETOOLS, response)
 
     val statusCode = response.statusCode()
     if (statusCode !in 200..299) {

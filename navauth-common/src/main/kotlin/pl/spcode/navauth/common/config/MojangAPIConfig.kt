@@ -23,17 +23,46 @@ import eu.okaeri.configs.annotation.Comment
 import java.time.Duration
 import pl.spcode.navauth.common.domain.mojang.MojangProfileApi
 
+/** `mojangAPIConfig` of `config.yml`: the premium name lookups. */
 class MojangAPIConfig : OkaeriConfig() {
 
-  @Comment("How long to cache resolved Mojang profiles before re-fetching")
+  @Comment(
+    "How long a premium answer (the name belongs to a Mojang account) is kept before the APIs are",
+    "asked again. With Redis (redisConfig) every proxy shares the answers for this long. 0s keeps none.",
+  )
   var profileCacheTTL: Duration = Duration.ofMinutes(5)
 
   @Comment(
-    "Order of API providers to use when resolving a Mojang profile.",
-    "Available providers: MINETOOLS, MOJANG",
-    "The first provider in this list that returns a result will be used.",
+    "How long a \"not premium\" answer is kept; only joins use it. null: as long as profileCacheTTL."
   )
-  var apiOrder: List<MojangProfileApi> = listOf(MojangProfileApi.MINETOOLS, MojangProfileApi.MOJANG)
+  var profileNotFoundCacheTTL: Duration? = null
+
+  @Comment(
+    "Most answers kept in the proxy's memory; the least recently used go first. 0 keeps none."
+  )
+  var profileCacheMaxSize: Long = 100_000
+
+  @Comment(
+    "Order of API providers to use when resolving a Mojang profile.",
+    "Available providers: PLAYERDB, MINETOOLS, MOJANG",
+    "The first provider in this list that returns a result will be used.",
+    "A provider that is rate limited or recently failed is skipped or asked last (see below).",
+  )
+  var apiOrder: List<MojangProfileApi> =
+    listOf(MojangProfileApi.PLAYERDB, MojangProfileApi.MINETOOLS, MojangProfileApi.MOJANG)
 
   @Comment("Timeout for each individual API call") var apiTimeout: Duration = Duration.ofSeconds(5)
+
+  @Comment(
+    "A provider that answers HTTP 429 (too many requests) is not asked until the time in its",
+    "Retry-After header has passed (at most 1 hour). Without that header (Mojang sends none) it is",
+    "not asked for this long; every further 429 in a row doubles it, up to 10 minutes.",
+  )
+  var rateLimitCooldown: Duration = Duration.ofSeconds(60)
+
+  @Comment(
+    "A provider that failed (timeout, server error, unreadable answer) is asked after the others",
+    "for this long. 0s keeps asking it in its place in apiOrder.",
+  )
+  var failureCooldown: Duration = Duration.ofSeconds(30)
 }

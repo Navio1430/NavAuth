@@ -21,11 +21,20 @@ package pl.spcode.navauth.common.config
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
 import java.time.Duration
+import pl.spcode.navauth.common.config.migration.ConfigMigrations
 import pl.spcode.navauth.common.infra.database.DatabaseConfig
 
+/**
+ * `config.yml`: every setting of NavAuth except the texts (`messages.yml`), commands
+ * (`commands.yml`) and the data migration (`migration.yml`). Each section is a config class of its
+ * own, bound in Guice by its class ([pl.spcode.navauth.common.module.ConfigModules]).
+ */
 open class GeneralConfig : OkaeriConfig() {
 
-  @Comment("Database connection config")
+  @Comment(
+    "Database connection config",
+    "https://navio1430.github.io/NavAuth/docs/general/database.html",
+  )
   var databaseConfig: DatabaseConfig = DatabaseConfig()
     protected set
 
@@ -62,12 +71,27 @@ open class GeneralConfig : OkaeriConfig() {
   @Comment("Delay before sending multification on a successful premium authentication.")
   var premiumAuthMultificationDelay: Duration = Duration.ofSeconds(1)
 
-  @Comment("Usernames config") var usernamesConfig: UsernamesConfig = UsernamesConfig()
+  @Comment(
+    "Longest time other plugins (e.g. an antibot check on the limbo) may hold a player",
+    "through NavAuth's API before the login or registration starts, or before a premium",
+    "player is marked as logged in. A player still held after this time is disconnected.",
+  )
+  var maxPreAuthHold: Duration = Duration.ofSeconds(60)
 
-  @Comment("Two-factor (2FA) TOTP authentication config")
+  @Comment("Usernames config: which names players may join with.")
+  var usernamesConfig: UsernamesConfig = UsernamesConfig()
+
+  @Comment(
+    "Two-factor (2FA) TOTP authentication config: what authenticator apps show.",
+    "https://navio1430.github.io/NavAuth/docs/general/2fa.html",
+  )
   var twoFactorAuthConfig: TwoFactorAuthConfig = TwoFactorAuthConfig()
 
-  @Comment("Passwords config") var passwordsConfig: PasswordsConfig = PasswordsConfig()
+  @Comment(
+    "Passwords config: rules for new passwords and hashing.",
+    "https://navio1430.github.io/NavAuth/docs/configuration/passwords.html",
+  )
+  var passwordsConfig: PasswordsConfig = PasswordsConfig()
 
   @Comment(
     "Encryption queue config - limits concurrent encryption operations (especially bcrypt/argon2) to prevent OOM"
@@ -90,6 +114,39 @@ open class GeneralConfig : OkaeriConfig() {
   )
   var descriptiveInvalidSessionCacheTimeMs = 8000
 
-  @Comment("Mojang API and profile resolution config")
+  @Comment(
+    "Mojang API and profile resolution config: the premium name lookups that tell whether a name",
+    "is premium.",
+    "https://navio1430.github.io/NavAuth/docs/configuration/premium-name-lookups.html",
+  )
   var mojangAPIConfig: MojangAPIConfig = MojangAPIConfig()
+
+  @Comment(
+    "Redis config: optional. The premium name answers are kept in Redis, so they survive a proxy",
+    "restart and fewer lookups are needed when a profile API is slow or down. With several proxies",
+    "every proxy shares them, and an account change on one proxy reaches the caches of the others at",
+    "once. Account data and passwords never go to Redis. Restart the proxy to apply a change.",
+    "https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html",
+  )
+  var redisConfig: RedisConfig = RedisConfig()
+
+  @Comment(
+    "Database read cache config: accounts read during joins and by /lookup are kept in the proxy's",
+    "memory. Passwords, 2FA, premium switches, registrations and commands that change accounts",
+    "always read the database. Restart the proxy to apply a change.",
+    "https://navio1430.github.io/NavAuth/docs/configuration/caching-and-redis.html",
+  )
+  var databaseCacheConfig: DatabaseCacheConfig = DatabaseCacheConfig()
+
+  @Comment(
+    "Offline encryption config: encrypted connections for cracked (offline-mode) players.",
+    "https://navio1430.github.io/NavAuth/docs/general/offline-encryption.html",
+  )
+  var offlineEncryptionConfig: OfflineEncryptionConfig = OfflineEncryptionConfig()
+
+  @Comment(
+    "Layout version of this file. Do not change it: NavAuth updates older config files on start",
+    "(it moves or renames settings) and then sets it.",
+  )
+  var configVersion: Int = ConfigMigrations.LATEST_VERSION
 }

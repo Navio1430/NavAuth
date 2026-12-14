@@ -43,6 +43,11 @@ class VelocityAutoLoginAuthSession(
 
   override fun onInvalidate() {}
 
+  /** Auto-login: a premium session is authenticated as soon as it starts. */
+  override fun start() {
+    authenticate()
+  }
+
   override fun onAuthenticated() {
     scheduler
       .buildTask(

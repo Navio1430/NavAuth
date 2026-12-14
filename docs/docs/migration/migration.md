@@ -14,7 +14,7 @@ Migration support is added based on demand. Join our Discord server to request a
 > IT CAN CAUSE UNWANTED ISSUES.
 
 1. Configure the `migration.yml` config. It should point to the source database.
-Your `general.yml` config should have the target and actual database that you want to use.
+`databaseConfig` in your `config.yml` should have the target and actual database that you want to use.
 2. Make sure to have a backup of your database in case something goes wrong.
 3. Open up the console and execute the migration command [/migration start](/general/commands.html#migration-start).
 4. Wait for the migration to finish. Depending on the size of your database, this may take a while.
@@ -42,8 +42,8 @@ asked only for the code. Cracked (non-premium) accounts are never touched.
 LibreLogin stores passwords it imported from LogIt as `LOGIT-SHA-256`. NavAuth versions before
 0.4.0 converted them wrongly, so these players could not log in with their password after the
 migration. Current versions import them correctly, and accounts imported with an earlier version
-log in with their password again; nothing needs to be done.
+log in with their password again. Nothing needs to be done.
 
 Earlier versions also skipped SHA-256, SHA-512 and LogIt passwords stored without a salt, and could
 not read a LibreLogin table from before 2FA (without the `secret` column). Running the migration
-again imports those players; accounts already in NavAuth are not changed.
+again imports those players. Accounts already in NavAuth are not changed.

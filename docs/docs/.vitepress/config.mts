@@ -1,5 +1,16 @@
 import { withBase, defineConfig } from 'vitepress';
 import { withSidebar } from 'vitepress-sidebar';
+import { withMermaid } from 'vitepress-plugin-mermaid';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+// the NavAuth version from the root build.gradle.kts (`version = "..."` in allprojects)
+const navAuthVersion = (() => {
+  const gradle = readFileSync(fileURLToPath(new URL('../../../build.gradle.kts', import.meta.url)), 'utf8');
+  const match = gradle.match(/^\s*version\s*=\s*"([^"]+)"/m);
+  if (!match) throw new Error('NavAuth version not found in build.gradle.kts');
+  return match[1];
+})();
 
 let basePath = '/NavAuth/docs';
 
@@ -11,6 +22,25 @@ const vitePressOptions = {
     /\/javadoc\//
   ],
   head: [['link', { rel: 'icon', href: basePath + '/navauth-logo.svg' }]],
+  markdown: {
+    // %NAVAUTH_VERSION% anywhere in a page, code blocks included, becomes the current version
+    config: (md) => {
+      md.core.ruler.before('normalize', 'navauth-version', (state) => {
+        state.src = state.src.replaceAll('%NAVAUTH_VERSION%', navAuthVersion);
+      });
+    },
+  },
+  mermaid: {
+    // SVG text labels: HTML labels are measured before the site font loads and get cut off
+    htmlLabels: false,
+  },
+  vite: {
+    optimizeDeps: {
+      // pnpm keeps mermaid's own dependencies (CommonJS ones such as dayjs) out of the top
+      // node_modules: pre-bundle mermaid as a whole, or the browser fails to import them
+      include: ['mermaid'],
+    },
+  },
   title: "NavAuth Docs",
   description: "Official NavAuth auth & auto-login plugin docs.",
   themeConfig: {
@@ -43,4 +73,5 @@ const vitePressSidebarOptions = {
   excludeByGlobPattern: 'generated/**'
 };
 
-export default defineConfig(withSidebar(vitePressOptions, vitePressSidebarOptions));
+// withMermaid renders ```mermaid code blocks as diagrams
+export default withMermaid(defineConfig(withSidebar(vitePressOptions, vitePressSidebarOptions)));

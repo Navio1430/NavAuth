@@ -26,15 +26,18 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import org.junit.jupiter.api.extension.ExtendWith
 import pl.spcode.navauth.common.domain.credentials.UserCredentialsRepository
+import pl.spcode.navauth.common.domain.user.UserRepository
 
 @ExtendWith(DataPersistenceTestExtension::class)
 class UserCredentialsPersistenceTests {
 
+  @Inject private lateinit var userRepository: UserRepository
   @Inject private lateinit var userCredentialsRepository: UserCredentialsRepository
 
   @Test
   fun `find user credentials by user`() {
-    val user = Factory.createNonPremiumUser()
+    // credentials belong to an account (foreign key)
+    val user = Factory.createNonPremiumUser().also { userRepository.insert(it) }
     val credentials = Factory.createUserCredentials(user)
 
     userCredentialsRepository.save(credentials)
@@ -47,7 +50,8 @@ class UserCredentialsPersistenceTests {
 
   @Test
   fun `inserting credentials for a uuid that has credentials fails and changes nothing`() {
-    val user = Factory.createNonPremiumUser()
+    // credentials belong to an account (foreign key)
+    val user = Factory.createNonPremiumUser().also { userRepository.insert(it) }
     val credentials = Factory.createUserCredentials(user)
     userCredentialsRepository.insert(credentials)
 

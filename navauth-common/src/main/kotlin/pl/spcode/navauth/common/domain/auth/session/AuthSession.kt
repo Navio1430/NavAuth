@@ -34,6 +34,23 @@ abstract class AuthSession<T : PlayerAdapter>(val playerAdapter: T, val eventBus
   /** Invoked after session is authenticated */
   protected open fun onAuthenticated() {}
 
+  /**
+   * Starts the session: login and registration start their time limit and prompts, auto-login
+   * authenticates. Called once: right away when no plugin holds the session, otherwise when its
+   * pre-auth holds ([preAuthHolds]) were released. Does nothing by default.
+   */
+  open fun start() {}
+
+  /** Holds of other plugins on this session; null until NavAuth posted the pre-auth event. */
+  @Volatile var preAuthHolds: PreAuthHolds<*>? = null
+
+  /**
+   * True while the pre-auth event is posted and while another plugin holds this session: NavAuth
+   * stays silent and refuses /login, /2fa and /register.
+   */
+  val isHeld: Boolean
+    get() = preAuthHolds?.isHeld == true
+
   var state: AuthSessionState = AuthSessionState.WAITING_FOR_ALLOCATION
 
   @Volatile
@@ -48,6 +65,7 @@ abstract class AuthSession<T : PlayerAdapter>(val playerAdapter: T, val eventBus
   /** Marks the session as closed; called by the auth service before [onInvalidate]. */
   fun markInvalidated() {
     isInvalidated = true
+    preAuthHolds?.close()
   }
 
   fun authenticate() {

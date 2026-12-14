@@ -25,11 +25,11 @@ import com.google.inject.Inject
 import com.google.inject.Singleton
 import java.net.URI
 import java.net.http.HttpClient
-import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import pl.spcode.navauth.common.application.mojang.ProfileService
 import pl.spcode.navauth.common.config.MojangAPIConfig
 import pl.spcode.navauth.common.domain.mojang.MojangProfile
+import pl.spcode.navauth.common.domain.mojang.MojangProfileApi
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.common.shared.http.HttpStatusCodes
@@ -59,9 +59,11 @@ constructor(val httpClient: HttpClient, val gson: Gson, val config: MojangAPICon
       URI.create(
         "https://api.minecraftservices.com/minecraft/profile/lookup/name/${usernameCaseIgnored.value}"
       )
-    val request = HttpRequest.newBuilder(requestUri).timeout(config.apiTimeout).GET().build()
+    val request = ProfileApiHttp.get(requestUri, config.apiTimeout)
 
     val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+    // Mojang sends no Retry-After: ProfileApiCooldowns then waits rateLimitCooldown
+    ProfileApiHttp.throwIfRateLimited(MojangProfileApi.MOJANG, response)
 
     val statusCode = response.statusCode()
     if (statusCode == HttpStatusCodes.NOT_FOUND) {

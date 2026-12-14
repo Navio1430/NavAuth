@@ -79,6 +79,10 @@ constructor(
     }
 
     val session = authSessionService.findSession(VelocityUniqueSessionId(sender))
+    if (session?.isHeld == true) {
+      multification.send(sender) { it.multification.cantUseThisCommandNowError }
+      return
+    }
     if (session?.getSessionType() != AuthSessionType.REGISTER || session.isAuthenticated) {
       multification.send(sender) { it.multification.cantUseThisCommandNowError }
       return

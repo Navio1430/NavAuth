@@ -69,6 +69,10 @@ constructor(
 
     val uniqueSessionId = VelocityUniqueSessionId(sender)
     val session = authSessionService.findSession(uniqueSessionId)
+    if (session?.isHeld == true) {
+      multification.send(sender) { it.multification.cantUseThisCommandNowError }
+      return
+    }
     if (session?.getSessionType() != AuthSessionType.LOGIN || session.isAuthenticated) {
       multification.send(sender) { it.multification.cantUseThisCommandNowError }
       return
@@ -102,6 +106,10 @@ constructor(
 
     val uniqueSessionId = VelocityUniqueSessionId(sender)
     val session = authSessionService.findSession(uniqueSessionId)
+    if (session?.isHeld == true) {
+      multification.send(sender) { it.multification.cantUseThisCommandNowError }
+      return
+    }
     if (session?.getSessionType() != AuthSessionType.LOGIN || session.isAuthenticated) {
       multification.send(sender) { it.multification.cantUseThisCommandNowError }
       return
@@ -124,7 +132,12 @@ constructor(
     code: String?,
   ) {
     try {
-      session.enqueueAuthTask(password, code).whenComplete { result, throwable ->
+      val attempt = session.enqueueAuthTask(password, code)
+      // a wrong 2FA code is refused at once: its answer must not come before this line
+      if (!attempt.isDone) {
+        multification.send(sender) { it.multification.loggingInInfo }
+      }
+      attempt.whenComplete { result, throwable ->
         if (throwable != null) {
           multification.send(sender) { it.multification.unexpectedErrorOccurred }
           return@whenComplete
@@ -139,9 +152,11 @@ constructor(
           LoginAuthSession.AuthTaskResult.Success -> {
             // handled by VelocityLoginAuthSession.onAuthenticated
           }
+          LoginAuthSession.AuthTaskResult.CredentialsChanged -> {
+            // handled by VelocityLoginAuthSession.onCredentialsChanged
+          }
         }
       }
-      multification.send(sender) { it.multification.loggingInInfo }
     } catch (_: EncryptionTaskAlreadyQueuedException) {
       multification.send(sender) { it.multification.alreadyTryingToLoginError }
     }

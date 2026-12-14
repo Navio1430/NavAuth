@@ -2,7 +2,7 @@
 
 `/migration start` imports accounts from another auth plugin's database (LibreLogin) into NavAuth's
 database, or copies NavAuth's own tables to another database type (origin `NAVAUTH`). The source
-is configured in `migration.yml`, the target is the plugin's database from `general.yml`. Plugin
+is configured in `migration.yml`, the target is the plugin's database from `databaseConfig` of `config.yml`. Plugin
 migrators only add accounts: a row whose account already exists, or that is damaged, is skipped and
 logged, and the run goes on.
 
@@ -30,7 +30,7 @@ Paths: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/navauth/common/�
 ## Configuration and command
 
 - `MigrationConfig`: `chunkSize` (200), `sourceDatabaseConfig` (the same `DatabaseConfig` shape
-  as `databaseConfig` in `general.yml`; H2/SQLite file names resolve in the plugin folder),
+  as `databaseConfig`; H2/SQLite file names resolve in the plugin folder),
   `originPluginType` (default `LIBRELOGIN`). Read at startup only: after editing `migration.yml`,
   restart the proxy before migrating.
 - `/migration start`: console or RCON only (`CommandSourceUtils.isConsoleOrRcon`), permission
@@ -80,7 +80,8 @@ Per chunk:
    `InvalidRowException(reason)` logs `Skipping LibreLogin user <name> (uuid <uuid>): <reason>`.
 3. One target transaction stores the converted rows (`storeOrSkip`): a row is skipped (info log)
    when NavAuth already has its name in any letter case, its uuid or its Mojang UUID; otherwise the
-   credentials and the user are saved through the repositories.
+   user is inserted, then its credentials (the foreign key needs the account first), through the
+   repositories. Nothing is updated.
 
 `convertLibreLoginUser(lUser, username, hashedPassword)`:
 
@@ -121,24 +122,39 @@ Mojang-verified login (`UserService.removeLeftoverPremiumPassword`, [accounts.md
 
 ## NavAuth database type (`NAVAUTH`)
 
-- The source is the current database (`migration.yml`), the target the new one (`general.yml`,
-  already migrated by Flyway at startup). The source must have `navauth_users` and
-  `navauth_credentials`; it is not migrated here.
-- `MigrationManager.startDatabaseMigration` → `NavAuthDatabaseMigrator.init()` and `migrateAll()`:
-  all of `navauth_users`, then all of `navauth_credentials`, `chunkSize` rows at a time ordered by
-  `uuid`. It is not a `Migrator` (`MigratorFactory.getMigrator(NAVAUTH)` throws; the manager uses
+- The source is the current database (`migration.yml`), the target the new one (`databaseConfig`,
+  already migrated by Flyway at startup, so it has every constraint). The source must have
+  `navauth_users` and `navauth_credentials`; it is only read, never migrated or changed.
+- `MigrationManager.startDatabaseMigration` → `NavAuthDatabaseMigrator.init()` and `migrateAll()`.
+  It is not a `Migrator` (`MigratorFactory.getMigrator(NAVAUTH)` throws; the manager uses
   `getNavAuthMigrator()`).
-- Every row is upserted by `uuid`: `batchUpsert` on MySQL/MariaDB (no key columns) and
-  PostgreSQL/SQLite (`uuid`); **row by row on H2** through `UserRepositoryImpl` /
-  `UserCredentialsRepositoryImpl`, because Exposed's H2 batch `MERGE ... USING (VALUES ...)` types
-  each column from the batch's first row, and a NULL there (a cracked user's Mojang UUID, a
-  2FA-only credentials row) nulls that column for every later row. A second run into an unchanged
-  target adds or changes nothing (TESTING.md D16). A second run into a target that players used
-  since copies the source over it again: changes made in the target are reverted, accounts that
-  exist only in the target stay (the user docs warn: run it once, into an empty database).
-- Rows pass through the domain mappers: a cracked row is written with `credentials_required =
-  true`; a credentials row with a password but no `algo`, or a 2FA secret shorter than 16
-  characters, throws and stops the run (chunks already copied stay).
+- **Empty target only:** `migrateAll` refuses (`MigrationException`, nothing written) when the
+  target has any row in `navauth_users` or `navauth_credentials`; rows in
+  `navauth_credentials_orphans` do not count. A copy into a database that players used would mix
+  two account sets.
+- **One target transaction** for the whole copy: all of `navauth_users`, then the source's
+  `navauth_credentials_orphans` when it has one (oldest first, ordered by `id`; the target gives
+  new ids and keeps `reason` and `moved_at`), then all of `navauth_credentials`, `chunkSize` rows
+  at a time ordered by `uuid` (the backup table by `id`), each chunk read in its own source
+  transaction and written with `batchInsert` (plain `INSERT` batches; no upsert, so H2's batch
+  `MERGE` trap does not apply). A failure leaves the target empty: fix the cause and run it again.
+  Very large copies hold one long transaction on the target.
+- **Collations differ:** the cleanup compares `username_lowercase` exactly, the target's unique
+  index with the target's rules. MySQL/MariaDB collations are usually accent-insensitive as well
+  (some also ignore trailing spaces), so names that a non-default `usernamePattern` lets in (`é`
+  next to `e`) can be distinct in an H2/SQLite/PostgreSQL source and collide in a MySQL/MariaDB
+  target: the copy fails on the unique key and the target stays empty. Nothing resolves it
+  automatically; the admin renames one of the accounts in the source first. The default pattern
+  (`[a-zA-Z0-9_]`) never lets such names in.
+- **The source may be an older database with rows the constraints refuse.** Before copying,
+  `AccountIntegrity.plan` runs read-only on the source and its changes are applied on the way, as
+  version 4 applies them in place ([persistence.md](persistence.md#account-cleanup-accountintegrity)):
+  placeholder names, cracked accounts, premium accounts that log in automatically again; a
+  credentials row to move is written only to the target's `navauth_credentials_orphans`, one to
+  change to both tables. Each change is logged (`The copy resolves ...`).
+- Users pass through the domain mapper (a cracked row is written with `credentials_required =
+  true`); credentials are copied as stored (plain SQL), except that `algo` must be a
+  `HashingAlgorithm` name: an unknown one stops the copy and the target stays empty.
 
 ## Adding a migrator
 
@@ -177,8 +193,10 @@ Mojang-verified login (`UserService.removeLeftoverPremiumPassword`, [accounts.md
 
 ## Traps
 
-- `NAVAUTH` is the exception to "only add": it upserts by `uuid`, so it belongs in an empty target.
-  Running it again after players used the new database reverts their rows to the source values.
+- `NAVAUTH` copies only into an empty target; the user docs tell admins to empty the target or
+  use a new database. Its `username_lowercase` is computed again (`username.lowercase()`): a source
+  row whose lowercase column was edited by hand differently may collide in the target, and the copy
+  then stops with the target empty.
 - Only conversion errors are skipped. A database error while storing a row rolls back its whole
   chunk and stops the run.
 - Names that differ only in letter case can both exist in LibreLogin on PostgreSQL and SQLite

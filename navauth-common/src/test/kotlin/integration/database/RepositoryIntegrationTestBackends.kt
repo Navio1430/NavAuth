@@ -112,3 +112,165 @@ class MariaDbSchemaMigrationTests : SchemaMigrationTests() {
 class PostgreSqlSchemaMigrationTests : SchemaMigrationTests() {
   override val backend = TestBackend.POSTGRESQL
 }
+
+// ---------------------------------------------------------------------------------------------
+// The same tests behind the database read cache, every backend
+// ---------------------------------------------------------------------------------------------
+
+class CachedH2UserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.H2_MEM
+  override val cached = true
+}
+
+class CachedH2UserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.H2_MEM
+  override val cached = true
+}
+
+class CachedSqliteUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.SQLITE
+  override val cached = true
+}
+
+class CachedSqliteUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.SQLITE
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedMySqlUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.MYSQL
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedMySqlUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.MYSQL
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedMariaDbUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.MARIADB
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedMariaDbUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.MARIADB
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedPostgreSqlUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.POSTGRESQL
+  override val cached = true
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class CachedPostgreSqlUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.POSTGRESQL
+  override val cached = true
+}
+
+// ---------------------------------------------------------------------------------------------
+// The same repository tests on a database upgraded from 0.3.0 (OrmLite) with problem rows
+// ---------------------------------------------------------------------------------------------
+
+private fun upgradeFromOrmLite(fixtures: SchemaFixtures) {
+  fixtures.createOrmLiteSchema()
+  ProblemRows.seed(fixtures)
+}
+
+class UpgradedH2UserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.H2_MEM
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+class UpgradedH2UserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.H2_MEM
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+class UpgradedSqliteUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.SQLITE
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+class UpgradedSqliteUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.SQLITE
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedMySqlUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.MYSQL
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedMySqlUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.MYSQL
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedMariaDbUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.MARIADB
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedMariaDbUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.MARIADB
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedPostgreSqlUserRepositoryTests : UserRepositoryTests() {
+  override val backend = TestBackend.POSTGRESQL
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class UpgradedPostgreSqlUserCredentialsRepositoryTests : UserCredentialsRepositoryTests() {
+  override val backend = TestBackend.POSTGRESQL
+
+  override fun prepareSchema(fixtures: SchemaFixtures) = upgradeFromOrmLite(fixtures)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Password rehash on login (H2 and SQLite in-process, the others in Docker)
+// ---------------------------------------------------------------------------------------------
+
+class H2PasswordRehashTests : PasswordRehashTests() {
+  override val backend = TestBackend.H2_MEM
+}
+
+class SqlitePasswordRehashTests : PasswordRehashTests() {
+  override val backend = TestBackend.SQLITE
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class MySqlPasswordRehashTests : PasswordRehashTests() {
+  override val backend = TestBackend.MYSQL
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class MariaDbPasswordRehashTests : PasswordRehashTests() {
+  override val backend = TestBackend.MARIADB
+}
+
+@Testcontainers(disabledWithoutDocker = true)
+class PostgreSqlPasswordRehashTests : PasswordRehashTests() {
+  override val backend = TestBackend.POSTGRESQL
+}

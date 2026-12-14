@@ -21,11 +21,20 @@ package pl.spcode.navauth.common.config
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
 
+/** `twoFactorAuthConfig` of `config.yml`: what authenticator apps show. */
 class TwoFactorAuthConfig : OkaeriConfig() {
 
   @Comment(
-    "Issuer length can't be longer than 15 characters, otherwise",
-    "QR code will be too large to display TOTP url.",
+    "Name of the server in the authenticator app. At most 64 characters (a longer one is cut):",
+    "the QR code on the 128x128 map must stay large enough to scan. Letters, digits and - . _ ~",
+    "keep the code smallest; a space or another character takes 3 characters in the code.",
   )
   var issuer: String = "NAVAUTH"
+
+  @Comment(
+    "Name of the account in the authenticator app; %USERNAME% is the player's name. At most 64",
+    "characters (a longer one is cut). A ':' is written as is: \"%USERNAME%\" shows the issuer",
+    "next to the name in most apps, \"MyServer:%USERNAME%\" puts it into the name itself.",
+  )
+  var accountName: String = "%USERNAME%"
 }

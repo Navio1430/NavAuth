@@ -29,7 +29,11 @@ import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
  * @property value The hashed password string with applied salt. Format may differ between
  *   implementations.
  */
-@JvmInline value class PasswordHash(val value: String)
+@JvmInline
+value class PasswordHash(val value: String) {
+  /** Never the hash: a log line or exception message that shows the object must not leak it. */
+  override fun toString(): String = "PasswordHash(***)"
+}
 
 /**
  * Represents a hashed password and the algorithm used to hash it.

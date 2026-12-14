@@ -111,10 +111,18 @@ public class NavAuthEventBusInternal implements NavAuthEventBus {
             }
             continue;
           }
+          ListenerScopedEvent scoped =
+              event instanceof ListenerScopedEvent ? (ListenerScopedEvent) event : null;
+          if (scoped != null) scoped.listenerStarted();
           try {
             inv.invoke(event);
-          } catch (Exception e) {
-            logger.error("Failed to invoke event listener method", e);
+          } catch (Throwable e) {
+            logger.error(
+                "Event listener {} failed on {}",
+                target.getClass().getName(),
+                event.getClass().getSimpleName(),
+                e);
+            if (scoped != null) scoped.listenerFailed();
           }
         }
       }

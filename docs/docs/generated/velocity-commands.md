@@ -6,8 +6,8 @@
 | `/changepassword`             | navauth.user.changepassword    | Changes account password to new one. Requires current password.                                                                                                                                                                                                                                 |
 | `/premium`                    | available by default           | Migrates account mode to premium account. Applicable for non-premium players only. Enables auto-login and migrates to premium. This command will remove bound **password** and will leave **2FA** secret if enabled.                                                                            |
 | `/verify2fa`<br>(complete2fa) | available by default           | Completes 2FA setup process.                                                                                                                                                                                                                                                                    |
-| `/generate2faqr`              | available by default           | Command used to generate QR code with otp totp data. Available only if 2FA setup session is found.                                                                                                                                                                                              |
-| `/setup2fa`<br>(enable2fa)    | available by default           | Starts 2FA setup process.                                                                                                                                                                                                                                                                       |
+| `/generate2faqr`              | available by default           | Puts the QR map of the running 2FA setup into the player's hand again. Available only if 2FA setup session is found.                                                                                                                                                                            |
+| `/setup2fa`<br>(enable2fa)    | available by default           | Starts 2FA setup: a QR code on a map in the hand (needs PacketEvents on the proxy).                                                                                                                                                                                                             |
 | `/disable2fa`                 | available by default           | Disables 2FA after successful verification.                                                                                                                                                                                                                                                     |
 | `/forcesetpassword`           | navauth.admin.forcesetpassword | Force set password for specified user. Works like register command, but doesn't require password.                                                                                                                                                                                               |
 | `/forcecracked`               | navauth.admin.forcecracked     | Forces a premium user account into non-premium (cracked) mode. Generates or assigns a new password and updates the user’s authentication data accordingly.                                                                                                                                      |
@@ -15,6 +15,7 @@
 | `/migrateuser`                | navauth.admin.migrateuserdata  | Migrates user data from an existing cracked account to a new username. The command validates usernames, checks for conflicts or premium accounts, and safely transfers all stored data to the specified new account. If you want to migrate premium user, then use /forcecracked command first. |
 | `/lookup profile`             | navauth.admin.playerlookup     | Displays information about specified user.                                                                                                                                                                                                                                                      |
 | `/navauth reload`             | navauth.admin.reload           | Reloads the messages config (`messages.yml`).                                                                                                                                                                                                                                                   |
+| `/navauth cache stats`        | navauth.admin.cache            | Shows the caches of this proxy: entries, hits and misses, and the Redis state. Console or RCON only.                                                                                                                                                                                            |
 | `/migration start`            | navauth.root                   | Starts the account data migration process based on provided migration config. Ensures only console or RCON can run it, prevents parallel executions, and reports whether the migration finished successfully or failed.                                                                         |
 ## /login
 
@@ -49,13 +50,13 @@ Completes 2FA setup process.
 **PERM**: `available by default`
 ## /generate2faqr
 
-Command used to generate QR code with otp totp data. Available only if 2FA setup session is found.
+Puts the QR map of the running 2FA setup into the player's hand again. Available only if 2FA setup session is found.
 
 **PERM**: `available by default`
 ## /setup2fa
 **Aliases**: `enable2fa`
 
-Starts 2FA setup process.
+Starts 2FA setup: a QR code on a map in the hand (needs PacketEvents on the proxy).
 
 **PERM**: `available by default`
 ## /disable2fa
@@ -93,6 +94,11 @@ Displays information about specified user.
 Reloads the messages config (`messages.yml`).
 
 **PERM**: `navauth.admin.reload`
+## /navauth cache stats
+
+Shows the caches of this proxy: entries, hits and misses, and the Redis state. Console or RCON only.
+
+**PERM**: `navauth.admin.cache`
 ## /migration start
 
 Starts the account data migration process based on provided migration config. Ensures only console or RCON can run it, prevents parallel executions, and reports whether the migration finished successfully or failed.

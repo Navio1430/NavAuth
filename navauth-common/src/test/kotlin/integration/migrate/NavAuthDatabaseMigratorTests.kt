@@ -18,19 +18,18 @@
 
 package integration.migrate
 
-import com.google.inject.Inject
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
-import extension.app.DataPersistenceTestExtension
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.ExtendWith
 import pl.spcode.navauth.common.config.MigrationConfig
 import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.domain.credentials.TOTPSecret
@@ -43,6 +42,7 @@ import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.common.infra.crypto.HashedPassword
 import pl.spcode.navauth.common.infra.crypto.PasswordHash
+import pl.spcode.navauth.common.infra.database.DatabaseConfig
 import pl.spcode.navauth.common.infra.database.DatabaseDriverType
 import pl.spcode.navauth.common.infra.database.DatabaseManager
 import pl.spcode.navauth.common.infra.database.SchemaMigrations
@@ -50,20 +50,39 @@ import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
 import pl.spcode.navauth.common.infra.persistence.exposed.UsersTable
 import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
 import pl.spcode.navauth.common.infra.persistence.impl.user.UserRepositoryImpl
+import pl.spcode.navauth.common.migrate.error.MigrationException
 import pl.spcode.navauth.common.migrate.migrator.navauth.NavAuthDatabaseMigrator
 import pl.spcode.navauth.common.shared.PluginDirectory
 import utils.generateRandomString
 
 /**
  * Database type migration (`NAVAUTH` origin): every user and credentials row is copied from the
- * database in `migration.yml` (a SQLite file here) to the one in `general.yml` (H2 here).
+ * database in `migration.yml` (a SQLite file here) to the one in `databaseConfig` of `config.yml`
+ * (a new in-memory H2 database per test: the copy only goes into an empty database).
  */
-@ExtendWith(DataPersistenceTestExtension::class)
 class NavAuthDatabaseMigratorTests {
 
-  @Inject private lateinit var users: UserRepository
-  @Inject private lateinit var credentials: UserCredentialsRepository
-  @Inject private lateinit var databaseManager: DatabaseManager
+  private val databaseManager =
+    DatabaseManager(
+        object : DatabaseConfig() {
+          init {
+            driverType = DatabaseDriverType.H2_MEM
+            database = "navauth_copy_target_${UUID.randomUUID().toString().replace("-", "")}"
+            username = "test"
+          }
+        },
+        PluginDirectory(Path.of("")),
+      )
+      .also { it.connectAndInit("NavAuth-copy-target") }
+
+  private val users: UserRepository = UserRepositoryImpl(databaseManager.database)
+  private val credentials: UserCredentialsRepository =
+    UserCredentialsRepositoryImpl(databaseManager.database)
+
+  @AfterEach
+  fun closeTarget() {
+    databaseManager.closeConnections()
+  }
 
   private fun name() = generateRandomString(12, withNumbers = false)
 
@@ -89,8 +108,8 @@ class NavAuthDatabaseMigratorTests {
         val sourceUsers = UserRepositoryImpl(database)
         val sourceCredentials = UserCredentialsRepositoryImpl(database)
         accounts.forEach { (user, userCredentials) ->
-          sourceUsers.save(user)
-          userCredentials?.let { sourceCredentials.save(it) }
+          sourceUsers.insert(user)
+          userCredentials?.let { sourceCredentials.insert(it) }
         }
       }
     return Source(file, accounts.map { it.first }, accounts.mapNotNull { it.second })
@@ -167,13 +186,17 @@ class NavAuthDatabaseMigratorTests {
   }
 
   @Test
-  fun `a second run does not duplicate or change rows`() {
+  fun `a second run into the filled database is refused and changes nothing`() {
     val source = sourceDatabase(accounts())
+    migrate(source)
+    val renamed =
+      users.findByUserUuid(source.users.first().uuid)!!.withNewUsername(Username(name()))
+    users.update(renamed)
 
-    migrate(source)
-    migrate(source)
+    assertFailsWith<MigrationException> { migrate(source) }
 
     assertEquals(5L to 4L, targetRowCounts(source))
-    source.users.forEach { user -> assertEquals(user, users.findByUserUuid(user.uuid)) }
+    assertEquals(renamed, users.findByUserUuid(renamed.uuid))
+    source.users.drop(1).forEach { user -> assertEquals(user, users.findByUserUuid(user.uuid)) }
   }
 }

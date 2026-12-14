@@ -28,7 +28,6 @@ import dev.rollczi.litecommands.annotations.context.Context
 import dev.rollczi.litecommands.annotations.execute.Execute
 import java.util.Optional
 import java.util.concurrent.CompletableFuture
-import net.kyori.adventure.text.minimessage.MiniMessage
 import pl.spcode.navauth.common.annotation.Description
 import pl.spcode.navauth.common.application.credentials.UserCredentialsService
 import pl.spcode.navauth.common.application.credentials.queue.EncryptionTaskAlreadyQueuedException
@@ -37,12 +36,9 @@ import pl.spcode.navauth.common.command.exception.MissingPermissionException
 import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.config.TwoFactorAuthConfig
 import pl.spcode.navauth.common.domain.user.UserUuid
-import pl.spcode.navauth.common.infra.crypto.TOTP2FA
-import pl.spcode.navauth.common.shared.qr.QRCodeGenerator
-import pl.spcode.navauth.velocity.application.totp.TotpSetupSessionFactory
 import pl.spcode.navauth.velocity.application.totp.TotpSetupSessionService
+import pl.spcode.navauth.velocity.application.totp.TwoFactorSetupService
 import pl.spcode.navauth.velocity.command.Permissions
-import pl.spcode.navauth.velocity.infra.player.VelocityPlayerAdapter
 import pl.spcode.navauth.velocity.multification.VelocityMultification
 
 // we use inverted permission in this command
@@ -53,16 +49,18 @@ class TwoFactorSetupCommand
 constructor(
   val userService: UserService,
   val userCredentialsService: UserCredentialsService,
-  val totpSetupSessionFactory: TotpSetupSessionFactory,
   val totpSetupSessionService: TotpSetupSessionService,
   val twoFactorAuthConfig: TwoFactorAuthConfig,
   val messages: MessagesConfig,
   val multification: VelocityMultification,
+  val setupService: TwoFactorSetupService,
 ) {
 
   @Async
   @Execute(name = "setup2fa", aliases = ["enable2fa"])
-  @Description("Starts 2FA setup process.")
+  @Description(
+    "Starts 2FA setup: a QR code on a map in the hand (needs PacketEvents on the proxy)."
+  )
   fun setupTwoFactor(
     @Context sender: Player,
     @Arg(value = "current_password") currentPassword: Optional<String>,
@@ -78,6 +76,9 @@ constructor(
       multification.send(sender) { it.multification.twoFactorAlreadyEnabledError }
       return
     }
+
+    // before the password check: a player who cannot get the setup never types their password
+    if (setupService.refuseIfUnavailable(sender)) return
 
     if (credentials?.isPasswordRequired == true) {
       if (currentPassword.isEmpty) {
@@ -118,69 +119,33 @@ constructor(
   }
 
   private fun startSetupSession(sender: Player) {
-    val secret = TOTP2FA().generateSecret()
-    val session = totpSetupSessionFactory.createSession(VelocityPlayerAdapter(sender), secret)
-    totpSetupSessionService.registerSession(UserUuid(sender.uniqueId), session)
-
-    val remainingSeconds = TotpSetupSessionService.SESSION_LIFETIME_SECONDS
-    multification
-      .create()
-      .player(sender.uniqueId)
-      .notice(messages.multification.twoFactorSetupInstruction)
-      .placeholder("%SECRET%", secret.value)
-      .placeholder("%REMAINING_SECONDS%", remainingSeconds.toString())
-      .send()
+    setupService.start(sender)
   }
 
   @Async
   @Execute(name = "verify2fa", aliases = ["complete2fa"])
   @Description("Completes 2FA setup process.")
   fun completeTwoFactorSetup(@Context sender: Player, @Arg(value = "2fa_code") code: String) {
-    val user = userService.findUserByUuid(UserUuid(sender.uniqueId))!!
-
-    if (userCredentialsService.findCredentials(user)?.isTwoFactorEnabled == true) {
-      multification.send(sender) { it.multification.twoFactorAlreadyEnabledError }
-      return
+    when (setupService.complete(sender, code)) {
+      TwoFactorSetupService.CompleteResult.ENABLED ->
+        multification.send(sender) { it.multification.twoFactorEnabledSuccess }
+      TwoFactorSetupService.CompleteResult.ALREADY_ENABLED ->
+        multification.send(sender) { it.multification.twoFactorAlreadyEnabledError }
+      TwoFactorSetupService.CompleteResult.NO_SESSION ->
+        multification.send(sender) { it.multification.twoFactorSessionNotFound }
+      TwoFactorSetupService.CompleteResult.WRONG_CODE ->
+        multification.send(sender) { it.multification.twoFactorWrongCodeError }
     }
-
-    val session = totpSetupSessionService.findSession(UserUuid(sender.uniqueId))
-    if (session == null) {
-      multification.send(sender) { it.multification.twoFactorSessionNotFound }
-      return
-    }
-
-    if (!userCredentialsService.verifySetupCode(user.uuid, session.secret, code)) {
-      multification.send(sender) { it.multification.twoFactorWrongCodeError }
-      return
-    }
-
-    userService.enableTwoFactorAuth(user, session.secret)
-    totpSetupSessionService.closeSession(UserUuid(sender.uniqueId))
-    multification.send(sender) { it.multification.twoFactorEnabledSuccess }
   }
 
   @Execute(name = "generate2faqr")
   @Description(
-    "Command used to generate QR code with otp totp data.",
+    "Puts the QR map of the running 2FA setup into the player's hand again.",
     "Available only if 2FA setup session is found.",
   )
   fun generateQrCode(@Context sender: Player) {
-    val session = totpSetupSessionService.findSession(UserUuid(sender.uniqueId))
-    if (session == null) {
+    if (!setupService.showAgain(sender)) {
       multification.send(sender) { it.multification.twoFactorSessionNotFound }
-      return
     }
-
-    val issuer = twoFactorAuthConfig.issuer
-    val label = sender.username
-    val qrData = "otpauth://totp/${label}?secret=${session.secret.value}&issuer=${issuer}"
-
-    val generator = QRCodeGenerator()
-    val matrix = generator.generateQRMatrix(qrData)
-    val grid = generator.bitMatrixToGrid(matrix)
-    val unicodeGrid = generator.gridToMinecraftUnicodeWithMiniMessage(grid)
-
-    val message = MiniMessage.miniMessage().deserialize(unicodeGrid.joinToString("\n"))
-    sender.sendMessage(message)
   }
 }

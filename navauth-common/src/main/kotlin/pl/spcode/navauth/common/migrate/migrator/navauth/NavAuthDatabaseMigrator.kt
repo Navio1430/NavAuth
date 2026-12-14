@@ -19,28 +19,31 @@
 package pl.spcode.navauth.common.migrate.migrator.navauth
 
 import com.google.inject.Inject
+import java.util.UUID
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.Table
-import org.jetbrains.exposed.v1.core.statements.BatchUpsertStatement
-import org.jetbrains.exposed.v1.core.vendors.H2Dialect
 import org.jetbrains.exposed.v1.jdbc.Database
-import org.jetbrains.exposed.v1.jdbc.batchUpsert
+import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.config.MigrationConfig
-import pl.spcode.navauth.common.domain.credentials.UserCredentials
+import pl.spcode.navauth.common.domain.credentials.HashingAlgorithm
 import pl.spcode.navauth.common.domain.user.User
+import pl.spcode.navauth.common.domain.user.Username
 import pl.spcode.navauth.common.infra.database.DatabaseManager
+import pl.spcode.navauth.common.infra.database.integrity.AccountIntegrity
+import pl.spcode.navauth.common.infra.database.integrity.CredentialsAction
+import pl.spcode.navauth.common.infra.database.integrity.Jdbc
+import pl.spcode.navauth.common.infra.database.integrity.PlannedCredentialsChange
+import pl.spcode.navauth.common.infra.database.integrity.PlannedRename
+import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsBackupTable
 import pl.spcode.navauth.common.infra.persistence.exposed.CredentialsTable
 import pl.spcode.navauth.common.infra.persistence.exposed.UsersTable
-import pl.spcode.navauth.common.infra.persistence.exposed.isMysqlFamily
-import pl.spcode.navauth.common.infra.persistence.impl.credentials.UserCredentialsRepositoryImpl
-import pl.spcode.navauth.common.infra.persistence.impl.user.UserRepositoryImpl
 import pl.spcode.navauth.common.infra.persistence.mapper.toUser
-import pl.spcode.navauth.common.infra.persistence.mapper.toUserCredentials
 import pl.spcode.navauth.common.migrate.MigrationManager
+import pl.spcode.navauth.common.migrate.error.MigrationException
 import pl.spcode.navauth.common.migrate.error.SourceDatabaseConnectException
 import pl.spcode.navauth.common.migrate.error.SourceTableNotFoundException
 import pl.spcode.navauth.common.shared.PluginDirectory
@@ -62,15 +65,6 @@ constructor(
   private val targetDatabase: Database
     get() = databaseManager.database
 
-  // H2 runs a batch upsert as MERGE ... USING (VALUES (?, ...)) and types the VALUES columns from
-  // the first row of the batch: a NULL there (a cracked user's Mojang UUID, a 2FA-only password)
-  // turns that column into NULL for every later row of the batch. H2 targets therefore upsert
-  // row by row, like the repositories do.
-  private val targetUsers by lazy { UserRepositoryImpl(targetDatabase) }
-  private val targetCredentials by lazy { UserCredentialsRepositoryImpl(targetDatabase) }
-
-  private fun Database.isH2(): Boolean = dialect is H2Dialect
-
   fun init() {
     try {
       sourceDatabaseManager.configureDataSource(MigrationManager.MIGRATION_SOURCE_POOL_NAME)
@@ -89,17 +83,118 @@ constructor(
     sourceDatabaseManager.closeConnections()
   }
 
+  /**
+   * Copies both tables into the target in one target transaction: a failure leaves the target
+   * empty, so the copy can simply run again. The rows a source keeps in its backup table
+   * (`navauth_credentials_orphans`) are copied too, before those the copy itself moves there.
+   *
+   * The target enforces one account per name and per Mojang UUID and valid credentials; the source
+   * may be an older database that does not. Its rows are resolved on the way exactly as the schema
+   * upgrade resolves them in place ([AccountIntegrity]): the source is only read.
+   *
+   * @throws MigrationException when the target already has accounts or credentials
+   */
   fun migrateAll() {
-    migrateTable("navauth_users", { countRows(UsersTable) }) { offset, limit ->
-      copyUsers(offset, limit)
+    val plan = sourceDatabaseManager.dataSource.connection.use { AccountIntegrity.plan(Jdbc(it)) }
+    plan.changes().forEach { logger.info("The copy resolves {}", it) }
+    // a source row without uuid (SQLite) cannot be copied anyway: every target needs one
+    val renames = plan.renames.mapNotNull { rename -> rename.uuid?.let { it to rename } }.toMap()
+    val autoLogin = plan.autoLogin.map { it.uuid }.toSet()
+    val credentialChanges = plan.credentials.associateBy { it.uuid }
+    val movedAt = System.currentTimeMillis()
+    val sourceHasBackups =
+      sourceDatabaseManager.dataSource.connection.use {
+        Jdbc(it).tableExists(AccountIntegrity.BACKUP_TABLE)
+      }
+
+    transaction(targetDatabase) {
+      refuseNonEmptyTarget()
+      migrateTable("navauth_users", { countRows(UsersTable) }) { offset, limit ->
+        copyUsers(offset, limit) { user -> resolved(user, renames, autoLogin) }
+      }
+      if (sourceHasBackups) {
+        migrateTable(AccountIntegrity.BACKUP_TABLE, { countBackupRows() }) { offset, limit ->
+          copyBackupRows(offset, limit)
+        }
+      }
+      migrateTable("navauth_credentials", { countRows(CredentialsTable) }) { offset, limit ->
+        copyCredentials(offset, limit, credentialChanges, movedAt)
+      }
     }
-    migrateTable("navauth_credentials", { countRows(CredentialsTable) }) { offset, limit ->
-      copyCredentials(offset, limit)
+  }
+
+  /** [user] as the upgrade leaves it: on its placeholder name, cracked, or logging in itself. */
+  private fun resolved(
+    user: User,
+    renames: Map<String, PlannedRename>,
+    autoLogin: Set<String>,
+  ): User {
+    val uuid = user.uuid.value.toString()
+    val rename = renames[uuid]
+    var result =
+      when {
+        rename == null -> user
+        rename.makesCracked -> User.nonPremium(user.uuid, Username(rename.to))
+        else -> user.withNewUsername(Username(rename.to))
+      }
+    if (uuid in autoLogin) result = result.withCredentialsRequired(false)
+    return result
+  }
+
+  /**
+   * The copy only adds rows. Into a database that players already used it would mix two account
+   * sets (a name or uuid in both), so it is refused before anything is written.
+   */
+  private fun refuseNonEmptyTarget() {
+    val hasRows =
+      !UsersTable.selectAll().limit(1).empty() || !CredentialsTable.selectAll().limit(1).empty()
+    if (hasRows) {
+      throw MigrationException(
+        "The database in databaseConfig of config.yml already has NavAuth accounts. The NAVAUTH migration copies " +
+          "only into an empty database: point databaseConfig at a new, empty database (or empty " +
+          "navauth_users and navauth_credentials there) and run it again."
+      )
     }
   }
 
   private fun countRows(table: Table): Long =
     transaction(sourceDatabase) { table.selectAll().count() }
+
+  private fun countBackupRows(): Long =
+    sourceDatabaseManager.dataSource.connection.use {
+      Jdbc(it).long("SELECT COUNT(*) FROM `${AccountIntegrity.BACKUP_TABLE}`")
+    }
+
+  /** Rows of the source's backup table, oldest first, as they are. */
+  private fun copyBackupRows(offset: Long, limit: Long): Long {
+    val rows =
+      sourceDatabaseManager.dataSource.connection.use { conn ->
+        Jdbc(conn).query(
+          "SELECT `uuid`, `passwordHash`, `algo`, `twoFactorSecret`, `reason`, `moved_at` " +
+            "FROM `${AccountIntegrity.BACKUP_TABLE}` ORDER BY `id` LIMIT ? OFFSET ?",
+          limit,
+          offset,
+        ) { rs ->
+          Triple(
+            RawCredentials(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)),
+            rs.getString(5),
+            rs.getLong(6),
+          )
+        }
+      }
+    if (rows.isEmpty()) return 0
+
+    CredentialsBackupTable.batchInsert(rows, shouldReturnGeneratedValues = false) {
+      (row, reason, movedAt) ->
+      this[CredentialsBackupTable.uuid] = row.uuid
+      this[CredentialsBackupTable.passwordHash] = row.passwordHash
+      this[CredentialsBackupTable.algo] = row.algo
+      this[CredentialsBackupTable.twoFactorSecret] = row.twoFactorSecret
+      this[CredentialsBackupTable.reason] = reason
+      this[CredentialsBackupTable.movedAt] = movedAt
+    }
+    return rows.size.toLong()
+  }
 
   private fun verifyTableExists(table: Table) {
     try {
@@ -130,7 +225,7 @@ constructor(
     logger.info("Migration of $label table finished.")
   }
 
-  private fun copyUsers(offset: Long, limit: Long): Long {
+  private fun copyUsers(offset: Long, limit: Long, resolve: (User) -> User): Long {
     val users =
       transaction(sourceDatabase) {
         UsersTable.selectAll()
@@ -141,52 +236,77 @@ constructor(
       }
     if (users.isEmpty()) return 0
 
-    transaction(targetDatabase) {
-      val setValues: BatchUpsertStatement.(User) -> Unit = { user ->
-        this[UsersTable.uuid] = user.uuid.value
-        this[UsersTable.mojangUuid] = user.mojangUuid?.value
-        this[UsersTable.username] = user.username.value
-        this[UsersTable.usernameLowercase] = user.username.value.lowercase()
-        this[UsersTable.credentialsRequired] = user.credentialsRequired
-      }
-
-      when {
-        targetDatabase.isH2() -> users.forEach { targetUsers.save(it) }
-        targetDatabase.isMysqlFamily() -> UsersTable.batchUpsert(users, body = setValues)
-        else -> UsersTable.batchUpsert(users, UsersTable.uuid, body = setValues)
-      }
+    // inside migrateAll's target transaction
+    UsersTable.batchInsert(users.map(resolve), shouldReturnGeneratedValues = false) { user ->
+      this[UsersTable.uuid] = user.uuid.value
+      this[UsersTable.mojangUuid] = user.mojangUuid?.value
+      this[UsersTable.username] = user.username.value
+      this[UsersTable.usernameLowercase] = user.username.value.lowercase()
+      this[UsersTable.credentialsRequired] = user.credentialsRequired
     }
 
     return users.size.toLong()
   }
 
-  private fun copyCredentials(offset: Long, limit: Long): Long {
-    val credentials =
-      transaction(sourceDatabase) {
-        CredentialsTable.selectAll()
-          .orderBy(CredentialsTable.uuid, SortOrder.ASC)
-          .limit(limit.toInt())
-          .offset(offset)
-          .map { it.toUserCredentials() }
-      }
-    if (credentials.isEmpty()) return 0
+  /** A credentials row as stored, read with plain SQL: an older source may hold any value. */
+  private data class RawCredentials(
+    val uuid: String?,
+    val passwordHash: String?,
+    val algo: String?,
+    val twoFactorSecret: String?,
+  ) {
+    /** Never the hash or the 2FA secret: this may end up in a log or an exception message. */
+    override fun toString(): String = "RawCredentials(uuid=$uuid)"
+  }
 
-    transaction(targetDatabase) {
-      val setValues: BatchUpsertStatement.(UserCredentials) -> Unit = { credentialsRow ->
-        this[CredentialsTable.uuid] = credentialsRow.userUuid.value
-        this[CredentialsTable.passwordHash] = credentialsRow.hashedPassword?.passwordHash?.value
-        this[CredentialsTable.algo] = credentialsRow.hashedPassword?.algo
-        this[CredentialsTable.twoFactorSecret] = credentialsRow.totpSecret?.value
+  private fun copyCredentials(
+    offset: Long,
+    limit: Long,
+    changes: Map<String?, PlannedCredentialsChange>,
+    movedAt: Long,
+  ): Long {
+    val rows =
+      sourceDatabaseManager.dataSource.connection.use { conn ->
+        Jdbc(conn).query(
+          "SELECT `uuid`, `passwordHash`, `algo`, `twoFactorSecret` FROM `navauth_credentials` " +
+            "ORDER BY `uuid` LIMIT ? OFFSET ?",
+          limit,
+          offset,
+        ) { rs ->
+          RawCredentials(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4))
+        }
       }
+    if (rows.isEmpty()) return 0
 
-      when {
-        targetDatabase.isH2() -> credentials.forEach { targetCredentials.save(it) }
-        targetDatabase.isMysqlFamily() ->
-          CredentialsTable.batchUpsert(credentials, body = setValues)
-        else -> CredentialsTable.batchUpsert(credentials, CredentialsTable.uuid, body = setValues)
+    val kept = mutableListOf<RawCredentials>()
+    val backups = mutableListOf<Pair<RawCredentials, String>>()
+    rows.forEach { row ->
+      val change = changes[row.uuid]
+      if (change != null) backups += row to change.problem.reason
+      when (change?.action) {
+        null -> kept += row
+        CredentialsAction.REMOVE -> Unit
+        CredentialsAction.CLEAR_PASSWORD -> kept += row.copy(passwordHash = null)
+        CredentialsAction.CLEAR_ALGORITHM -> kept += row.copy(algo = null)
       }
     }
 
-    return credentials.size.toLong()
+    CredentialsTable.batchInsert(kept, shouldReturnGeneratedValues = false) { row ->
+      this[CredentialsTable.uuid] = UUID.fromString(row.uuid)
+      this[CredentialsTable.passwordHash] = row.passwordHash
+      this[CredentialsTable.algo] = row.algo?.let { HashingAlgorithm.valueOf(it) }
+      this[CredentialsTable.twoFactorSecret] = row.twoFactorSecret
+    }
+    CredentialsBackupTable.batchInsert(backups, shouldReturnGeneratedValues = false) { (row, reason)
+      ->
+      this[CredentialsBackupTable.uuid] = row.uuid
+      this[CredentialsBackupTable.passwordHash] = row.passwordHash
+      this[CredentialsBackupTable.algo] = row.algo
+      this[CredentialsBackupTable.twoFactorSecret] = row.twoFactorSecret
+      this[CredentialsBackupTable.reason] = reason
+      this[CredentialsBackupTable.movedAt] = movedAt
+    }
+
+    return rows.size.toLong()
   }
 }

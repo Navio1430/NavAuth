@@ -33,7 +33,7 @@ import pl.spcode.navauth.velocity.scheduler.NavAuthScheduler
 
 class VelocityRegisterAuthSession(
   val player: Player,
-  scheduler: NavAuthScheduler,
+  private val scheduler: NavAuthScheduler,
   val serverConnectService: VelocityServerConnectService,
   val multification: VelocityMultification,
   val messagesConfig: MessagesConfig,
@@ -41,34 +41,43 @@ class VelocityRegisterAuthSession(
   eventBus: NavAuthEventBus,
 ) : RegisterAuthSession<VelocityPlayerAdapter>(VelocityPlayerAdapter(player), eventBus) {
 
-  val notifyMessageTask: ScheduledTask
-  val disconnectPlayerTask: ScheduledTask
+  private val tasksLock = Any()
+  private var notifyMessageTask: ScheduledTask? = null
+  private var disconnectPlayerTask: ScheduledTask? = null
 
-  init {
-    disconnectPlayerTask =
-      scheduler
-        .buildTask(
-          Runnable {
-            player.disconnectIfActive(messagesConfig.registerTimeExceededError.toComponent())
-          }
-        )
-        .delay(generalConfig.maxRegistrationDuration)
-        .schedule()
+  /**
+   * Starts the time limit and the repeating prompt. Does nothing once started, closed or
+   * authenticated.
+   */
+  override fun start() {
+    synchronized(tasksLock) {
+      if (isInvalidated || isAuthenticated || disconnectPlayerTask != null) return
 
-    notifyMessageTask =
-      scheduler
-        .buildTask(
-          Runnable {
-            multification
-              .create()
-              .notice(messagesConfig.multification.registerInstruction)
-              .player(player.uniqueId)
-              .send()
-          }
-        )
-        .delay(Duration.ofSeconds(1))
-        .repeat(generalConfig.intervalBetweenRegisterMultification)
-        .schedule()
+      disconnectPlayerTask =
+        scheduler
+          .buildTask(
+            Runnable {
+              player.disconnectIfActive(messagesConfig.registerTimeExceededError.toComponent())
+            }
+          )
+          .delay(generalConfig.maxRegistrationDuration)
+          .schedule()
+
+      notifyMessageTask =
+        scheduler
+          .buildTask(
+            Runnable {
+              multification
+                .create()
+                .notice(messagesConfig.multification.registerInstruction)
+                .player(player.uniqueId)
+                .send()
+            }
+          )
+          .delay(Duration.ofSeconds(1))
+          .repeat(generalConfig.intervalBetweenRegisterMultification)
+          .schedule()
+    }
   }
 
   override fun onAuthenticated() {
@@ -86,7 +95,9 @@ class VelocityRegisterAuthSession(
   }
 
   fun cancelTasks() {
-    notifyMessageTask.cancel()
-    disconnectPlayerTask.cancel()
+    synchronized(tasksLock) {
+      notifyMessageTask?.cancel()
+      disconnectPlayerTask?.cancel()
+    }
   }
 }

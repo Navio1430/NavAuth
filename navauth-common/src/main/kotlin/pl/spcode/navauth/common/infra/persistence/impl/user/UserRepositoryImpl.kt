@@ -21,13 +21,12 @@ package pl.spcode.navauth.common.infra.persistence.impl.user
 import com.google.inject.Inject
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.core.statements.UpsertStatement
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
-import org.jetbrains.exposed.v1.jdbc.upsert
+import org.jetbrains.exposed.v1.jdbc.update
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import pl.spcode.navauth.common.domain.user.MojangId
@@ -35,32 +34,41 @@ import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserRepository
 import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.infra.persistence.exposed.UsersTable
-import pl.spcode.navauth.common.infra.persistence.exposed.isMysqlFamily
+import pl.spcode.navauth.common.infra.persistence.impl.mapAccountKeyViolations
 import pl.spcode.navauth.common.infra.persistence.mapper.toUser
 
 class UserRepositoryImpl @Inject constructor(private val database: Database) : UserRepository {
 
   private val logger: Logger = LoggerFactory.getLogger(UserRepositoryImpl::class.java)
 
-  override fun save(user: User) {
-    transaction(database) {
-      val setValues: UsersTable.(UpsertStatement<Long>) -> Unit = { stmt ->
-        stmt[UsersTable.uuid] = user.uuid.value
-        stmt[UsersTable.mojangUuid] = user.mojangUuid?.value
-        stmt[UsersTable.username] = user.username.value
-        stmt[UsersTable.usernameLowercase] = user.username.value.lowercase()
-        stmt[UsersTable.credentialsRequired] = user.credentialsRequired
-      }
+  /**
+   * An `UPDATE` by uuid, never an upsert: MySQL/MariaDB run an upsert as `INSERT ... ON DUPLICATE
+   * KEY UPDATE`, which fires on any unique key, so saving an account under a name another account
+   * holds would change that other account's row.
+   */
+  override fun update(user: User) {
+    mapAccountKeyViolations(database, user, inserting = false) { updateNoMapping(user) }
+  }
 
-      if (database.isMysqlFamily()) {
-        UsersTable.upsert(body = setValues)
-      } else {
-        UsersTable.upsert(UsersTable.uuid, body = setValues)
-      }
+  private fun updateNoMapping(user: User) {
+    transaction(database) {
+      val matched =
+        UsersTable.update({ UsersTable.uuid eq user.uuid.value }) { stmt ->
+          stmt[UsersTable.mojangUuid] = user.mojangUuid?.value
+          stmt[UsersTable.username] = user.username.value
+          stmt[UsersTable.usernameLowercase] = user.username.value.lowercase()
+          stmt[UsersTable.credentialsRequired] = user.credentialsRequired
+        }
+      // MySQL's driver counts matched rows (not only changed ones), like the other databases
+      check(matched > 0) { "no NavAuth account has uuid ${user.uuid}" }
     }
   }
 
   override fun insert(user: User) {
+    mapAccountKeyViolations(database, user, inserting = true) { insertNoMapping(user) }
+  }
+
+  private fun insertNoMapping(user: User) {
     transaction(database) {
       UsersTable.insert { stmt ->
         stmt[UsersTable.uuid] = user.uuid.value
@@ -117,9 +125,10 @@ class UserRepositoryImpl @Inject constructor(private val database: Database) : U
     }
 
   /**
-   * No unique constraint has ever existed on `username_lowercase` or `mojang_uuid`, so a lookup can
-   * match several rows. Like OrmLite's `queryForFirst`, the first row wins; ordering by `uuid`
-   * makes that choice the same on every database. Duplicates are logged for the admin to resolve.
+   * The unique keys on `username_lowercase` and `mojang_uuid` exist only since schema version 4; a
+   * database whose upgrade has not finished, or whose keys an admin dropped, can still hold several
+   * rows for one name. Like OrmLite's `queryForFirst`, the first row wins; ordering by `uuid` makes
+   * that choice the same on every database. Duplicates are logged for the admin to resolve.
    */
   private fun Query.firstUser(lookupKind: String, lookupValue: Any): User? {
     val rows = orderBy(UsersTable.uuid to SortOrder.ASC).limit(2).map { it.toUser() }

@@ -1,0 +1,27 @@
+/*
+ * NavAuth
+ * Copyright © 2026 Oliwier Fijas (Navio1430)
+ *
+ * NavAuth is free software; You can redistribute it and/or modify it under the terms of:
+ * the GNU Affero General Public License version 3 as published by the Free Software Foundation.
+ *
+ * NavAuth is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with NavAuth. If not, see <https://www.gnu.org/licenses/>
+ * and navigate to version 3 of the GNU Affero General Public License.
+ *
+ */
+package pl.spcode.navauth.common.config.migration
+
+/** Every config migration of NavAuth. A new step gets the next version and is appended here. */
+object ConfigMigrations {
+
+  val ALL: List<ConfigMigration> = listOf(RenameGeneralConfigMigration)
+
+  /** `configVersion` of a fresh install and of every file after the migrations. */
+  val LATEST_VERSION: Int = ALL.maxOf { it.version }
+}

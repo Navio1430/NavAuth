@@ -18,18 +18,22 @@
 
 package unit.command
 
+import com.eternalcode.multification.notice.Notice
 import com.velocitypowered.api.command.CommandSource
 import com.velocitypowered.api.permission.Tristate
 import com.velocitypowered.api.proxy.Player
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.util.UUID
 import pl.spcode.navauth.common.application.mojang.ProfileService
+import pl.spcode.navauth.common.application.user.MojangAccountAlreadyLinkedException
 import pl.spcode.navauth.common.application.user.UserService
 import pl.spcode.navauth.common.command.user.UserArgumentResolver
 import pl.spcode.navauth.common.command.user.UsernameOrUuidRaw
+import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.domain.mojang.MojangProfile
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.User
@@ -40,7 +44,8 @@ import pl.spcode.navauth.velocity.command.user.PremiumAccountCommand
 import pl.spcode.navauth.velocity.multification.VelocityMultification
 
 /**
- * `/premium` and `/forcepremium` never attach a Mojang account that another account already holds.
+ * `/premium` and `/forcepremium` never attach a Mojang account that another account already holds,
+ * also when another account takes it between the check and the write (the database refuses it).
  */
 class PremiumMigrationCommandsTests :
   FunSpec({
@@ -102,6 +107,47 @@ class PremiumMigrationCommandsTests :
         .forcePremiumMode(mockk<CommandSource>(relaxed = true), UsernameOrUuidRaw("Notch"))
 
       verify(exactly = 0) { userService.migrateToPremium(user, mojangId) }
+    }
+
+    val messages = MessagesConfig()
+
+    /** The notices the commands create, as their entries of [messages]. */
+    fun recordNotices(): MutableList<Notice> {
+      val sent = mutableListOf<Notice>()
+      every { multification.create(any(), any()) } answers
+        {
+          sent += secondArg<(MessagesConfig) -> Notice>()(messages)
+          mockk(relaxed = true)
+        }
+      every { multification.send(any(), any()) } answers
+        {
+          sent += secondArg<(MessagesConfig) -> Notice>()(messages)
+        }
+      return sent
+    }
+
+    test("/premium answers the linked error when the database refuses a concurrent link") {
+      every { userService.findUserByMojangUuid(mojangId) } returns null
+      every { userService.migrateToPremium(user, mojangId) } throws
+        MojangAccountAlreadyLinkedException("another account holds this Mojang UUID")
+      val sent = recordNotices()
+
+      PremiumAccountCommand(userService, profileService, multification)
+        .changeToPremiumAccount(player())
+
+      sent shouldBe listOf(messages.multification.mojangAccountAlreadyLinkedError)
+    }
+
+    test("/forcepremium answers the linked error when the database refuses a concurrent link") {
+      every { userService.findUserByMojangUuid(mojangId) } returns null
+      every { userService.migrateToPremium(user, mojangId) } throws
+        MojangAccountAlreadyLinkedException("another account holds this Mojang UUID")
+      val sent = recordNotices()
+
+      forcePremium()
+        .forcePremiumMode(mockk<CommandSource>(relaxed = true), UsernameOrUuidRaw("Notch"))
+
+      sent shouldBe listOf(messages.multification.adminCmdMojangAccountAlreadyLinkedError)
     }
 
     test("/forcepremium migrates when no other account holds the Mojang account") {

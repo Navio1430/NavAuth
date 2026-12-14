@@ -16,7 +16,7 @@
           </compositeBuild>
         </compositeConfiguration>
         <option name="externalProjectPath" value="$PROJECT_DIR$" />
-        <option name="gradleJvm" value="21" />
+        <option name="gradleJvm" value="25" />
         <option name="modules">
           <set>
             <option value="$PROJECT_DIR$" />
@@ -27,6 +27,7 @@
             <option value="$PROJECT_DIR$/navauth-api-examples" />
             <option value="$PROJECT_DIR$/navauth-common" />
             <option value="$PROJECT_DIR$/navauth-docs-gen" />
+            <option value="$PROJECT_DIR$/navauth-loader" />
             <option value="$PROJECT_DIR$/navauth-velocity" />
           </set>
         </option>

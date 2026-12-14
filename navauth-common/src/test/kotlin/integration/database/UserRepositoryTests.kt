@@ -20,18 +20,24 @@ package integration.database
 
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
+import pl.spcode.navauth.common.application.user.MojangAccountAlreadyLinkedException
+import pl.spcode.navauth.common.application.user.UsernameAlreadyTakenException
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.domain.user.Username
+import pl.spcode.navauth.common.infra.database.DatabaseDriverType
 
 abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
 
   @Test
-  fun `save then find user by uuid`() {
+  fun `insert then find user by uuid`() {
     val user =
       User.premium(
         id = UserUuid(UUID.randomUUID()),
@@ -40,7 +46,7 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
         requiresCredentials = true,
       )
 
-    users.save(user)
+    users.insert(user)
 
     val found = users.findByUserUuid(user.uuid)
     assertNotNull(found)
@@ -51,7 +57,7 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
   fun `find user by case-insensitive username`() {
     val user = User.nonPremium(UserUuid(UUID.randomUUID()), Username("MixedCase"))
 
-    users.save(user)
+    users.insert(user)
 
     val found = users.findByUsernameIgnoreCase("mixedcase")
     assertNotNull(found)
@@ -74,7 +80,7 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
         requiresCredentials = false,
       )
 
-    users.save(user)
+    users.insert(user)
 
     val found = users.findByMojangUuid(mojangId)
     assertNotNull(found)
@@ -82,43 +88,103 @@ abstract class UserRepositoryTests : AbstractRepositoryIntegrationTest() {
   }
 
   @Test
-  fun `save is an upsert and does not duplicate`() {
+  fun `update changes the account with the same uuid and nothing else`() {
     val id = UserUuid(UUID.randomUUID())
-    users.save(User.nonPremium(id, Username("First")))
-    users.save(User.premium(id, Username("Second"), MojangId(UUID.randomUUID())))
+    val other = User.nonPremium(UserUuid(UUID.randomUUID()), Username("Other"))
+    users.insert(User.nonPremium(id, Username("First")))
+    users.insert(other)
+
+    users.update(User.premium(id, Username("Second"), MojangId(UUID.randomUUID())))
 
     val found = users.findByUserUuid(id)
     assertNotNull(found)
     assertEquals(Username("Second"), found.username)
     assertEquals(true, found.isPremium)
+    assertNull(users.findByUsernameIgnoreCase("first"))
+    assertEquals(other, users.findByUserUuid(other.uuid))
   }
 
   @Test
-  fun `duplicate usernames resolve to the lowest uuid in any letter case`() {
-    val low = UserUuid(UUID.fromString("00000000-0000-0000-0000-000000000001"))
-    val high = UserUuid(UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"))
-    users.save(User.nonPremium(high, Username("Twin")))
-    users.save(User.nonPremium(low, Username("TWIN")))
+  fun `update with unchanged values succeeds`() {
+    // MySQL/MariaDB report changed rows unless the driver counts matched ones
+    val user = User.nonPremium(UserUuid(UUID.randomUUID()), Username("Same"))
+    users.insert(user)
 
-    assertEquals(low, users.findByUsernameIgnoreCase("twin")?.uuid)
-    assertEquals(high, users.findByExactUsername("Twin")?.uuid)
+    users.update(user)
+
+    assertEquals(user, users.findByUserUuid(user.uuid))
   }
 
   @Test
-  fun `duplicate mojang uuids resolve to the lowest uuid`() {
+  fun `update of an account that does not exist fails and creates nothing`() {
+    val user = User.nonPremium(UserUuid(UUID.randomUUID()), Username("Ghost"))
+
+    assertFailsWith<IllegalStateException> { users.update(user) }
+
+    assertNull(users.findByUserUuid(user.uuid))
+    assertNull(users.findByUsernameIgnoreCase("ghost"))
+  }
+
+  @Test
+  fun `a second account for a name in another letter case is refused, the first stays`() {
+    val first = User.nonPremium(UserUuid(UUID.randomUUID()), Username("Twin"))
+    users.insert(first)
+
+    assertFailsWith<UsernameAlreadyTakenException> {
+      users.insert(User.nonPremium(UserUuid(UUID.randomUUID()), Username("TWIN")))
+    }
+
+    assertEquals(first, users.findByUsernameIgnoreCase("twin"))
+    assertEquals(first, users.findByExactUsername("Twin"))
+    assertNull(users.findByExactUsername("TWIN"))
+  }
+
+  @Test
+  fun `a second account for a Mojang UUID is refused, the first stays`() {
     val mojangId = MojangId(UUID.randomUUID())
-    val low = UserUuid(UUID.fromString("00000000-0000-0000-0000-000000000002"))
-    val high = UserUuid(UUID.fromString("ffffffff-ffff-ffff-ffff-fffffffffffe"))
-    users.save(User.premium(high, Username("Second"), mojangId))
-    users.save(User.premium(low, Username("First"), mojangId))
+    val first = User.premium(UserUuid(UUID.randomUUID()), Username("First"), mojangId)
+    users.insert(first)
 
-    assertEquals(low, users.findByMojangUuid(mojangId)?.uuid)
+    assertFailsWith<MojangAccountAlreadyLinkedException> {
+      users.insert(User.premium(UserUuid(UUID.randomUUID()), Username("Second"), mojangId))
+    }
+
+    assertEquals(first, users.findByMojangUuid(mojangId))
+    assertNull(users.findByUsernameIgnoreCase("second"))
+  }
+
+  @Test
+  fun `a name another connection takes after the check is refused as taken, in a transaction`() {
+    // SQLite has one writer: no other connection commits while this transaction reads
+    assumeTrue(backend.driverType != DatabaseDriverType.SQLITE)
+    val winner = UUID.randomUUID()
+    val mojangId = MojangId(UUID.randomUUID())
+
+    assertFailsWith<UsernameAlreadyTakenException> {
+      transaction(database) {
+        // the check; on MySQL/MariaDB it also fixes this transaction's snapshot
+        assertNull(users.findByUsernameIgnoreCase("racer"))
+        fixtures.insertUser(winner, null, "racer", true)
+        users.insert(User.nonPremium(UserUuid(UUID.randomUUID()), Username("Racer")))
+      }
+    }
+    assertFailsWith<MojangAccountAlreadyLinkedException> {
+      transaction(database) {
+        assertNull(users.findByMojangUuid(mojangId))
+        fixtures.insertUser(UUID.randomUUID(), mojangId.value, "Winner", false)
+        users.insert(User.premium(UserUuid(UUID.randomUUID()), Username("Loser"), mojangId))
+      }
+    }
+
+    assertEquals(winner, users.findByUsernameIgnoreCase("racer")?.uuid?.value)
+    assertEquals("Winner", users.findByMojangUuid(mojangId)?.username?.value)
+    assertNull(users.findByUsernameIgnoreCase("loser"))
   }
 
   @Test
   fun `cracked accounts keep a null mojang uuid`() {
     val user = User.nonPremium(UserUuid(UUID.randomUUID()), Username("NoMojang"))
-    users.save(user)
+    users.insert(user)
 
     assertNull(users.findByUserUuid(user.uuid)?.mojangUuid)
   }

@@ -18,56 +18,34 @@
 
 package pl.spcode.navauth.common.shared.qr
 
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.common.BitMatrix
-import com.google.zxing.qrcode.QRCodeWriter
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
+/**
+ * The data of the 2FA QR code ([QrMapRenderer] draws it): an `otpauth://totp/` key URI. Only the
+ * fields NavAuth can honour are written: account name, secret and issuer. The algorithm (SHA-1),
+ * digits (6) and period (30 s) are the defaults every app assumes and the ones `TOTP2FA` checks
+ * codes with; writing them would only make the code larger.
+ */
 class QRCodeGenerator {
 
-  fun generateQRMatrix(data: String): BitMatrix {
-    val hints =
-      mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.L, EncodeHintType.MARGIN to 1)
-    val writer = QRCodeWriter()
-    return writer.encode(data, BarcodeFormat.QR_CODE, 1, 1, hints)
-  }
+  companion object {
+    /** With both at most this long (letters and digits), the code keeps 2+ pixels per square. */
+    const val MAX_ISSUER_LENGTH = 64
+    const val MAX_ACCOUNT_NAME_LENGTH = 64
 
-  fun bitMatrixToGrid(matrix: BitMatrix): List<List<Int>> {
-    val grid = mutableListOf<MutableList<Int>>()
-    repeat(matrix.height) { row ->
-      val rowData = mutableListOf<Int>()
-      repeat(matrix.width) { col -> rowData.add(if (matrix.get(col, row)) 1 else 0) }
-      grid.add(rowData)
+    /**
+     * The URI authenticator apps read. [accountName] and [issuer] are cut to their maximum and
+     * percent-encoded; a `:` in the account name stays, it separates an issuer prefix.
+     */
+    fun otpAuthUri(accountName: String, secret: String, issuer: String): String {
+      val label = encode(accountName.take(MAX_ACCOUNT_NAME_LENGTH)).replace("%3A", ":")
+      val issuerParam = encode(issuer.take(MAX_ISSUER_LENGTH))
+      return "otpauth://totp/$label?secret=$secret&issuer=$issuerParam"
     }
-    return grid
-  }
 
-  val FULL_VERT = "▋" // U+258B ▋ left five eighths (vertical full)
-  val UPPER_QUAD = "▘" // U+2598 ▘ quadrant upper left
-  val LOWER_QUAD = "▖" // U+2596 ▖ quadrant lower left
-  val BLANK = "<#0>⠀</#0>" // U+2800 Braille blank (matches <black>⠀</black>)
-
-  fun gridToMinecraftUnicodeWithMiniMessage(grid: List<List<Int>>): List<String> {
-    val result = mutableListOf<String>()
-    for (i in grid.indices step 2) {
-      val upper = grid[i]
-      val lowerRow = if (i + 1 < grid.size) grid[i + 1] else List(upper.size) { 0 }
-
-      val row = buildString {
-        for (j in upper.indices) {
-          val u = upper[j]
-          val d = lowerRow[j]
-          when {
-            u == 1 && d == 1 -> append(BLANK) // blank
-            u == 1 -> append(LOWER_QUAD) // ▖ only bottom
-            d == 1 -> append(UPPER_QUAD) // ▘ only top
-            else -> append(FULL_VERT) //  ▋ both filled
-          }
-        }
-      }
-      result.add(row)
-    }
-    return result
+    /** Percent-encoding of a URI part: a space is %20, not '+'. */
+    private fun encode(value: String): String =
+      URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20")
   }
 }

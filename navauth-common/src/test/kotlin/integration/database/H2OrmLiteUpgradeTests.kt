@@ -80,7 +80,12 @@ class H2OrmLiteUpgradeTests {
             buildSet { while (rs.next()) add(rs.getString("TABLE_NAME")) }
           }
         assertEquals(
-          setOf("NAVAUTH_USERS", "NAVAUTH_CREDENTIALS", SchemaMigrations.HISTORY_TABLE),
+          setOf(
+            "NAVAUTH_USERS",
+            "NAVAUTH_CREDENTIALS",
+            "NAVAUTH_CREDENTIALS_ORPHANS",
+            SchemaMigrations.HISTORY_TABLE,
+          ),
           tables,
         )
       }
@@ -146,6 +151,7 @@ class H2OrmLiteUpgradeTests {
           setOf(
             "NAVAUTH_USERS",
             "NAVAUTH_CREDENTIALS",
+            "NAVAUTH_CREDENTIALS_ORPHANS",
             "NAVAUTH_USERS_SESSIONS",
             SchemaMigrations.HISTORY_TABLE,
           ),
@@ -202,7 +208,7 @@ class H2OrmLiteUpgradeTests {
         SchemaMigrations.migrate(dataSource, DatabaseDriverType.H2_FILE)
 
         assertEquals(
-          1,
+          SchemaFixtures.LATEST_VERSION,
           SchemaMigrations.schemaVersion(dataSource, DatabaseDriverType.H2_FILE)?.toInt(),
         )
         val database = DatabaseManager.connectExposed(dataSource)

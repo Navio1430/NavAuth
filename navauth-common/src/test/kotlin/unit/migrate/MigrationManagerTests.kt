@@ -24,6 +24,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import pl.spcode.navauth.common.config.MigrationConfig
+import pl.spcode.navauth.common.infra.cache.DatabaseReadCache
 import pl.spcode.navauth.common.migrate.MigrationManager
 import pl.spcode.navauth.common.migrate.MigrationOriginPluginType
 import pl.spcode.navauth.common.migrate.MigratorFactory
@@ -77,5 +78,23 @@ class MigrationManagerTests :
       shouldThrow<IllegalStateException> { manager.startMigration() }
 
       verify(exactly = 1) { migrator.close() }
+    }
+
+    test(
+      "an import makes every proxy drop its cached accounts when it ends, also after a failure"
+    ) {
+      val migrator = mockk<Migrator>(relaxed = true)
+      every { migrator.getSourceUsersCount() } returns 1
+      every { migrator.migrateNext(0, any()) } returns MigrationChunkResult(1, 1, 0)
+      every { migrator.migrateNext(1, any()) } throws IllegalStateException("source gone")
+      val factory = mockk<MigratorFactory>()
+      every { factory.getMigrator(MigrationOriginPluginType.LIBRELOGIN) } returns migrator
+      val readCache = mockk<DatabaseReadCache>(relaxed = true)
+
+      shouldThrow<IllegalStateException> {
+        MigrationManager(pluginConfig(), factory, readCache).startMigration()
+      }
+
+      verify(exactly = 1) { readCache.changedAll() }
     }
   })

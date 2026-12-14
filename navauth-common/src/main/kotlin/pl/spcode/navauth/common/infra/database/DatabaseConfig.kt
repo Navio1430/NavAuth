@@ -21,6 +21,7 @@ package pl.spcode.navauth.common.infra.database
 import eu.okaeri.configs.OkaeriConfig
 import eu.okaeri.configs.annotation.Comment
 
+/** `databaseConfig` of `config.yml`, also `sourceDatabaseConfig` of `migration.yml`. */
 open class DatabaseConfig : OkaeriConfig() {
 
   @Comment(

@@ -13,14 +13,17 @@ Paths are shortened: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/na
 | --- | --- |
 | [architecture.md](architecture.md) | modules, layers, Guice modules, plugin startup and shutdown |
 | [login-flow.md](login-flow.md) | PreLogin → GameProfileRequest → LoginEvent → PostLogin, username resolution, handshake and auth sessions, limbo and initial server, chat and command blocking |
-| [accounts.md](accounts.md) | users, premium/cracked accounts, UUIDs, credentials, hashing, encryption queue, 2FA, account commands |
-| [persistence.md](persistence.md) | Exposed tables and repositories, transactions, `DatabaseManager`, Flyway migrations, dialect traps, database rules |
-| [configs-and-messages.md](configs-and-messages.md) | `general.yml`, `messages.yml`, `commands.yml`, `migration.yml`, messages and multification |
+| [accounts.md](accounts.md) | users, premium/cracked accounts, UUIDs, credentials, hashing, rehash on login, encryption queue, 2FA, account commands |
+| [persistence.md](persistence.md) | Exposed tables and repositories, transactions, `DatabaseManager`, Flyway migrations, schema constraints and the account cleanup approved before version 4, dialect traps, database rules |
+| [configs-and-messages.md](configs-and-messages.md) | the config files (`config.yml` with its sections, `messages.yml`, `commands.yml`, `migration.yml`), config versions and migrations, messages and multification |
 | [commands-and-permissions.md](commands-and-permissions.md) | LiteCommands, every command and permission, commands allowed before login |
-| [mojang-profiles.md](mojang-profiles.md) | Mojang/MineTools profile lookups and their cache |
+| [offline-encryption.md](offline-encryption.md) | encrypting cracked players' connections without Mojang (`offlineEncryptionConfig` of `config.yml`), the Velocity internals it uses, the join notices |
+| [mojang-profiles.md](mojang-profiles.md) | Profile lookups (PlayerDB, MineTools, Mojang), their cache and rate limits |
+| [caching-and-redis.md](caching-and-redis.md) | the database read cache, the optional Redis (shared profile answers, invalidations between proxies), `/navauth cache` |
 | [migrators.md](migrators.md) | imports from other plugins and database type migration |
 | [api-and-events.md](api-and-events.md) | `navauth-api`, events, the AjQueue integration |
 | [build-and-release.md](build-and-release.md) | Gradle, shading and relocation, the jar, local network, CI, versioning, changelog, releases |
+| [standard-and-fat-jar.md](standard-and-fat-jar.md) | the standard jar: `navauth-loader`, runtime library download, verification and relocation, `libraries.json`, the `standardJar` build check |
 | [security.md](security.md) | security invariants, privacy, how security fixes are released and described |
 | [known-issues.md](known-issues.md) | bugs and inconsistencies that exist today (no security weaknesses) |
 | [docs-site.md](docs-site.md) | the VitePress user docs and the generated pages |
@@ -29,7 +32,8 @@ Paths are shortened: `common/…` = `navauth-common/src/main/kotlin/pl/spcode/na
 ## Keeping the wiki true
 
 - A change that alters behaviour, a contract or a trap described here updates the page **in the
-  same change**. A wrong page is worse than none.
+  same change**. A wrong page is worse than none. A feature still in progress is not written here
+  until it is retired ([AGENTS.md → Planning](../AGENTS.md#planning)).
 - Describe what is, in the present tense: no dates, no history, no "used to", no session notes.
   Git keeps the history.
 - One fact lives in one place; elsewhere link to it. Rules every session needs go to `AGENTS.md`,

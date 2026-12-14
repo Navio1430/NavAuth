@@ -23,7 +23,9 @@ import pl.spcode.navauth.common.domain.user.Username
 
 data class MojangProfile(val uuid: MojangId, val name: Username)
 
+/** Profile APIs; admins list these names in `apiOrder`, so they are a config contract. */
 enum class MojangProfileApi {
+  PLAYERDB,
   MINETOOLS,
   MOJANG,
 }

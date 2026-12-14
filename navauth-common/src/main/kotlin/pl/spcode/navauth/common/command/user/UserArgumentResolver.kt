@@ -35,6 +35,7 @@ constructor(val userService: UserService, val usernameValidator: UsernameValidat
    * Resolves a user based on the provided username or UUID.
    *
    * @param usernameOrUuid the username or UUID string to resolve the user for
+   * @param cached true: the proxy's read cache may answer (only for showing the account)
    * @return the resolved User object
    * @throws pl.spcode.navauth.common.command.exception.UserResolveException.UsernameNotFound if the
    *   username is not found
@@ -43,12 +44,14 @@ constructor(val userService: UserService, val usernameValidator: UsernameValidat
    * @throws pl.spcode.navauth.common.command.exception.UserResolveException.InvalidUuid if the
    *   input string is not a valid UUID
    */
-  fun resolve(usernameOrUuid: UsernameOrUuidRaw): User {
+  fun resolve(usernameOrUuid: UsernameOrUuidRaw, cached: Boolean = false): User {
     val raw = usernameOrUuid.value
     return when (usernameValidator.isValid(raw)) {
       true -> {
-        userService.findUserByUsernameIgnoreCase(raw)
-          ?: throw UserResolveException.UsernameNotFound(raw)
+        val user =
+          if (cached) userService.findUserByUsernameIgnoreCaseCached(raw).value
+          else userService.findUserByUsernameIgnoreCase(raw)
+        user ?: throw UserResolveException.UsernameNotFound(raw)
       }
       false -> {
         val uuid: UUID
@@ -58,7 +61,10 @@ constructor(val userService: UserService, val usernameValidator: UsernameValidat
           throw UserResolveException.InvalidUuid(raw)
         }
 
-        userService.findUserByUuid(UserUuid(uuid)) ?: throw UserResolveException.UuidNotFound(raw)
+        val user =
+          if (cached) userService.findUserByUuidCached(UserUuid(uuid)).value
+          else userService.findUserByUuid(UserUuid(uuid))
+        user ?: throw UserResolveException.UuidNotFound(raw)
       }
     }
   }

@@ -70,17 +70,28 @@ handlers above.
 | `admin/MigrateUserDataAdminCommand` | `/migrateuser <username\|uuid> <newAccountUsername>` | class `navauth.admin.migrateuserdata` | player only |
 | `admin/PlayerLookupAdminCommand` | `/lookup profile <username\|uuid>` | class `navauth.admin.playerlookup` | player only |
 | `admin/ReloadConfigAdminCommand` | `/navauth reload` | method `navauth.admin.reload` | any |
+| `admin/CacheAdminCommand` | `/navauth cache stats` | method `navauth.admin.cache` | console or RCON only |
 | `root/MigrationRootCommand` | `/migration start` | class `navauth.root` (a literal, not in `Permissions.kt`) | console or RCON only |
 
 - Default `commands.yml` entries: `navauth` (alias `na`), `login` (alias `l`), `register` (alias
   `reg`). Any other code name can be added as a key.
 - `/forcecracked` without a password generates an 8-character one; the console gets it as plain
   text, a player gets `adminCopyPasswordText` (click to copy).
-- `/migration start` checks `CommandSourceUtils.isConsoleOrRcon` in the method and refuses players
-  even when they hold `navauth.root`.
+- `/migration start` and `/navauth cache stats` check `CommandSourceUtils.isConsoleOrRcon` in the
+  method and refuse players even when they hold the node.
 - `user/UnregisterCommand.kt` and `admin/ForceUnregisterAdminCommand.kt` are fully commented out
   and not registered; their nodes are commented out in `Permissions.kt`.
 - What each account command does to stored data: [accounts.md](accounts.md).
+- `/navauth cache stats` reads counters only ([caching-and-redis.md](caching-and-redis.md)); its
+  output is fixed English MiniMessage text, not `messages.yml` entries. There is no command to
+  drop caches or to check or fix the database: the admin approves the one-time account cleanup
+  at startup ([persistence.md](persistence.md)).
+- `/navauth reload` and `/navauth cache stats` are separate classes with
+  `@Command(name = "navauth")`; LiteCommands merges them under one root, and
+  `@Execute(name = "cache stats")` splits into subcommands. Renaming `navauth` in `commands.yml`
+  renames all of them.
+- `/lookup` reads the account and credentials through the read cache (up to `ttlWithoutRedis` old
+  on several proxies without Redis); every command that changes an account reads the database.
 
 ## Permissions
 

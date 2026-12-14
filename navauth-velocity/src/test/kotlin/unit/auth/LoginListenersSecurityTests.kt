@@ -47,21 +47,31 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
+import pl.spcode.navauth.api.event.NavAuthEventListener
+import pl.spcode.navauth.api.event.Subscribe as NavAuthSubscribe
+import pl.spcode.navauth.api.event.velocity.PreAuthSessionEvent
 import pl.spcode.navauth.common.application.auth.handshake.AuthHandshakeSessionService
 import pl.spcode.navauth.common.application.auth.username.PostUsernameResolutionState
+import pl.spcode.navauth.common.application.auth.username.UsernameResFailureReason
 import pl.spcode.navauth.common.application.auth.username.UsernameResResult
 import pl.spcode.navauth.common.application.auth.username.UsernameResolutionService
+import pl.spcode.navauth.common.application.mojang.ProfileService
+import pl.spcode.navauth.common.application.user.UserChangedException
 import pl.spcode.navauth.common.application.user.UserService
 import pl.spcode.navauth.common.application.validator.UsernameValidator
 import pl.spcode.navauth.common.config.GeneralConfig
 import pl.spcode.navauth.common.config.MessagesConfig
 import pl.spcode.navauth.common.config.UsernamesConfig
 import pl.spcode.navauth.common.domain.auth.handshake.EncryptionType
+import pl.spcode.navauth.common.domain.common.CachedRead
+import pl.spcode.navauth.common.domain.mojang.MojangProfile
 import pl.spcode.navauth.common.domain.user.MojangId
 import pl.spcode.navauth.common.domain.user.User
 import pl.spcode.navauth.common.domain.user.UserUuid
 import pl.spcode.navauth.common.domain.user.Username
+import pl.spcode.navauth.common.infra.NavAuthEventBusInternal
 import pl.spcode.navauth.velocity.application.auth.InvalidSessionCacheService
+import pl.spcode.navauth.velocity.application.auth.session.PreAuthHoldService
 import pl.spcode.navauth.velocity.application.auth.session.VelocityAuthSessionFactory
 import pl.spcode.navauth.velocity.infra.auth.VelocityAutoLoginAuthSession
 import pl.spcode.navauth.velocity.infra.auth.VelocityUniqueSessionId
@@ -77,10 +87,15 @@ class LoginListenersSecurityTests :
     lateinit var userService: UserService
     lateinit var authHandshakeSessionService: AuthHandshakeSessionService
     lateinit var usernameResolutionService: UsernameResolutionService
+    lateinit var profileService: ProfileService
     lateinit var invalidSessionCacheService: InvalidSessionCacheService
     lateinit var authSessionFactory: VelocityAuthSessionFactory
     lateinit var autoLoginSession: VelocityAutoLoginAuthSession
     lateinit var listeners: LoginListeners
+    lateinit var eventBus: NavAuthEventBusInternal
+
+    /** Players NavAuth posted a [PreAuthSessionEvent] for. */
+    lateinit var preAuthPlayers: MutableList<Player>
 
     val ipv4 = InetSocketAddress(InetAddress.getByName("192.0.2.1"), 54321)
     val ipv6 = InetSocketAddress(InetAddress.getByName("2001:db8::1"), 54321)
@@ -118,12 +133,18 @@ class LoginListenersSecurityTests :
       return player
     }
 
-    fun handshake(address: InetSocketAddress, user: User?, name: String = "Admin") =
+    fun handshake(
+      address: InetSocketAddress,
+      user: User?,
+      name: String = "Admin",
+      fromCache: Boolean = false,
+    ) =
       authHandshakeSessionService.createSession(
         VelocityUniqueSessionId(name, address),
         user,
         name,
         enforcePremium,
+        fromCache,
       )
 
     fun premiumResolution(user: User?, name: String = "Admin") {
@@ -136,8 +157,11 @@ class LoginListenersSecurityTests :
       verify(exactly = 0) { authSessionFactory.createPremiumAuthSession(any(), any()) }
       verify(exactly = 0) { authSessionFactory.createLoginAuthSession(any(), any(), any()) }
       verify(exactly = 0) { autoLoginSession.authenticate() }
+      verify(exactly = 0) { autoLoginSession.start() }
       verify(exactly = 0) { userService.storePremiumUser(any()) }
       verify(atLeast = 1) { player.disconnect(any()) }
+      // a refused connection never reaches other plugins' pre-auth listeners
+      preAuthPlayers shouldBe emptyList()
     }
 
     fun loginListeners(handshakes: AuthHandshakeSessionService) =
@@ -146,8 +170,16 @@ class LoginListenersSecurityTests :
         UsernameValidator(UsernamesConfig()),
         handshakes,
         usernameResolutionService,
+        profileService,
         invalidSessionCacheService,
         authSessionFactory,
+        PreAuthHoldService(
+          eventBus,
+          mockk(relaxed = true),
+          mockk(relaxed = true),
+          GeneralConfig(),
+          MessagesConfig(),
+        ),
         MessagesConfig(),
         GeneralConfig(),
       )
@@ -156,12 +188,28 @@ class LoginListenersSecurityTests :
       userService = mockk(relaxed = true)
       every { userService.removeLeftoverPremiumPassword(any()) } answers { firstArg() }
       every { userService.findUserByUuid(any()) } returns null
+      // no read cache unless a test says so: the cached read is the database read
+      every { userService.findUserByUsernameIgnoreCaseCached(any()) } answers
+        {
+          CachedRead(userService.findUserByUsernameIgnoreCase(firstArg()), false)
+        }
       authHandshakeSessionService = AuthHandshakeSessionService()
       usernameResolutionService = mockk()
+      profileService = mockk(relaxed = true)
       invalidSessionCacheService = InvalidSessionCacheService(GeneralConfig())
       authSessionFactory = mockk(relaxed = true)
       autoLoginSession = mockk(relaxed = true)
       every { authSessionFactory.createPremiumAuthSession(any(), any()) } returns autoLoginSession
+      eventBus = NavAuthEventBusInternal()
+      preAuthPlayers = mutableListOf()
+      eventBus.register(
+        object : NavAuthEventListener {
+          @NavAuthSubscribe
+          fun onPreAuth(event: PreAuthSessionEvent) {
+            preAuthPlayers += event.player
+          }
+        }
+      )
       listeners = loginListeners(authHandshakeSessionService)
     }
 
@@ -200,6 +248,93 @@ class LoginListenersSecurityTests :
       authHandshakeSessionService
         .findSession(VelocityUniqueSessionId("Admin", ipv6))
         .shouldNotBeNull()
+    }
+
+    test("a cached copy that still matches the database goes on with the current row") {
+      val stored = premiumUser()
+      val session = handshake(ipv4, stored, fromCache = true)
+      val current = stored.withCredentialsRequired()
+      every { userService.findUserByUuid(stored.uuid) } returns current
+      val owner = GameProfile(stored.mojangUuid!!.value, "Admin", emptyList())
+      val profileEvent = GameProfileRequestEvent(connection(ipv4), owner, true)
+
+      listeners.onGameProfile(profileEvent)
+
+      session.existingUser shouldBe current
+      session.existingUserFromCache.shouldBeFalse()
+      profileEvent.gameProfile.id shouldBe stored.uuid.value
+      val loginEvent = LoginEvent(player(ipv4, onlineMode = true, uuid = stored.uuid.value), null)
+      listeners.onLogin(loginEvent)
+      loginEvent.result.isAllowed.shouldBeTrue()
+    }
+
+    test("an outdated cached copy is dropped and the player is asked to join again") {
+      // cached as premium, switched to cracked on another proxy
+      val stored = premiumUser()
+      handshake(ipv4, stored, fromCache = true)
+      every { userService.findUserByUuid(stored.uuid) } returns stored.toNonPremium()
+      val owner = GameProfile(stored.mojangUuid!!.value, "Admin", emptyList())
+
+      listeners.onGameProfile(GameProfileRequestEvent(connection(ipv4), owner, true))
+
+      verify(exactly = 1) { userService.forgetCachedCopy(stored) }
+      authHandshakeSessionService.findSession(VelocityUniqueSessionId("Admin", ipv4)).shouldBeNull()
+      val onlinePlayer = player(ipv4, onlineMode = true, uuid = owner.id)
+      val loginEvent = LoginEvent(onlinePlayer, null)
+      listeners.onLogin(loginEvent)
+      loginEvent.result.isAllowed.shouldBeFalse()
+      listeners.onPostLogin(PostLoginEvent(onlinePlayer))
+      verifyNoPremiumLogin(onlinePlayer)
+    }
+
+    test("a refusal decided on a cached copy is decided again on the database") {
+      val stale = User.nonPremium(UserUuid(UUID.randomUUID()), Username("admin"))
+      val current = premiumUser()
+      every { userService.findUserByUsernameIgnoreCaseCached("Admin") } returns
+        CachedRead(stale, true)
+      every { userService.findUserByUsernameIgnoreCase("Admin") } returns current
+      every { usernameResolutionService.resolveUsernameConflicts(Username("Admin"), stale) } returns
+        UsernameResResult.Failure(UsernameResFailureReason.NonPremiumUsernameNotIdentical("admin"))
+      every {
+        usernameResolutionService.resolveUsernameConflicts(Username("Admin"), current)
+      } returns enforcePremium
+      val event = PreLoginEvent(connection(ipv4), "Admin", null)
+
+      listeners.onPreLogin(event)
+
+      event.result.isOnlineModeAllowed.shouldBeTrue()
+      val session = authHandshakeSessionService.findSession(VelocityUniqueSessionId("Admin", ipv4))
+      session.shouldNotBeNull().existingUser shouldBe current
+      session.existingUserFromCache.shouldBeFalse()
+    }
+
+    test("a cached copy kept by PreLogin is marked for GameProfileRequest") {
+      val cached = premiumUser()
+      every { userService.findUserByUsernameIgnoreCaseCached("Admin") } returns
+        CachedRead(cached, true)
+      every {
+        usernameResolutionService.resolveUsernameConflicts(Username("Admin"), cached)
+      } returns enforcePremium
+
+      listeners.onPreLogin(PreLoginEvent(connection(ipv4), "Admin", null))
+
+      authHandshakeSessionService
+        .findSession(VelocityUniqueSessionId("Admin", ipv4))
+        .shouldNotBeNull()
+        .existingUserFromCache
+        .shouldBeTrue()
+    }
+
+    test("an account changed while PreLogin renamed it asks the player to join again") {
+      every { usernameResolutionService.resolveUsernameConflicts(any(), any()) } throws
+        UserChangedException("changed")
+      every { userService.findUserByUsernameIgnoreCase("Admin") } returns premiumUser()
+      val event = PreLoginEvent(connection(ipv4), "Admin", null)
+
+      listeners.onPreLogin(event)
+
+      event.result.isAllowed.shouldBeFalse()
+      authHandshakeSessionService.findSession(VelocityUniqueSessionId("Admin", ipv4)).shouldBeNull()
     }
 
     test("an exception at PreLogin denies the connection") {
@@ -255,30 +390,60 @@ class LoginListenersSecurityTests :
       loginEvent.result.isAllowed.shouldBeFalse()
     }
 
-    test("a new player whose UUID belongs to an account is denied and gets no auth session") {
+    test("a new cracked player whose offline UUID belongs to a renamed account gets a fresh UUID") {
+      // registered as PlayerA, renamed to PlayerB: the account keeps PlayerA's offline UUID
+      val offlineUuid = UUID.nameUUIDFromBytes("OfflinePlayer:PlayerA".toByteArray())
       val session =
         authHandshakeSessionService.createSession(
-          VelocityUniqueSessionId("Admin", ipv4),
+          VelocityUniqueSessionId("PlayerA", ipv4),
           null,
-          "Admin",
+          "PlayerA",
           UsernameResResult.Success(EncryptionType.NONE, PostUsernameResolutionState.NO_CHANGE),
         )
-      val profile = GameProfile(UUID.randomUUID(), "Admin", emptyList())
-      every { userService.findUserByUuid(UserUuid(profile.id)) } returns
-        User.nonPremium(UserUuid(profile.id), Username("Renamed"))
+      val profile = GameProfile(offlineUuid, "PlayerA", emptyList())
+      every { userService.findUserByUuid(UserUuid(offlineUuid)) } returns
+        User.nonPremium(UserUuid(offlineUuid), Username("PlayerB"))
       val profileEvent = GameProfileRequestEvent(connection(ipv4), profile, false)
 
       listeners.onGameProfile(profileEvent)
 
+      // never PlayerB's UUID; an offline-style (version 3) UUID no account has
+      val freshUuid = profileEvent.gameProfile.id
+      freshUuid shouldNotBe offlineUuid
+      freshUuid.version() shouldBe 3
+      profileEvent.gameProfile.name shouldBe "PlayerA"
+      session.uuidInUseByAnotherAccount.shouldBeFalse()
+
+      val newPlayer = player(ipv4, onlineMode = false, name = "PlayerA", uuid = freshUuid)
+      val loginEvent = LoginEvent(newPlayer, null)
+      listeners.onLogin(loginEvent)
+      loginEvent.result.isAllowed.shouldBeTrue()
+
+      listeners.onPostLogin(PostLoginEvent(newPlayer))
+      verify(exactly = 1) { authSessionFactory.createRegisterAuthSession(newPlayer, any()) }
+      // plugins see the fresh UUID, the one /register stores
+      preAuthPlayers.single().uniqueId shouldBe freshUuid
+    }
+
+    test("a new premium player whose UUID belongs to an account is denied") {
+      val mojangId = UUID.randomUUID()
+      val session = handshake(ipv4, null)
+      every { userService.findUserByUuid(UserUuid(mojangId)) } returns
+        User.nonPremium(UserUuid(mojangId), Username("Forced"))
+      val profileEvent =
+        GameProfileRequestEvent(connection(ipv4), GameProfile(mojangId, "Admin", emptyList()), true)
+
+      listeners.onGameProfile(profileEvent)
+
       session.uuidInUseByAnotherAccount.shouldBeTrue()
-      val offlinePlayer = player(ipv4, onlineMode = false, uuid = profile.id)
-      val loginEvent = LoginEvent(offlinePlayer, null)
+      profileEvent.gameProfile.id shouldNotBe mojangId
+      val onlinePlayer = player(ipv4, onlineMode = true, uuid = profileEvent.gameProfile.id)
+      val loginEvent = LoginEvent(onlinePlayer, null)
       listeners.onLogin(loginEvent)
       loginEvent.result.isAllowed.shouldBeFalse()
 
-      listeners.onPostLogin(PostLoginEvent(offlinePlayer))
-      verify(exactly = 0) { authSessionFactory.createRegisterAuthSession(any(), any()) }
-      verify(atLeast = 1) { offlinePlayer.disconnect(any()) }
+      listeners.onPostLogin(PostLoginEvent(onlinePlayer))
+      verifyNoPremiumLogin(onlinePlayer)
     }
 
     test("a new player whose UUID belongs to no account is not flagged") {
@@ -319,6 +484,39 @@ class LoginListenersSecurityTests :
       verifyNoPremiumLogin(onlinePlayer)
     }
 
+    test("a premium login Mojang authenticated is remembered as the name's verified profile") {
+      val stored = premiumUser()
+      handshake(ipv4, stored)
+      val owner = GameProfile(stored.mojangUuid!!.value, "Admin", emptyList())
+
+      listeners.onGameProfile(GameProfileRequestEvent(connection(ipv4), owner, true))
+
+      verify(exactly = 1) {
+        profileService.rememberVerified(MojangProfile(stored.mojangUuid!!, Username("Admin")))
+      }
+    }
+
+    test("a refused premium login still updates the name's verified profile") {
+      // the stored owner renamed; another Mojang account now has the name
+      handshake(ipv4, premiumUser())
+      val newOwner = GameProfile(UUID.randomUUID(), "Admin", emptyList())
+
+      listeners.onGameProfile(GameProfileRequestEvent(connection(ipv4), newOwner, true))
+
+      verify(exactly = 1) {
+        profileService.rememberVerified(MojangProfile(MojangId(newOwner.id), Username("Admin")))
+      }
+    }
+
+    test("an offline connection is never remembered as a verified profile") {
+      handshake(ipv4, premiumUser())
+      val offline = GameProfile(UUID.randomUUID(), "Admin", emptyList())
+
+      listeners.onGameProfile(GameProfileRequestEvent(connection(ipv4), offline, false))
+
+      verify(exactly = 0) { profileService.rememberVerified(any()) }
+    }
+
     test("stored owner authenticated by Mojang gets the stored identity") {
       val stored = premiumUser()
       handshake(ipv4, stored)
@@ -334,7 +532,10 @@ class LoginListenersSecurityTests :
       loginEvent.result.isAllowed.shouldBeTrue()
 
       listeners.onPostLogin(PostLoginEvent(ownerPlayer))
-      verify(exactly = 1) { autoLoginSession.authenticate() }
+      verify(exactly = 1) { autoLoginSession.start() }
+      // the pre-auth event carries the player with the account's identity
+      preAuthPlayers shouldBe listOf(ownerPlayer)
+      preAuthPlayers.single().uniqueId shouldBe stored.uuid.value
     }
 
     test("missing handshake session: GameProfileRequest does not throw, LoginEvent denies") {

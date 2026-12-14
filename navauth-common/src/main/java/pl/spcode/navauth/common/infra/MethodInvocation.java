@@ -22,12 +22,8 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 class MethodInvocation implements Invocation {
-
-  private static final Logger logger = LoggerFactory.getLogger(MethodInvocation.class);
 
   private final MethodHandle methodHandle;
   private final WeakReference<Object> targetRef;
@@ -40,14 +36,10 @@ class MethodInvocation implements Invocation {
   }
 
   @Override
-  public void invoke(Object event) {
+  public void invoke(Object event) throws Throwable {
     Object target = targetRef.get();
     if (target == null) return;
-    try {
-      methodHandle.invoke(target, event);
-    } catch (Throwable t) {
-      logger.error("Error occurred while trying to invoke MethodInvocation", t);
-    }
+    methodHandle.invoke(target, event);
   }
 
   @Override
