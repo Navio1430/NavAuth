@@ -188,13 +188,17 @@ constructor(val config: DatabaseConfig, val pluginDirectory: PluginDirectory) {
      * Driver settings every NavAuth connection to [driverType] needs, the tests' included:
      * - SQLite enforces foreign keys only on connections that turn them on (`PRAGMA foreign_keys`),
      *   so every connection does.
+     * - SQLite transactions start with `BEGIN IMMEDIATE`: they take the write lock at once and wait
+     *   (busy timeout) while another connection holds it. A default transaction that read first
+     *   cannot wait for the lock and fails with `SQLITE_BUSY` (two writes to one account at once).
      * - PostgreSQL's driver puts the server's error detail into exception messages; for a CHECK
      *   violation that is the whole row, password hash and 2FA secret included. NavAuth leaves it
      *   out, so no exception it logs can carry one.
      */
     fun connectionProperties(driverType: DatabaseDriverType): Map<String, String> =
       when (driverType) {
-        DatabaseDriverType.SQLITE -> mapOf("foreign_keys" to "true")
+        DatabaseDriverType.SQLITE ->
+          mapOf("foreign_keys" to "true", "transaction_mode" to "IMMEDIATE")
         DatabaseDriverType.POSTGRESQL -> mapOf("logServerErrorDetail" to "false")
         else -> emptyMap()
       }

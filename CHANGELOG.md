@@ -185,6 +185,9 @@
   "failed #load". It now names the cause (for example the line of a YAML error) and logs it; the old
   messages stay in use
 - After a wrong 2FA code, "Logging in, please wait..." came after the error message
+- On SQLite, two changes to one account at the same moment (for example a password change while a
+  login updates the password's hash) could fail with "database is locked"; they now wait for each
+  other
 - **Security:** hardened the handling of sensitive values
 
 ### Config

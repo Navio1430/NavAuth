@@ -66,9 +66,12 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
   without it). All five are names only Connector/J knows (PostgreSQL's driver has its own statement
   cache), so other driver types do not get them. A MariaDB server may be configured as `MYSQL`, so
   never limit them to `MARIADB`. `DatabaseManager.connectionProperties` adds per driver:
-  SQLite `foreign_keys=true` (SQLite enforces foreign keys only on connections that turn them on),
+  SQLite `foreign_keys=true` (SQLite enforces foreign keys only on connections that turn them on)
+  and `transaction_mode=IMMEDIATE` (every transaction takes the write lock at `BEGIN` and waits up
+  to the driver's busy timeout, 3 s, while another connection holds it: see Traps),
   PostgreSQL `logServerErrorDetail=false` (otherwise a refused row's error message, and so the log,
-  carries the whole row, hash and 2FA secret included). The test pools use the same map.
+  carries the whole row, hash and 2FA secret included). The repository test pools (`TestBackend`)
+  and the seeder use the same map.
   `DatabaseManager.migrate` runs Flyway; then the Exposed `Database` is created. Repositories may be
   resolved only after that.
 - **Flyway connections:** Flyway holds two connections at once on H2 and PostgreSQL, and
@@ -153,8 +156,8 @@ So a later migration touching it must expect it to be missing (`DROP TABLE IF EX
   - `UserCredentialsRepository.insert` creates a row; `save` updates the row of that uuid and
     inserts it when none matched, in one transaction; a concurrent insert fails on the primary key.
     On MySQL/MariaDB it reads first (a plain `SELECT`): an `UPDATE` that finds nothing takes a gap
-    lock (see Traps). Elsewhere it updates first: on SQLite a read before a write in a transaction
-    fails at once with `SQLITE_BUSY` when another connection holds a read.
+    lock (see Traps). Elsewhere it updates first (written before SQLite transactions took the write
+    lock at `BEGIN`; harmless now).
   - `UserCredentialsRepository.replacePasswordIfUnchanged` (rehash on login) is a conditional
     `UPDATE` (`uuid`, `passwordHash` and `algo` in the `WHERE`), so a password changed meanwhile
     is never overwritten ([accounts.md](accounts.md#rehash-on-login)). On MySQL/MariaDB its
@@ -211,9 +214,9 @@ rows in the caller's transaction.
   instead of being overwritten. Each change is logged (`Account fix: ...`) with uuids and names,
   never hashes or secrets; the SQL never reads them either (only `IS NULL` flags).
 - The fix runs in one transaction and then calls `DatabaseReadCache.changedAll()`; version 4 runs
-  before the cache exists. On SQLite the fix first runs an `UPDATE` that matches no row: it takes
-  the write lock before the plan reads, so the fix waits for another connection's write instead of
-  failing with `SQLITE_BUSY` (a transaction that read first cannot wait for the lock).
+  before the cache exists. On SQLite the transaction holds the write lock from `BEGIN`
+  (`transaction_mode=IMMEDIATE`), so another connection's write cannot slip in between the plan and
+  `apply`.
 
 ## Rules
 
@@ -279,6 +282,15 @@ rows in the caller's transaction.
 - **H2 `batchUpsert`:** Exposed's `MERGE ... USING (VALUES ...)` types each column from the batch's
   first row; a NULL there nulls that column for every later row. NavAuth no longer upserts;
   `batchInsert` (plain `INSERT` batches) is not affected.
+- **SQLite write locks:** in a default (deferred) SQLite transaction, a connection that read first
+  cannot wait for the write lock another connection holds: SQLite answers `SQLITE_BUSY` at once
+  instead of using the busy timeout (two writes to one account at once, such as a password change
+  during a login rehash). NavAuth's pools therefore set `transaction_mode=IMMEDIATE`: every
+  transaction, reads included, takes the write lock at `BEGIN`, so SQLite runs NavAuth's
+  transactions one at a time and a waiting one fails only after 3 s. Keep transactions short on
+  SQLite; the migrators' source pools (another plugin's SQLite file) get the same setting, so a
+  running plugin cannot write that file while a migration reads it
+  (`ConcurrentWriteTests` on all five databases).
 - **SQLite foreign keys** are enforced only on connections with `foreign_keys` on. NavAuth's pool
   turns it on; another tool (an SQLite browser, a web panel) can still write credentials without an
   account. Lookups tolerate such rows; nothing reports them after version 4. `CHECK`s are always

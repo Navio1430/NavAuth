@@ -49,9 +49,9 @@ class UserCredentialsRepositoryImpl @Inject constructor(private val database: Da
    *
    * On MySQL/MariaDB a plain `SELECT` decides first: under REPEATABLE READ an `UPDATE` that matches
    * no row locks the gap in the index, and two transactions that each insert after such an update
-   * deadlock (see [deleteByUser]). Elsewhere the `UPDATE` comes first: on SQLite a transaction that
-   * reads before its first write cannot take the write lock while another connection reads
-   * (`SQLITE_BUSY` at once, no waiting).
+   * deadlock (see [deleteByUser]). Elsewhere the `UPDATE` comes first. (It was written for SQLite,
+   * where a transaction that read first could not wait for the write lock; NavAuth's SQLite
+   * transactions now take that lock at `BEGIN`, see `DatabaseManager.connectionProperties`.)
    */
   override fun save(userCredentials: UserCredentials) {
     transaction(database) {
